@@ -36,7 +36,20 @@ function loadImage(url) {
 }
 
 /** Edges, crop, read, map: one picture through the build's code. Never throws. */
+// One card may take at most this long (the app's own read limit is 55 s). Night 11-28 hung for 6 h when the reader's
+// worker died mid-card ("Cannot read properties of null (reading 'postMessage')") and its promise never settled.
+const CARD_LIMIT_MS = 75000, STUCK_IN_A_ROW = 3;
+let stuck = 0;
+const timeout = (ms) => new Promise((_, no) => setTimeout(() => no(Object.assign(new Error('card took too long'), { code: 'timeout' })), ms));
+
 async function readPicture(m, url) {
+    const r = await Promise.race([readOne(m, url), timeout(CARD_LIMIT_MS)]).catch(e => ({ quad: null, outcome: e.code || 'error', text: '', fields: null, ms: CARD_LIMIT_MS }));
+    stuck = r.outcome === 'timeout' ? stuck + 1 : 0;
+    if (stuck >= STUCK_IN_A_ROW) throw new Error(`the reader stopped answering (${STUCK_IN_A_ROW} cards in a row took over ${CARD_LIMIT_MS / 1000} s)`);
+    return r;
+}
+
+async function readOne(m, url) {
     const r = { quad: null, outcome: 'read', text: '', fields: null, ms: 0 };
     const t0 = performance.now();
     try {

@@ -10,7 +10,9 @@
  * morning reader picks it up. Photos and what cards say never leave the lab.
  *
  *   node night-shift.mjs --url http://127.0.0.1:8773 --scores <NIGHT_ROOT>/scores --export <NIGHT_ROOT>/export
- *        [--set night-20261127] [--max 300] [--dry-run]
+ *        [--set night-20261127] [--max 300] [--pair <build>:<against>] [--dry-run]
+ * --pair also scores one chosen build against another (e.g. a merged fix against the main build before it); a pair
+ * already scored on tonight's set is not run again.
  * Chromium: Playwright's own, or the binary in CHROMIUM_PATH.
  */
 import { createRequire } from 'node:module';
@@ -22,7 +24,7 @@ const require = createRequire(import.meta.url);
 const arg = (name, dflt) => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1] : dflt; };
 const flag = (name) => process.argv.includes(`--${name}`);
 const URL0 = arg('url', 'http://127.0.0.1:8773'), SCORES = arg('scores'), EXPORT = arg('export'), MAX = Number(arg('max', 300));
-const PER_CARD_MS = 90000;
+const PER_CARD_MS = 80000;   // the page itself gives up on a card after 75 s
 
 const api = async (p) => { const r = await fetch(`${URL0}/night-shift/api/${p}`); if (!r.ok) throw new Error(`${p}: ${r.status}`); return r.json(); };
 const stamp = () => new Date().toISOString().replace(/\.\d+Z$/, 'Z');
@@ -67,9 +69,21 @@ export function plan(builds) {
     return out;
 }
 
+/** Adds one chosen pair "<build>:<against>" to the plan (the against build first, scored but not reported). */
+export function withPair(runs, builds, pair) {
+    if (!pair) return runs;
+    const [a, b] = pair.split(':').map(s => builds.find(x => x.source && s && x.short.startsWith(s)));
+    if (!a || !b || a === b) { console.log(`Pair ${pair}: a build was not found with published source; skipped.`); return runs; }
+    const out = runs.filter(r => r.build !== a);
+    if (!out.some(r => r.build === b)) out.unshift({ build: b, before: null, report: false });
+    out.push({ build: a, before: b, report: true });
+    return out;
+}
+
 async function main() {
     if (!SCORES || !EXPORT) { console.error('need --scores and --export'); process.exit(2); }
-    const runs = plan((await api('builds')).builds);
+    const all = (await api('builds')).builds;
+    const runs = withPair(plan(all), all, arg('pair'));
     if (!runs.length) { console.log('No builds with published source; nothing to do.'); return; }
     const sets = (await api('sets')).sets;
     const cardsSet = arg('set') || (sets.find(s => s.kind === 'cards' && s.name.startsWith('night-')) || sets.find(s => s.kind === 'cards') || {}).name;
