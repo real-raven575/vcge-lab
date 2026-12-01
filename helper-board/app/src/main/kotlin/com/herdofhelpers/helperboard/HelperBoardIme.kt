@@ -286,15 +286,31 @@ class HelperBoardIme : InputMethodService() {
      * list in Settings, so next time it is fixed without asking.
      */
     private fun addSpellChips(row: LinearLayout): Boolean {
-        if (spellNotes.isEmpty()) return false
+        if (teachPicking) {
+            // Pick the word that came out wrong; Settings opens with it filled in, ready for your spelling.
+            row.addView(chip("Which word?", true) {})
+            for (w in teachWords.asReversed()) row.addView(chip(w, false) {
+                teachPicking = false; teachWords = emptyList(); refreshSuggestions()
+                startActivity(Intent(this, VaultActivity::class.java).putExtra(VaultActivity.EXTRA_TEACH, w)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            })
+            row.addView(chip("✕", false) { teachPicking = false; refreshSuggestions() })
+            return true
+        }
+        if (spellNotes.isEmpty() && teachWords.isEmpty()) return false
         for (n in spellNotes) row.addView(chip(if (n.sure) "✓ ${n.now} · ↶ ${n.other}" else "Did you mean ${n.other}?", !n.sure) {
             swapRecentWord(n.now, n.other); spellNotes = spellNotes - n
             if (!n.sure) prefs.spellOnce = com.herdofhelpers.helperboard.core.SpellOnce.learn(prefs.spellOnce, n.now, n.other)
             refreshSuggestions()
         })
-        row.addView(chip("✕", false) { spellNotes = emptyList(); refreshSuggestions() })
+        if (teachWords.isNotEmpty()) row.addView(chip("✏ Teach", false) { teachPicking = true; refreshSuggestions() })
+        row.addView(chip("✕", false) { spellNotes = emptyList(); teachWords = emptyList(); refreshSuggestions() })
         return true
     }
+
+    /** Words from the latest dictation, for the ✏ Teach chip (raven575 12-01: make teaching a spelling easier). */
+    private var teachWords: List<String> = emptyList()
+    private var teachPicking = false
     /** After dictation: words typed your way (tap to undo) and close ones to ask about (tap to use your spelling). */
     private data class SpellNote(val now: String, val other: String, val sure: Boolean)
     private var spellNotes: List<SpellNote> = emptyList()
@@ -619,6 +635,7 @@ class HelperBoardIme : InputMethodService() {
             KeyKind.CHAR -> {
                 val out = shift.apply(k.output)
                 lastFix = null; swipeAlternatives = emptyList(); lastSwiped = null; spellNotes = emptyList()
+                teachWords = emptyList(); teachPicking = false
                 if (out.length == 1 && (out[0].isLetter() || out[0] == '\'')) typed.append(out) else typed.clear()
                 ic.commitText(out, 1)
                 if (testing) TypingTest.log.typed(k.output, SystemClock.uptimeMillis())
@@ -981,6 +998,9 @@ class HelperBoardIme : InputMethodService() {
         clean = spell.text
         val gap = if (before.isNotEmpty() && !before.last().isWhitespace()) " " else ""
         ic.commitText(gap + clean + " ", 1)
+        if (!policy.isPrivate) teachWords = (teachWords + Regex("[\\p{L}']{2,}").findAll(clean).map { it.value })
+            .distinctBy { it.lowercase() }.takeLast(10)
+        refreshSuggestions()
         if (spell.changed.isNotEmpty() || spell.askAbout.isNotEmpty()) {
             spellNotes = spell.changed.map { (heard, spelled) -> SpellNote(spelled, heard, sure = true) } +
                 spell.askAbout.map { (heard, spelled) -> SpellNote(heard, spelled, sure = false) }

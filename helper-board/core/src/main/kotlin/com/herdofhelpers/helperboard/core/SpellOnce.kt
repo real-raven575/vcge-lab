@@ -56,9 +56,22 @@ class SpellOnce(entries: List<Pair<String, String>>) {
         fun learn(lines: String, heard: String, spelled: String): String {
             val pairs = parse(lines)
             if (pairs.any { it.first.equals(heard, true) }) return lines
-            return (pairs + (heard to spelled)).groupBy({ it.second }, { it.first })
-                .entries.joinToString("\n") { (sp, alikes) -> alikes.joinToString(", ") + " = " + sp }
+            return format(pairs + (heard to spelled))
         }
+
+        /** The list with [heard] now spelled [spelled], replacing any older spelling for it (the Add form, 12-01). */
+        fun teach(lines: String, heard: String, spelled: String): String {
+            val h = heard.trim(); val sp = spelled.trim()
+            if (h.isEmpty() || sp.isEmpty() || '=' in h || '=' in sp) return lines
+            return format(parse(lines).filterNot { it.first.equals(h, true) } + (h to sp))
+        }
+
+        /** The list without the sound-alike [heard] (the 🗑 button). */
+        fun forget(lines: String, heard: String): String = format(parse(lines).filterNot { it.first.equals(heard, true) })
+
+        /** Pairs back to lines, sound-alikes that share a spelling on one line: "Alex, Alix = Aleks". */
+        fun format(pairs: List<Pair<String, String>>): String = pairs.groupBy({ it.second }, { it.first })
+            .entries.joinToString("\n") { (sp, alikes) -> alikes.joinToString(", ") + " = " + sp }
 
         /**
          * A rough English sound key: letters that sound alike map to one symbol, vowels after the first letter and

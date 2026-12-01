@@ -97,11 +97,14 @@ object Layouts {
         if (coder) add(CODER_ROW)
         if (numbers == NumberStyle.ROW) {
             add(chars("1234567890") + Key("-", weight = 1.3f) + backspace)
-            add(chars("qwertyuiop") + Key("/", weight = 1.3f) + multiKey(multi))
+            // raven575 12-01: with every special key on the right, the letters sat hard against the left edge. Now the
+            // ✦ key, a caps lock and a wider ⇧ start rows 2 to 4 on the left, so the letters sit nearer the middle.
+            add(listOf(multiKey(multi).copy(weight = 1.4f)) + chars("qwertyuiop") + Key("/", weight = 1.5f))
         } else add(chars("qwertyuiop") + Key("/", weight = 1.3f) + backspace)
-        add(chars("asdfghjkl") + Key("'", weight = 1.3f) + enter)
-        add(listOf(Key("⇧", kind = KeyKind.SHIFT, weight = 1.5f)) + chars("zxcvbnm") + listOf(Key(","), Key("."), Key("?")) +
-            Key("⇧", kind = KeyKind.SHIFT, weight = 1.4f))
+        add(listOf(Key("⇪", kind = KeyKind.CAPS_LOCK, weight = 1.4f)) + chars("asdfghjkl") + Key("'") +
+            Key("⏎", kind = KeyKind.ENTER, weight = 1.5f))
+        add(listOf(Key("⇧", kind = KeyKind.SHIFT, weight = 1.9f)) + chars("zxcvbnm") + listOf(Key(","), Key("."), Key("?")) +
+            Key("⇧", kind = KeyKind.SHIFT, weight = 1.0f))
         add(bottomRow(Key("123", kind = KeyKind.MODE_NUMBERS, weight = 1.2f)))
     }
 

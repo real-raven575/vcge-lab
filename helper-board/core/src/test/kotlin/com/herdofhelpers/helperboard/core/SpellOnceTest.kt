@@ -42,4 +42,15 @@ class SpellOnceTest {
         assertEquals(SpellOnce.soundKey("Alex"), SpellOnce.soundKey("Aleks"))
         assertTrue(SpellOnce.oneApart("ABC", "ABD") && SpellOnce.oneApart("AB", "ABC") && !SpellOnce.oneApart("AB", "ABCD"))
     }
+
+    // raven575 12-01: teaching should be easy: a form with Add and 🗑, and a Teach chip after dictation.
+    @Test fun formAddReplacesAndDeletes() {
+        var list = SpellOnce.teach("", "Alex", "Aleks")
+        list = SpellOnce.teach(list, "Alix", "Aleks")
+        assertEquals("Alex, Alix = Aleks", list)
+        list = SpellOnce.teach(list, "alex", "Alecks")
+        assertEquals(listOf("Alix" to "Aleks", "alex" to "Alecks"), SpellOnce.parse(list))
+        assertEquals(listOf("alex" to "Alecks"), SpellOnce.parse(SpellOnce.forget(list, "Alix")))
+        assertEquals(list, SpellOnce.teach(list, "  ", "x"))
+    }
 }

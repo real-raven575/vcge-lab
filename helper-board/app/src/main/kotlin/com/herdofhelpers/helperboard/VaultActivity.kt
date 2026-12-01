@@ -446,35 +446,46 @@ class VaultActivity : Activity() {
         spellOnceEditor()
     }
 
-    /** "Say it, spell it once" (raven575, 11-23): teach how a name sounds and how it is spelled. */
+    /**
+     * "Say it, spell it once" (raven575, 11-23): teach how a name sounds and how it is spelled. 12-01: two boxes and
+     * an Add button instead of typing "=" lines, each taught word listed with 🗑, and the keyboard's ✏ Teach chip
+     * opens this form with the heard word already filled in.
+     */
     private fun spellOnceEditor() {
+        val so = com.herdofhelpers.helperboard.core.SpellOnce
         page.addView(TextView(this).apply {
-            text = "🗣 Say it, spell it once. One per line: how it sounds = how it's spelled, for example \"Alex = Aleks\". " +
-                "When voice typing hears it, it types your spelling. If it only sounds close, it asks first."
+            text = "🗣 Say it, spell it once. When voice typing hears a word you taught, it types your spelling. " +
+                "If it only sounds close, it asks first."
             textSize = 15f; setTextColor(pal.text); setPadding(0, dp(8), 0, 0)
         })
-        val box = android.widget.EditText(this).apply {
-            setText(prefs.spellOnce); setTextColor(pal.text); textSize = 16f; hint = "Alex = Aleks"
-            minLines = 2; maxLines = 20; gravity = android.view.Gravity.TOP or android.view.Gravity.START
-            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or
-                android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        for ((heard, spelled) in so.parse(prefs.spellOnce)) {
+            page.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL
+                addView(TextView(this@VaultActivity).apply {
+                    text = "🗣 $heard  →  ✍ $spelled"; textSize = 16f; setTextColor(pal.text)
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                })
+                addView(smallButton("🗑") { prefs.spellOnce = so.forget(prefs.spellOnce, heard); build() })
+            })
         }
-        page.addView(box)
-        // Saved as you type: on 12-01 the list on raven575's phone was empty, so nothing could be fixed; a separate
-        // Save button was easy to miss. The line under the box says how many spellings are in use right now.
-        val status = TextView(this).apply { textSize = 14f; setTextColor(pal.text) }
-        fun show() {
-            val n = com.herdofhelpers.helperboard.core.SpellOnce.parse(box.text.toString()).size
-            status.text = if (n == 0) "No spellings yet. Type one like the grey example, with an = sign."
-            else "✓ Saved: $n spelling${if (n == 1) "" else "s"} in use"
+        fun box(hintText: String, value: String) = android.widget.EditText(this).apply {
+            setText(value); setTextColor(pal.text); textSize = 16f; hint = hintText; setSingleLine()
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
         }
-        show()
-        box.addTextChangedListener(object : android.text.TextWatcher {
-            override fun beforeTextChanged(t: CharSequence?, a: Int, b: Int, c: Int) {}
-            override fun onTextChanged(t: CharSequence?, a: Int, b: Int, c: Int) {}
-            override fun afterTextChanged(e: android.text.Editable?) { prefs.spellOnce = e?.toString().orEmpty(); show() }
+        val teach = intent.getStringExtra(EXTRA_TEACH).orEmpty()
+        val sounds = box("Sounds like (what the phone writes), e.g. Alex", teach)
+        val spelled = box("Spelled (your way), e.g. Aleks", "")
+        page.addView(sounds); page.addView(spelled)
+        page.addView(smallButton("＋ Add spelling") {
+            val h = sounds.text.toString().trim(); val sp = spelled.text.toString().trim()
+            if (h.isEmpty() || sp.isEmpty()) { toast("Fill in both boxes"); return@smallButton }
+            prefs.spellOnce = so.teach(prefs.spellOnce, h, sp)
+            toast("Saved: $h → $sp"); build()
         })
-        page.addView(status)
+        if (teach.isNotEmpty()) {
+            intent.removeExtra(EXTRA_TEACH)  // only the first drawing jumps here
+            spelled.post { spelled.requestFocus(); (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).showSoftInput(spelled, 0) }
+        }
     }
 
     private fun privacySection() {
@@ -624,6 +635,8 @@ class VaultActivity : Activity() {
         const val EXTRA_FOCUS_TRY = "focusTry"
         /** Used by the emulator test: open on the keyboard test and have the robot type this sentence. */
         const val EXTRA_ROBOT = "robot"
+        /** A word from the keyboard's ✏ Teach chip, filled into the "Sounds like" box. */
+        const val EXTRA_TEACH = "teach"
         const val EXTRA_ROBOT_GAP = "robotGapMs"
     }
 }
