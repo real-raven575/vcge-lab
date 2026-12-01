@@ -372,9 +372,9 @@ class VaultActivity : Activity() {
     /** If the keyboard stopped, show why, with a Copy button for the tester. Nothing is sent anywhere. */
     private fun crashBox() {
         val log = CrashLog.read(this) ?: return
-        section("⚠ The keyboard stopped last time")
+        section("⚠ The keyboard stopped or froze last time")
         text("Tap Copy and paste this to Claude, so the real cause gets fixed. It holds no typed text.")
-        text(log.lineSequence().take(8).joinToString("\n"))
+        text(log.lineSequence().take(12).joinToString("\n"))
         button("📋 Copy the details") {
             (getSystemService(CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("crash", log))
         }

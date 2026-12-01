@@ -79,7 +79,7 @@ object Pauses {
         for (r in padded) {
             var s = r.first
             while (r.last - s + 1 > maxLen) {
-                val windowStart = s + maxLen * 4 / 5
+                val windowStart = s + maxLen / 2  // a wide window finds a real gap between words, not mid-word (12-01)
                 val windowEnd = s + maxLen - 1
                 var cut = windowEnd
                 for (i in windowStart..windowEnd) if (levels[i] < levels[cut]) cut = i
@@ -95,10 +95,10 @@ object Pauses {
      * Live voice (raven575, 11-21): while a take is still recording, the talking parts that are finished, so their
      * text can be made while the person keeps talking. A part is finished once [pauseMs] of quiet follows it (or it
      * hit the length limit). Only parts after frame [from] are returned, clipped to start there; with [final] = true
-     * (recording stopped) every remaining part counts as finished. Nonstop talkers see text every 6 s at most
-     * (raven575, 11-24; was 12 s).
+     * (recording stopped) every remaining part counts as finished. raven575 12-01 asked for text in about 2 s: a
+     * half-second pause now ends a part, and nonstop talk is cut every 3 s at most (11-24: 6 s; before that 12 s).
      */
-    fun finishedParts(levels: IntArray, from: Int, final: Boolean = false, pauseMs: Int = 700, maxPartMs: Int = 6_000): List<IntRange> {
+    fun finishedParts(levels: IntArray, from: Int, final: Boolean = false, pauseMs: Int = 500, maxPartMs: Int = 3_000): List<IntRange> {
         val pause = pauseMs / FRAME_MS
         val pad = 300 / FRAME_MS
         return speechParts(levels, pauseMs = pauseMs, maxPartMs = maxPartMs)

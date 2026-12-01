@@ -282,4 +282,15 @@ class LiveVoiceTest {
     @Test fun nothingIsReadyWhileStillTalking() {
         assertTrue(Pauses.finishedParts(take(10 to false, 60 to true), from = 0).isEmpty())
     }
+
+    // raven575 12-01: live text should show in about 2 s, not wait up to 6 s.
+    @Test fun aHalfSecondPauseFinishesAPart() {
+        val ready = Pauses.finishedParts(take(true to 1_500, false to 600), from = 0)
+        assertEquals(1, ready.size)
+    }
+
+    @Test fun nonstopTalkIsReadyWithinThreeSeconds() {
+        val ready = Pauses.finishedParts(take(true to 4_000), from = 0)
+        assertTrue(ready.isNotEmpty() && ready[0].last - ready[0].first + 1 <= 3_000 / Pauses.FRAME_MS)
+    }
 }

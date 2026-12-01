@@ -43,7 +43,7 @@ class LiveTranscriber(
                 val last = stopping
                 runCatching { scan(final = last) }
                 if (last) break
-                Thread.sleep(400)
+                Thread.sleep(200)  // look for finished parts 5 times a second (12-01: text in about 2 s)
             }
             main.post { scannerDone = true; pump() }
         }, "helper-board-live").start()

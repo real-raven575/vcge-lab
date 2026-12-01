@@ -4,9 +4,9 @@ package com.herdofhelpers.helperboard.core
  * "Say it, spell it once" (raven575, 11-23/24: a name the voice kept mishearing nearly put the wrong email address on
  * a draft). The person teaches a word once: how it sounds ("Alex") and how it is spelled ("Aleks"). Dictated words
  * are then compared by sound:
- *  - a sure match (the taught word itself, or the same sounds and vowels) is typed the taught way;
- *  - a near match (same consonants with other vowels, or one sound apart) is left alone and offered as a
- *    "Did you mean…?" choice, because it might be a different name.
+ *  - a sure match (the taught word itself, or the same sound key) is typed the taught way;
+ *  - a near match (one sound apart) is left alone and offered as a "Did you mean…?" choice; tapping it also
+ *    teaches that spelling of the sound, so next time it is sure.
  * Examples use made-up names only; the person's real list stays on the phone.
  */
 class SpellOnce(entries: List<Pair<String, String>>) {
@@ -25,17 +25,16 @@ class SpellOnce(entries: List<Pair<String, String>>) {
             val heard = m.value
             if (heard.length < 2) return@replace heard
             val key = soundKey(heard)
-            // Sure: the very word taught, or the same sounds with the same vowels ("Alecks" for "Alex").
-            // Same consonants but other vowels ("Kosha" for "Kasha") might be a different name, so it asks.
-            val sure = entries.firstOrNull { e ->
-                heard.equals(e.soundsLike, true) || heard.equals(e.spelled, true) ||
-                    (key in e.keys && (vowels(heard) == vowels(e.soundsLike) || vowels(heard) == vowels(e.spelled)))
-            }
+            // Sure: the very word taught, or the same sounds ("Alecks" for "Alex"). raven575 11-24/12-01: a taught
+            // name still came out the phone's way, so the same sounds now count even when the vowels differ.
+            // One sound apart might be a different word, so it asks (only for keys of 3+ sounds: two-sound keys like
+            // "call" and "Kasha" are too short to tell apart).
+            val sure = entries.firstOrNull { e -> heard.equals(e.soundsLike, true) || heard.equals(e.spelled, true) || key in e.keys }
             if (sure != null) {
                 if (!heard.equals(sure.spelled, true)) changed += heard to sure.spelled
                 return@replace sure.spelled
             }
-            if (key.length >= 2) entries.firstOrNull { e -> key in e.keys || (key.length >= 3 && e.keys.any { oneApart(key, it) }) }
+            if (key.length >= 2) entries.firstOrNull { e -> e.keys.any { maxOf(key.length, it.length) >= 3 && oneApart(key, it) } }
                 ?.let { if (!heard.equals(it.spelled, true)) ask += heard to it.spelled }
             heard
         }
@@ -43,12 +42,23 @@ class SpellOnce(entries: List<Pair<String, String>>) {
     }
 
     companion object {
-        private fun vowels(w: String) = w.lowercase().filter { it in "aeiouy" }
-
         /** Lines "sounds like = spelled" (Settings) to pairs; lines without "=" are skipped. */
-        fun parse(lines: String): List<Pair<String, String>> = lines.lines().mapNotNull { l ->
-            val i = l.indexOf('='); if (i < 0) null else l.substring(0, i).trim() to l.substring(i + 1).trim()
+        fun parse(lines: String): List<Pair<String, String>> = lines.lines().flatMap { l ->
+            val i = l.indexOf('=')
+            if (i < 0) emptyList() else {
+                val spelled = l.substring(i + 1).trim()
+                // Several sound-alikes may share one spelling: "Alex, Alix = Aleks".
+                l.substring(0, i).split(',').map { it.trim() to spelled }
+            }
         }.filter { it.first.isNotEmpty() && it.second.isNotEmpty() }
+
+        /** The list with [heard] added as another way the phone writes [spelled] (after a "Did you mean" tap). */
+        fun learn(lines: String, heard: String, spelled: String): String {
+            val pairs = parse(lines)
+            if (pairs.any { it.first.equals(heard, true) }) return lines
+            return (pairs + (heard to spelled)).groupBy({ it.second }, { it.first })
+                .entries.joinToString("\n") { (sp, alikes) -> alikes.joinToString(", ") + " = " + sp }
+        }
 
         /**
          * A rough English sound key: letters that sound alike map to one symbol, vowels after the first letter and
@@ -59,7 +69,7 @@ class SpellOnce(entries: List<Pair<String, String>>) {
             var w = word.lowercase().filter { it in 'a'..'z' }
             if (w.isEmpty()) return ""
             w = w.replace("ph", "f").replace("ck", "k").replace("cks", "x").replace("ks", "x").replace("cs", "x")
-                .replace("sh", "S").replace("sch", "S").replace("ch", "C").replace("tch", "C").replace("th", "0")
+                .replace("sch", "s").replace("sh", "s").replace("ch", "C").replace("tch", "C").replace("th", "0")
                 .replace("gh", "").replace("kn", "n").replace("wr", "r").replace("qu", "kw").replace("dg", "j")
                 .replace("ce", "se").replace("ci", "si").replace("cy", "sy").replace("ge", "je").replace("gi", "ji")
             val map = mapOf('c' to 'k', 'q' to 'k', 'z' to 's', 'v' to 'f', 'y' to 'i', 'w' to 'u', 'j' to 'j', 'x' to 'x')

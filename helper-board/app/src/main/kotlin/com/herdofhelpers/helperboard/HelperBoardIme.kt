@@ -219,7 +219,7 @@ class HelperBoardIme : InputMethodService() {
         val row = suggestionRow ?: return
         suggestionAsk++  // any answer still being worked out is for an older word now
         row.removeAllViews()
-        notice?.let { row.addView(chip(it, false) { notice = null; refreshSuggestions() }); return }
+        notice?.let { row.addView(chip(it, false) { notice = null; refreshSuggestions() }); addSpellChips(row); return }
         if (recorder != null) {
             // The flowing wave shows you being heard; the strip stays the same view while you talk, so it never
             // restarts (raven575, 11-23: signal bars looked like phone reception).
@@ -229,18 +229,13 @@ class HelperBoardIme : InputMethodService() {
             val strip = (row.parent as? View)?.width ?: resources.displayMetrics.widthPixels
             row.addView(wave, LinearLayout.LayoutParams((strip * 0.62f).toInt(), KeyLook.dp(this, 28)))
             row.addView(chip(if (live != null) "Live · tap 🎙 to stop" else "Saving · tap 🎙 to stop", true) {})
+            addSpellChips(row)
             return
         }
         if (policy.isPrivate && !prefs.allowPrivateSaving) {
             row.addView(chip("🔒 Private box: nothing here is learned or saved", false) {}); return
         }
-        if (spellNotes.isNotEmpty()) {
-            for (n in spellNotes) row.addView(chip(if (n.sure) "✓ ${n.now} · ↶ ${n.other}" else "Did you mean ${n.other}?", !n.sure) {
-                swapRecentWord(n.now, n.other); spellNotes = spellNotes - n; refreshSuggestions()
-            })
-            row.addView(chip("✕", false) { spellNotes = emptyList(); refreshSuggestions() })
-            return
-        }
+        if (addSpellChips(row)) return
         lastFix?.let { (original, fixed) ->
             row.addView(chip("↶ $original", true) { undoFix() })
             row.addView(chip("✓ $fixed", false) { lastFix = null; refreshSuggestions() })
@@ -284,6 +279,22 @@ class HelperBoardIme : InputMethodService() {
     }
 
     private var suggestionAsk = 0
+
+    /**
+     * My-words chips after dictation (shown even beside a notice or while recording, raven575 12-01: they were hidden
+     * and taught spellings seemed ignored). "Did you mean" also teaches: the phone's spelling is added to that word's
+     * list in Settings, so next time it is fixed without asking.
+     */
+    private fun addSpellChips(row: LinearLayout): Boolean {
+        if (spellNotes.isEmpty()) return false
+        for (n in spellNotes) row.addView(chip(if (n.sure) "✓ ${n.now} · ↶ ${n.other}" else "Did you mean ${n.other}?", !n.sure) {
+            swapRecentWord(n.now, n.other); spellNotes = spellNotes - n
+            if (!n.sure) prefs.spellOnce = com.herdofhelpers.helperboard.core.SpellOnce.learn(prefs.spellOnce, n.now, n.other)
+            refreshSuggestions()
+        })
+        row.addView(chip("✕", false) { spellNotes = emptyList(); refreshSuggestions() })
+        return true
+    }
     /** After dictation: words typed your way (tap to undo) and close ones to ask about (tap to use your spelling). */
     private data class SpellNote(val now: String, val other: String, val sure: Boolean)
     private var spellNotes: List<SpellNote> = emptyList()
@@ -450,7 +461,21 @@ class HelperBoardIme : InputMethodService() {
                 if (!tv.isPressed) tv.background = KeyLook.keyBackground(this, c, prefs.bubble, gradient = prefs.keyGradient, edge = p.border)
             }
         }
-        refreshSuggestions()
+        suggestSoon()
+    }
+
+    // Asking the app for its text waits on that app. Doing it after every key press piled up while typing or
+    // deleting fast in a long text and froze the keyboard (raven575, 12-01). Now the strip and Shift catch up once
+    // the keys go quiet for a moment, so a burst of presses makes one ask, not one per key.
+    private val suggestToken = Any()
+    private val capsToken = Any()
+    private fun suggestSoon() {
+        main.removeCallbacksAndMessages(suggestToken)
+        main.postAtTime({ refreshSuggestions() }, suggestToken, SystemClock.uptimeMillis() + 120)
+    }
+    private fun capsSoon() {
+        main.removeCallbacksAndMessages(capsToken)
+        main.postAtTime({ updateAutoCap(); refresh() }, capsToken, SystemClock.uptimeMillis() + 120)
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -610,7 +635,10 @@ class HelperBoardIme : InputMethodService() {
                 if (testing) TypingTest.log.typed("space", SystemClock.uptimeMillis())
                 updateAutoCap(); refresh()
             }
-            KeyKind.BACKSPACE -> { sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL); updateAutoCap(); refresh() }
+            KeyKind.BACKSPACE -> {
+                if (typed.isNotEmpty()) typed.setLength(typed.length - 1)
+                sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL); capsSoon()
+            }
             KeyKind.ENTER -> {
                 val action = currentInputEditorInfo?.imeOptions?.and(EditorInfo.IME_MASK_ACTION) ?: EditorInfo.IME_ACTION_NONE
                 val multiLine = ((currentInputEditorInfo?.inputType ?: 0) and EditorInfo.TYPE_TEXT_FLAG_MULTI_LINE) != 0
@@ -1038,7 +1066,8 @@ class HelperBoardIme : InputMethodService() {
                     notice = null
                     if (keep && audio.exists()) { take.text = mark; take.status = Take.STATUS_DONE; takes.save(take) }
                     insertDictation(mark, insert)
-                } else notice = "$notice No laughing heard either (strongest ${"%.2f".format(det.lastPeak)}, needs 0.25)."
+                } else notice = "$notice No laughing heard either (strongest ${"%.2f".format(det.lastPeak)}, needs 0.25" +
+                    (det.lastProblem?.let { "; $it" } ?: "") + ")."
                 finish()
             }
         }.start()

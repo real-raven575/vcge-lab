@@ -26,17 +26,20 @@ class LaughDetector(context: Context) {
     val available get() = interpreter != null
     /** The strongest laughing score in the last [listen] (0..1), shown when nothing counted, for tuning. */
     @Volatile var lastPeak = 0f; private set
+    /** Why the last listen gave no scores (the audio couldn't be read, or the model refused it), else null. */
+    @Volatile var lastProblem: String? = null; private set
 
     /** Laugh kind for each window of the PCM byte [range] (after the WAV header) of [audio]. Call off the main thread. */
     @Synchronized
     fun listen(audio: File, range: LongRange): List<LaughMarks.Kind?> {
         val model = interpreter ?: return emptyList()
+        lastProblem = null; lastPeak = 0f
         val pcm = runCatching {
             RandomAccessFile(audio, "r").use { raf ->
                 val len = (range.last - range.first + 1).toInt().coerceAtLeast(0) and 1.inv()
                 ByteArray(len).also { raf.seek(Wav.HEADER_BYTES + range.first); raf.readFully(it) }
             }
-        }.getOrNull() ?: return emptyList()
+        }.onFailure { lastProblem = "audio: ${it.javaClass.simpleName}" }.getOrNull() ?: return emptyList()
         val samples = pcm.size / 2
         val out = ArrayList<LaughMarks.Kind?>()
         var peak = 0f
@@ -48,7 +51,9 @@ class LaughDetector(context: Context) {
                 else ((pcm[2 * s + 1].toInt() shl 8) or (pcm[2 * s].toInt() and 0xFF)).toShort() / 32768f
             }
             val scores = Array(1) { FloatArray(521) }
-            runCatching { model.run(input, scores) }.onFailure { return out }
+            runCatching { model.run(input, scores) }.onFailure {
+                lastProblem = "model: ${it.javaClass.simpleName}: ${it.message}".take(120); return out
+            }
             out += LaughMarks.kind(scores[0])
             peak = maxOf(peak, LaughMarks.score(scores[0]))
             lastPeak = peak

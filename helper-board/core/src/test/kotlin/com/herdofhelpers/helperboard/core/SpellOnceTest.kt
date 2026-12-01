@@ -19,16 +19,23 @@ class SpellOnceTest {
     }
 
     @Test fun nearMatchAsksInsteadOfChanging() {
-        val r = s.apply("call Kosha later")
-        assertEquals("call Kosha later", r.text)                       // left alone
+        assertEquals("call Kajsa later", s.apply("call Kosha later").text)   // same sounds, other vowels: fixed
+        val r = s.apply("call Kaja later")                               // one sound apart: asks
+        assertEquals("call Kaja later", r.text)
         assertTrue(r.changed.isEmpty())
-        assertEquals(listOf("Kosha" to "Kajsa"), r.askAbout)
+        assertEquals(listOf("Kaja" to "Kajsa"), r.askAbout)
     }
 
     @Test fun everydayWordsAreLeftAlone() {
         val r = s.apply("the cat sat on a mat and we laughed")
         assertEquals("the cat sat on a mat and we laughed", r.text)
         assertTrue(r.changed.isEmpty() && r.askAbout.isEmpty(), r.toString())
+    }
+
+    @Test fun commaListsAndLearning() {
+        assertEquals(listOf("Alex" to "Aleks", "Alix" to "Aleks"), SpellOnce.parse("Alex, Alix = Aleks"))
+        assertEquals("Alex, Kaja = Aleks", SpellOnce.learn("Alex = Aleks", "Kaja", "Aleks"))
+        assertEquals("Alex = Aleks", SpellOnce.learn("Alex = Aleks", "alex", "Aleks"))   // already there
     }
 
     @Test fun soundKeysAgree() {

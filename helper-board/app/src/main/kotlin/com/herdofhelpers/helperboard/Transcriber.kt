@@ -27,6 +27,10 @@ import java.io.FileInputStream
  * re-listened later from the Take Vault.
  */
 class Transcriber(private val context: Context) {
+    private companion object {
+        const val LEAD_SILENCE_BYTES = 32_000 * 3 / 10   // 0.3 s of 16 kHz 16-bit mono
+        const val TAIL_SILENCE_BYTES = 32_000 * 7 / 10   // 0.7 s
+    }
     private val main = Handler(Looper.getMainLooper())
 
     fun available(): Boolean = Build.VERSION.SDK_INT >= 33 &&
@@ -95,7 +99,20 @@ class Transcriber(private val context: Context) {
      * Uses the engine's segmented mode, the mode that worked on the first phone test (build 8); the plain mode gave no
      * text at all on that phone (build 9).
      */
-    internal fun recognize(audio: File, bytes: LongRange, language: String, done: (String?, Int?) -> Unit) {
+    internal fun recognize(audio: File, bytes: LongRange, language: String, done: (String?, Int?) -> Unit) =
+        recognize(audio, bytes, language, extras = true, done = done)
+
+    /** The taught words from Settings > My words, both the sound-alikes and the spellings, as hints to the engine. */
+    private val hints: ArrayList<String> by lazy {
+        val pairs = runCatching { com.herdofhelpers.helperboard.core.SpellOnce.parse(Prefs(context).spellOnce) }.getOrDefault(emptyList())
+        ArrayList(pairs.flatMap { listOf(it.first, it.second) }.distinct().take(100))
+    }
+
+    /**
+     * [extras] asks the engine for punctuation and capitals (raven575 12-01: "no punctuation") and passes the taught
+     * words as hints. An engine that refuses them gets the same part once more without them, so text still comes.
+     */
+    private fun recognize(audio: File, bytes: LongRange, language: String, extras: Boolean, done: (String?, Int?) -> Unit) {
         if (Build.VERSION.SDK_INT < 33) { done(null, null); return }
         val recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
         val pipe = ParcelFileDescriptor.createPipe()
@@ -112,6 +129,11 @@ class Transcriber(private val context: Context) {
             runCatching { recognizer.destroy() }
             runCatching { readEnd.close() }
             val text = heard.joinToString(" ").trim().takeIf { it.isNotEmpty() }
+            // 7 = heard no words, 6 = no speech: those are about the audio, so trying again without extras won't help.
+            if (text == null && extras && error != null && error != SpeechRecognizer.ERROR_NO_MATCH &&
+                error != SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
+                recognize(audio, bytes, language, extras = false, done = done); return
+            }
             done(text, if (text == null) error else null)
         }
         fun first(b: Bundle?) = b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.takeIf { it.isNotBlank() }
@@ -139,13 +161,20 @@ class Transcriber(private val context: Context) {
             putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
             putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, 16_000)
             putExtra(RecognizerIntent.EXTRA_SEGMENTED_SESSION, RecognizerIntent.EXTRA_AUDIO_SOURCE)
+            if (extras) {
+                putExtra(RecognizerIntent.EXTRA_ENABLE_FORMATTING, RecognizerIntent.FORMATTING_OPTIMIZE_QUALITY)
+                if (hints.isNotEmpty()) putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS, hints)
+            }
         }
         recognizer.startListening(intent)
 
-        // Feed just this part, then close the pipe to mark its end.
+        // Feed just this part, then close the pipe to mark its end. A little silence goes before and after it: the
+        // engine needs a quiet lead-in and tail to hear a first or last word, and a lone short word ("Word", raven575
+        // 12-01) gave no text at all without them.
         Thread({
             try {
                 ParcelFileDescriptor.AutoCloseOutputStream(writeEnd).use { out ->
+                    out.write(ByteArray(LEAD_SILENCE_BYTES))
                     java.io.RandomAccessFile(audio, "r").use { raf ->
                         raf.seek(Wav.HEADER_BYTES + bytes.first)
                         var left = bytes.last - bytes.first + 1
@@ -156,6 +185,7 @@ class Transcriber(private val context: Context) {
                             out.write(buf, 0, n); left -= n
                         }
                     }
+                    out.write(ByteArray(TAIL_SILENCE_BYTES))
                 }
             } catch (_: Exception) {
                 // The recognizer stopped reading early; whatever it heard is still reported.

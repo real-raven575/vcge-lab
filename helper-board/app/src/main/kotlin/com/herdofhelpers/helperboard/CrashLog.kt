@@ -28,6 +28,38 @@ object CrashLog {
         }
     }
 
-    fun read(context: Context): String? = File(context.filesDir, NAME).takeIf { it.exists() }?.readText()
-    fun clear(context: Context) { File(context.filesDir, NAME).delete() }
+    fun read(context: Context): String? {
+        val crash = File(context.filesDir, NAME).takeIf { it.exists() }?.readText()
+        val freeze = lastFreeze(context)
+        return listOfNotNull(crash, freeze).joinToString("\n\n").ifEmpty { null }
+    }
+
+    fun clear(context: Context) {
+        File(context.filesDir, NAME).delete()
+        context.getSharedPreferences("crashlog", Context.MODE_PRIVATE).edit()
+            .putLong("freezeSeenMs", System.currentTimeMillis()).apply()
+    }
+
+    /**
+     * Freezes are not crashes, so nothing above catches them (raven575 12-01: "it freezes ... and many times it
+     * crashes"). Android 11 and newer keep a record of why the app last stopped, including "not responding", with
+     * what the keyboard was doing at that moment. Only the keyboard's own lines are kept: no typed text.
+     */
+    private fun lastFreeze(context: Context): String? {
+        if (android.os.Build.VERSION.SDK_INT < 30) return null
+        val seen = context.getSharedPreferences("crashlog", Context.MODE_PRIVATE).getLong("freezeSeenMs", 0)
+        val am = context.getSystemService(android.app.ActivityManager::class.java) ?: return null
+        val info = runCatching { am.getHistoricalProcessExitReasons(context.packageName, 0, 10) }.getOrNull()
+            ?.firstOrNull { it.timestamp > seen && (it.reason == android.app.ApplicationExitInfo.REASON_ANR ||
+                it.reason == android.app.ApplicationExitInfo.REASON_CRASH_NATIVE) } ?: return null
+        val kind = if (info.reason == android.app.ApplicationExitInfo.REASON_ANR) "Froze (not responding)" else "Stopped (native crash)"
+        // The trace lists every thread; keep the main thread's part, which shows where the keyboard was stuck.
+        val trace = runCatching {
+            info.traceInputStream?.bufferedReader()?.useLines { lines ->
+                lines.dropWhile { !it.startsWith("\"main\"") }.take(40).joinToString("\n")
+            }
+        }.getOrNull().orEmpty()
+        return "$kind at (UTC): ${java.time.Instant.ofEpochMilli(info.timestamp)}\n" +
+            "Android says: ${info.description ?: "no detail"}\n\n$trace"
+    }
 }
