@@ -460,11 +460,21 @@ class VaultActivity : Activity() {
                 android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
         }
         page.addView(box)
-        page.addView(smallButton("Save spellings") {
-            val pairs = com.herdofhelpers.helperboard.core.SpellOnce.parse(box.text.toString())
-            prefs.spellOnce = pairs.joinToString("\n") { "${it.first} = ${it.second}" }
-            toast("Saved ${pairs.size}"); build()
+        // Saved as you type: on 12-01 the list on raven575's phone was empty, so nothing could be fixed; a separate
+        // Save button was easy to miss. The line under the box says how many spellings are in use right now.
+        val status = TextView(this).apply { textSize = 14f; setTextColor(pal.text) }
+        fun show() {
+            val n = com.herdofhelpers.helperboard.core.SpellOnce.parse(box.text.toString()).size
+            status.text = if (n == 0) "No spellings yet. Type one like the grey example, with an = sign."
+            else "✓ Saved: $n spelling${if (n == 1) "" else "s"} in use"
+        }
+        show()
+        box.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(t: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(t: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(e: android.text.Editable?) { prefs.spellOnce = e?.toString().orEmpty(); show() }
         })
+        page.addView(status)
     }
 
     private fun privacySection() {
