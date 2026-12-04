@@ -43,7 +43,7 @@ const web = http.createServer((req, res) => {
         ok(true, 'an edit is saved to the lab server by itself');
 
         const computer = await open();
-        await computer.waitForFunction(() => JSON.parse(document.getElementById('json').value).rows[2].keys[0].w === 2.5);
+        await computer.waitForFunction(() => JSON.parse(document.getElementById('json').value).rows[2].keys[1].w === 2.5);
         ok((await computer.locator('#syncNote').textContent()).includes('Picked up'), 'another device opens the same work');
 
         await phone.locator('#name').fill('Big thumbs'); await phone.locator('#save').click();

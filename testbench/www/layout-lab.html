@@ -77,6 +77,30 @@ textarea { width: 100%; min-height: 9rem; padding: .6rem; font: 12px/1.4 var(--m
 .saved li { display: flex; gap: .5rem; align-items: center; justify-content: space-between; padding: .25rem 0; border-bottom: 1px solid var(--border); }
 .saved { list-style: none; margin: 0; padding: 0; }
 @media (prefers-reduced-motion: no-preference) { .key { transition: transform .05s; } .key:active { transform: translateY(1px); } }
+
+/* The dock (raven575 12-04: easier on a phone, test right there): the keyboard sits at the bottom of the screen
+   like a real one, with the quick key editor or the typed text just above it, so you never scroll between them. */
+.dock { position: sticky; bottom: 0; z-index: 5; background: var(--bg); border-top: 1px solid var(--border);
+  margin: 1rem -16px 0; padding: .5rem 16px calc(.5rem + env(safe-area-inset-bottom, 0px)); display: grid; gap: .5rem; }
+.dock .stage { margin: 0; }
+.dock.small .stage, .dock.small .quick, .dock.small .try { display: none; }
+.modes { display: flex; gap: .4rem; flex-wrap: wrap; align-items: center; }
+.modes button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 700; }
+.modes .grow { flex: 1; }
+.quick { display: grid; gap: .4rem; }
+.quick .line { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
+.quick .grow { flex: 1; }
+.steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .4rem; }
+.step { display: grid; grid-template-columns: 40px minmax(0, 1fr) 40px; align-items: center; background: var(--surface);
+  border: 1px solid var(--border); border-radius: 10px; padding: 2px; }
+.step > span { grid-column: 1 / -1; font-size: .75rem; color: var(--muted); text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.step output { text-align: center; font-variant-numeric: tabular-nums; }
+.step button { min-width: 40px; min-height: 40px; padding: 0; border: 0; font-size: 1.2rem; }
+.quick .line > button { min-height: 44px; min-width: 48px; font-size: 1.1rem; }
+.dock .try { min-height: 2.6rem; font-size: 16px; }
+.dock.trying .quick { display: none; }
+.dock:not(.trying) .try { display: none; }
+@media (max-width: 560px) { h1 { font-size: 1.2rem; } header .sub { display: none; } .grid { grid-template-columns: 1fr; } }
 </style>
 
 <header>
@@ -95,11 +119,9 @@ textarea { width: 100%; min-height: 9rem; padding: .6rem; font: 12px/1.4 var(--m
         <option value="800">800 dp (tablet)</option>
       </select>
     </label>
-    <button id="tryBtn" type="button" aria-pressed="false">Try typing: off</button>
   </div>
 </header>
-
-<div class="stage"><div class="kb" id="kb" role="group" aria-label="Keyboard preview"></div></div>
+<p class="note">The keyboard stays at the bottom of the screen. <b>✏ Edit</b>: tap a key, then use the buttons just above the keyboard. <b>⌨ Try</b>: type on it at real size; dots show where your thumb lands. More settings are below.</p>
 
 <div class="grid">
   <section class="panel" aria-labelledby="keyH">
@@ -144,9 +166,6 @@ textarea { width: 100%; min-height: 9rem; padding: .6rem; font: 12px/1.4 var(--m
       <button type="button" id="rAdd">+ Row below</button><button type="button" id="rDel" class="danger">Remove row</button>
     </div>
     <p class="note" id="rowUnits"></p>
-    <h2>Try it</h2>
-    <div class="try" id="tryText" aria-live="polite">Tap “Try typing”, then type here with the keys above.</div>
-    <div class="bar"><button type="button" id="clearHits">Clear dots and text</button></div>
   </section>
 
   <section class="panel" aria-labelledby="saveH">
@@ -169,6 +188,31 @@ textarea { width: 100%; min-height: 9rem; padding: .6rem; font: 12px/1.4 var(--m
   </section>
 </div>
 
+<div class="dock" id="dock">
+  <div class="modes" role="group" aria-label="What the keyboard does when you tap it">
+    <button type="button" id="editBtn" aria-pressed="true">✏ Edit</button>
+    <button type="button" id="tryBtn" aria-pressed="false">⌨ Try</button>
+    <button type="button" id="clearHits">Clear dots</button>
+    <span class="grow"></span>
+    <button type="button" id="dockSize" aria-expanded="true">▾ Hide</button>
+  </div>
+  <div class="quick" id="quick">
+    <div class="line">
+      <span class="pill" id="qName">Tap a key</span>
+      <span class="grow"></span>
+      <button type="button" id="qLeft" aria-label="Move key left">◀</button><button type="button" id="qRight" aria-label="Move key right">▶</button>
+      <button type="button" id="qUp" aria-label="Move key up a row">▲</button><button type="button" id="qDown" aria-label="Move key down a row">▼</button>
+    </div>
+    <div class="steps">
+      <span class="step"><span>Key width</span><button type="button" id="qWm" aria-label="Narrower">−</button><output id="qWv">–</output><button type="button" id="qWp" aria-label="Wider">+</button></span>
+      <span class="step"><span>Space before</span><button type="button" id="qGm" aria-label="Less space before">−</button><output id="qGv">–</output><button type="button" id="qGp" aria-label="More space before">+</button></span>
+      <span class="step"><span>Row height</span><button type="button" id="qHm" aria-label="Shorter row">−</button><output id="qHv">–</output><button type="button" id="qHp" aria-label="Taller row">+</button></span>
+    </div>
+  </div>
+  <div class="try" id="tryText" aria-live="polite"> </div>
+  <div class="stage"><div class="kb" id="kb" role="group" aria-label="Keyboard preview"></div></div>
+</div>
+
 <script>
 (() => {
   const KINDS = {
@@ -188,14 +232,14 @@ textarea { width: 100%; min-height: 9rem; padding: .6rem; font: 12px/1.4 var(--m
   const FACE = { lx: 0, ly: 0, hx: 0.8, hy: 0.24 };
   const face = () => ({ ...FACE, ...(layout.face || {}) });
 
-  /** Helper Board standard layout (build 17): ⌫ top right, ⏎ middle right with ⇧ under it. */
+  /** Helper Board standard layout (build 44, 12-01): ✦, ⇪ and a wide ⇧ on the left so the letters sit centred. */
   function standard() {
     return { format: "helper-board-layout", version: 1, name: "Helper Board standard", face: { ...FACE }, rows: [
       { h: 44, keys: [k("@", "CHAR", 3.2), k(".com", "CHAR", 3.2), k("⇪ caps", "CAPS_LOCK", 3.2), k("🔢 pad", "MODE_NUMBERS", 3.3)] },
       { h: 48, keys: [...chars("1234567890"), k("-", "CHAR", 1.3), k("⌫", "BACKSPACE", 1.6)] },
-      { h: 48, keys: [...chars("qwertyuiop"), k("/", "CHAR", 1.3), { ...k("✦(", "MULTI", 1.6, "("), m: [...MULTI] }] },
-      { h: 48, keys: [...chars("asdfghjkl"), k("'", "CHAR", 1.3), k("⏎", "ENTER", 2.6)] },
-      { h: 48, keys: [k("⇧", "SHIFT", 1.5), ...chars("zxcvbnm"), k(","), k("."), k("?"), k("⇧", "SHIFT", 1.4)] },
+      { h: 48, keys: [{ ...k("✦(", "MULTI", 1.4, "("), m: [...MULTI] }, ...chars("qwertyuiop"), k("/", "CHAR", 1.5)] },
+      { h: 48, keys: [k("⇪", "CAPS_LOCK", 1.4), ...chars("asdfghjkl"), k("'"), k("⏎", "ENTER", 1.5)] },
+      { h: 48, keys: [k("⇧", "SHIFT", 1.9), ...chars("zxcvbnm"), k(","), k("."), k("?"), k("⇧", "SHIFT", 1.0)] },
       { h: 48, keys: [k("123", "MODE_NUMBERS", 1.2), k("↶", "UNDO"), k("◀", "LEFT"), k("space", "SPACE", 4, " "), k("▶", "RIGHT"), k("🎙", "MIC", 1.5)] },
     ] };
   }
@@ -291,6 +335,10 @@ textarea { width: 100%; min-height: 9rem; padding: .6rem; font: 12px/1.4 var(--m
     const row = layout.rows[sel.r], key = row && row.keys[sel.i];
     const on = !!key;
     ["kLabel","kOut","kKind","kW","kG","kLeft","kRight","kAdd","kDel"].forEach(id => $(id).disabled = !on);
+    ["qWm","qWp","qGm","qGp","qLeft","qRight","qUp","qDown"].forEach(id => $(id).disabled = !on);
+    $("qName").textContent = on ? `“${key.l}” · row ${sel.r + 1}` : "Tap a key";
+    $("qWv").textContent = on ? key.w.toFixed(1) : "–"; $("qGv").textContent = on ? (key.g || 0).toFixed(1) : "–";
+    $("qHv").textContent = row ? row.h : "–";
     if (on) {
       $("keyName").textContent = `"${key.l}" in row ${sel.r + 1}`;
       $("kLabel").value = key.l; $("kOut").value = key.o; $("kKind").value = key.k;
@@ -336,13 +384,38 @@ textarea { width: 100%; min-height: 9rem; padding: .6rem; font: 12px/1.4 var(--m
   $("rDel").onclick = () => { if (layout.rows.length > 1) { layout.rows.splice(sel.r, 1); sel = { r: Math.max(0, sel.r - 1), i: 0 }; render(); } };
   $("width").onchange = render;
   window.addEventListener("resize", () => { if ($("width").value === "fit") render(); });
-  $("tryBtn").onclick = () => {
-    trying = !trying;
-    $("tryBtn").textContent = "Try typing: " + (trying ? "on" : "off");
-    $("tryBtn").setAttribute("aria-pressed", trying);
-    $("tryBtn").classList.toggle("primary", trying);
+  function setMode(t) {
+    trying = t;
+    $("tryBtn").setAttribute("aria-pressed", t); $("editBtn").setAttribute("aria-pressed", !t);
+    $("dock").classList.toggle("trying", t);
+    if (t && !typed) $("tryText").textContent = "Type on the keys below.";
     render();
+  }
+  $("tryBtn").onclick = () => setMode(true);
+  $("editBtn").onclick = () => setMode(false);
+  $("dockSize").onclick = () => {
+    const small = $("dock").classList.toggle("small");
+    $("dockSize").textContent = small ? "▴ Show keyboard" : "▾ Hide"; $("dockSize").setAttribute("aria-expanded", !small);
   };
+  // Quick editor buttons: big − / + steps instead of thin sliders, which are hard to hit with a thumb.
+  const round = v => Math.round(v * 10) / 10;
+  const stepKey = (f, d, lo, hi) => { const x = cur(); if (x) { x[f] = Math.min(hi, Math.max(lo, round((x[f] || 0) + d))); render(); } };
+  $("qWm").onclick = () => stepKey("w", -0.1, 0.5, 6); $("qWp").onclick = () => stepKey("w", 0.1, 0.5, 6);
+  $("qGm").onclick = () => stepKey("g", -0.1, 0, 3); $("qGp").onclick = () => stepKey("g", 0.1, 0, 3);
+  $("qLeft").onclick = () => move(-1); $("qRight").onclick = () => move(1);
+  const stepRow = d => { const row = layout.rows[sel.r]; if (row) { row.h = Math.min(80, Math.max(28, row.h + d)); render(); } };
+  $("qHm").onclick = () => stepRow(-2); $("qHp").onclick = () => stepRow(2);
+  // Move the picked key into the row above or below, at about the same place across.
+  function moveRow(d) {
+    const R = layout.rows, to = sel.r + d;
+    if (to < 0 || to >= R.length || R[sel.r].keys.length < 2) return;
+    const before = R[sel.r].keys.slice(0, sel.i).reduce((s, x) => s + x.w + (x.g || 0), 0);
+    const [key] = R[sel.r].keys.splice(sel.i, 1);
+    let at = 0, run = 0;
+    while (at < R[to].keys.length && run + R[to].keys[at].w / 2 < before) { run += R[to].keys[at].w + (R[to].keys[at].g || 0); at++; }
+    R[to].keys.splice(at, 0, key); sel = { r: to, i: at }; render();
+  }
+  $("qUp").onclick = () => moveRow(-1); $("qDown").onclick = () => moveRow(1);
   $("clearHits").onclick = () => { hits = {}; typed = ""; $("tryText").textContent = " "; render(); };
 
   // ✦ multi-key items, one box each. Rebuilt only when another key is picked or the list changes, so typing keeps focus.
