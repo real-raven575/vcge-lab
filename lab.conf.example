@@ -19,6 +19,7 @@ FACTORY_ROOT=$LAB_ROOT/factory    # Card Factory sets (made-up cards): outside w
 FACTORY_COUNT=300                 # cards in each night's set
 SNAP_DROP=                        # Print & Snap drop folder (read only); empty until raven575 approves one
 NIGHT_EXPORT=                     # where the morning summary goes (default $NIGHT_ROOT/export)
+NIGHT_PAIR=                       # optional "<build>:<against>": one extra pair scored each night (e.g. 26995e0:2085fdd)
 TRANSCRIBE_PY=                     # optional: a Python with faster-whisper for Test Bench voice notes (default: ~/vcge-tools/transcribe/venv of any user)
 VCGE_CADDY=/etc/caddy/teams/vcge.caddy   # Team vCGE's Caddy file (the shelf installer adds its route there)
 CADDYFILE=/etc/caddy/Caddyfile

@@ -10,7 +10,8 @@
 # Undo lines are printed at the end.
 #   Run, from the folder that holds this script (the vcge-lab repo's night-shift/):  sudo bash vcge-lab-night-shift-install.sh
 #   Settings (lab.conf): LAB_ROOT, LAB_USER, NIGHT_ROOT, NIGHT_PORT, FACTORY_ROOT, FACTORY_COUNT, FACTORY_FONTS,
-#   SNAP_DROP (the Print & Snap drop folder; empty = none yet), NIGHT_EXPORT (where the morning summary goes).
+#   SNAP_DROP (the Print & Snap drop folder; empty = none yet), NIGHT_EXPORT (where the morning summary goes),
+#   NIGHT_PAIR (optional "<build>:<against>", one extra pair scored each night, e.g. a merged fix against main before it).
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 CONF=${VCGE_LAB_CONF:-$HERE/../lab.conf}
@@ -70,6 +71,7 @@ FACTORY_KEEP_DAYS=${FACTORY_KEEP_DAYS:-14}
 FACTORY_FONTS="${FACTORY_FONTS:-/usr/share/fonts /home/sandbox/vcge/lab-fonts/google}"
 FACTORY_BACKGROUNDS=${FACTORY_BACKGROUNDS:-}
 SNAP_DROP=${SNAP_DROP:-}
+NIGHT_PAIR=${NIGHT_PAIR:-}
 NIGHT_EXPORT=${NIGHT_EXPORT:-$N/export}
 export PLAYWRIGHT_BROWSERS_PATH=$N/browsers
 ENV
