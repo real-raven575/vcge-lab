@@ -41,5 +41,5 @@ fi
 find "$FACTORY_ROOT" -maxdepth 1 -type d -name 'night-*' -mtime +"$KEEP" -print -exec rm -r {} + | sed 's/^/  removed old set /' || true
 
 echo "3. Robot"
-node "$HERE/night-shift.mjs" --url "http://127.0.0.1:$PORT" --scores "$SCORES" --export "$EXPORT" --set "$set_name" --max "$COUNT"
+node "$HERE/night-shift.mjs" --url "http://127.0.0.1:$PORT" --scores "$SCORES" --export "$EXPORT" --set "$set_name" --max "$COUNT" ${NIGHT_PAIR:+--pair "$NIGHT_PAIR"}
 echo "== done $(date -u +%Y-%m-%dT%H:%M:%SZ)"

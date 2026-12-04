@@ -1,7 +1,7 @@
 // Night Shift build choice tests: node --test night-shift/test/plan.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { plan } from '../night-shift.mjs';
+import { plan, withPair } from '../night-shift.mjs';
 
 const b = (short, date, main) => ({ short, date: `2026-11-${date}T00:00:00Z`, source: true, main });
 const show = (runs) => runs.map(r => `${r.build.short}<${r.before ? r.before.short : '-'}${r.report ? '*' : ''}`);
@@ -21,4 +21,10 @@ test('when the lab cannot tell branches apart: the newest two by date, as before
 test('builds without published source are skipped; nothing to do gives nothing', () => {
     assert.deepEqual(show(plan([{ ...b('m3', 28, true), source: false }, b('m2', 27, true)])), ['m2<-*']);
     assert.deepEqual(plan([]), []);
+});
+test('a chosen pair: a merged fix against the main build before it, even when neither is the newest', () => {
+    const builds = [b('m4', 29, true), b('m3', 28, true), b('fix', 27, true), b('base', 26, true)];
+    assert.deepEqual(show(withPair(plan(builds), builds, 'fix:base')), ['base<-', 'm3<-', 'm4<m3*', 'fix<base*']);
+    assert.deepEqual(show(withPair(plan(builds), builds, 'm4:fix')), ['fix<-', 'm3<-', 'm4<fix*']);
+    assert.deepEqual(show(withPair(plan(builds), builds, 'nope:base')), ['m3<-', 'm4<m3*']);
 });
