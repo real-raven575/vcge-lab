@@ -124,6 +124,16 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("swipeLog", true)
         set(v) = sp.edit().putBoolean("swipeLog", v).apply()
 
+    /** After a swipe, a tapped letter or number gets a space first (raven575, 12-05). Punctuation always joins. */
+    var swipeSpaceBeforeLetter: Boolean
+        get() = sp.getBoolean("swipeSpaceBeforeLetter", true)
+        set(v) = sp.edit().putBoolean("swipeSpaceBeforeLetter", v).apply()
+
+    /** Offer "for a" when "fora" is typed (a missed space), first in the suggestion bar. */
+    var offerMissedSpace: Boolean
+        get() = sp.getBoolean("offerMissedSpace", true)
+        set(v) = sp.edit().putBoolean("offerMissedSpace", v).apply()
+
     /** ⌫ right after a swipe deletes the whole swiped word (true, default) or one letter (false). */
     var swipeBackspaceWord: Boolean
         get() = sp.getBoolean("swipeBackspaceWord", true)

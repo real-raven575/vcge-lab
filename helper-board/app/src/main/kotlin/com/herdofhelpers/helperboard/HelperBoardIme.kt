@@ -346,12 +346,12 @@ class HelperBoardIme : InputMethodService() {
             val found = runCatching {
                 // With autocorrect on, show the fix that space would make, so it's never a surprise.
                 val fix = if (wantFix && list != null)
-                    Autocorrect.fix(word, list, known = { w -> dict.isKnown(w) }, english = english)?.takeIf { it != word } else null
+                    Autocorrect.fix(word, list, known = { w -> dict.isKnown(w) }, english = english, splitSpace = prefs.offerMissedSpace)?.takeIf { it != word } else null
                 val picks = (dict.complete(word) + (list?.complete(word) ?: emptyList()).map { WordList.matchCase(word, it) })
                     .distinctBy { it.lowercase() }.take(4)
                 val unknown = !dict.isKnown(word) && list?.isKnown(word) != true && word.length > 1
                 // A missed space ("fora" -> "for a") is always offered first for an unknown word, even with autocorrect off.
-                val split = if (unknown && list != null && english) Autocorrect.missedSpace(word, word.lowercase(), list) else null
+                val split = if (prefs.offerMissedSpace && unknown && list != null && english) Autocorrect.missedSpace(word, word.lowercase(), list) else null
                 Triple(fix, (listOfNotNull(split?.takeIf { it != fix }) + picks).take(4), unknown)
             }.getOrNull() ?: return@execute
             main.post {
@@ -761,7 +761,7 @@ class HelperBoardIme : InputMethodService() {
                 val out = shift.apply(k.output)
                 // Right after a swipe: punctuation joins the word ("word."), but a letter or number starts the next
                 // word, so a space goes first (raven575, 12-05).
-                if (lastSwiped != null && out.firstOrNull()?.isLetterOrDigit() == true) ic.commitText(" ", 1)
+                if (prefs.swipeSpaceBeforeLetter && lastSwiped != null && out.firstOrNull()?.isLetterOrDigit() == true) ic.commitText(" ", 1)
                 lastFix = null; swipeAlternatives = emptyList(); lastSwiped = null; spellNotes = emptyList()
                 teachWords = emptyList(); teachPicking = false
                 if (out.length == 1 && (out[0].isLetter() || out[0] == '\'')) typed.append(out) else typed.clear()
@@ -1026,7 +1026,7 @@ class HelperBoardIme : InputMethodService() {
         // The suggestion bar usually worked this out already, off the main thread; reuse it rather than look again.
         val ready = fixReady?.takeIf { it.first == word }
         val fix = (if (ready != null) ready.second
-            else Autocorrect.fix(word, list, known = { dict.isKnown(it) }, english = wordsLang == "en")) ?: return
+            else Autocorrect.fix(word, list, known = { dict.isKnown(it) }, english = wordsLang == "en", splitSpace = prefs.offerMissedSpace)) ?: return
         if (fix == word) return
         ic.deleteSurroundingText(word.length, 0)
         ic.commitText(fix, 1)

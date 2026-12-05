@@ -62,7 +62,8 @@ object Autocorrect {
      * The fix for [typed], or null to leave it alone. [known] = the user's own words (never "fixed").
      * English "i" becomes "I".
      */
-    fun fix(typed: String, list: WordList, known: (String) -> Boolean = { false }, english: Boolean = true): String? {
+    fun fix(typed: String, list: WordList, known: (String) -> Boolean = { false }, english: Boolean = true,
+            splitSpace: Boolean = true): String? {
         if (typed.length < 2) return if (english && typed == "i") "I" else null
         if (typed.any { it.isDigit() } || !typed.any { it.isLetter() }) return null
         val low = typed.lowercase()
@@ -84,7 +85,7 @@ object Autocorrect {
             else if (score < second) second = score
         }
         // Only when one fix is clearly best; a close race means we'd be guessing. Then try a missed space ("fora" -> "for a").
-        val w = best?.takeIf { second - bestScore >= 0.15 } ?: return missedSpace(typed, low, list)
+        val w = best?.takeIf { second - bestScore >= 0.15 } ?: return if (splitSpace) missedSpace(typed, low, list) else null
         val fixed = if (english && w.startsWith("i'")) "I" + w.substring(1) else w
         return WordList.matchCase(typed, fixed)
     }
