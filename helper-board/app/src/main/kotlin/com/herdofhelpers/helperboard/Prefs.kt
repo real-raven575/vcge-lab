@@ -71,6 +71,24 @@ class Prefs(context: Context) {
 
     private fun screenKey() = "layoutStyle." + screenName.replace(", ", ".").replace(" ", "_")
 
+    /** This screen size's layout when upright or when sideways, whichever way the phone is held now (Settings). */
+    fun layoutFor(sideways: Boolean): com.herdofhelpers.helperboard.core.LayoutStyle = runCatching {
+        com.herdofhelpers.helperboard.core.LayoutStyle.valueOf(sp.getString(sizeKey(sideways), null) ?: sp.getString("layoutStyle", "COMPACT")!!)
+    }.getOrDefault(com.herdofhelpers.helperboard.core.LayoutStyle.COMPACT)
+    fun setLayoutFor(sideways: Boolean, v: com.herdofhelpers.helperboard.core.LayoutStyle) = sp.edit().putString(sizeKey(sideways), v.name).apply()
+    private fun sizeKey(sideways: Boolean) = "layoutStyle." + screenName.substringBefore(",").replace(" ", "_") + "." + (if (sideways) "sideways" else "upright")
+    val sideways: Boolean get() = app.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+
+    /** One-thumb fan (CRTV-0119): how far each touch moves outward before the key is found (thumbs land short). */
+    var fanReachDp: Int
+        get() = sp.getInt("fanReachDp", 10)
+        set(v) = sp.edit().putInt("fanReachDp", v).apply()
+
+    /** The one-time "Sideways board: Normal / One thumb right / left" chip was shown. */
+    var sidewaysAsked: Boolean
+        get() = sp.getBoolean("sidewaysAsked", false)
+        set(v) = sp.edit().putBoolean("sidewaysAsked", v).apply()
+
     var padLayout: com.herdofhelpers.helperboard.core.PadLayout
         get() = runCatching { com.herdofhelpers.helperboard.core.PadLayout.valueOf(sp.getString("padLayout", "TEN_KEY")!!) }
             .getOrDefault(com.herdofhelpers.helperboard.core.PadLayout.TEN_KEY)

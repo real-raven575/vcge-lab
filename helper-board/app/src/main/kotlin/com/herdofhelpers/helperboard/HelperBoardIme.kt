@@ -69,7 +69,6 @@ class HelperBoardIme : InputMethodService() {
     private val letterViews = HashMap<Char, View>()
     private val keyViews = ArrayList<Pair<Key, KeyText>>()
     private val swipePath = ArrayList<Pt>()
-    private val swipeOrigin = IntArray(2)
     private var swiping = false
     private var swipeAlternatives: List<String> = emptyList()
     private var lastSwiped: String? = null
@@ -137,6 +136,7 @@ class HelperBoardIme : InputMethodService() {
 
     override fun onFinishInputView(finishingInput: Boolean) {
         if (recorder != null) stopRecording(insert = false)
+        sidewaysOffer = false
         main.removeCallbacksAndMessages(repeatToken)
         hidePreview(); hideAlternates()
         super.onFinishInputView(finishingInput)
@@ -152,6 +152,15 @@ class HelperBoardIme : InputMethodService() {
         hidePreview(); hideAlternates()
         letterViews.clear(); spaceView = null; keyViews.clear()
         r.removeAllViews()
+        fanFrame = null; fanSlots.clear(); fanEcho = null
+        val sidewaysNow = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+        val fanStyle = prefs.layoutStyle
+        if (sidewaysNow && fanStyle.isThumb && emojiQuery == null && mode == Mode.ABC) {
+            // One-thumb fan (CRTV-0119): only the strip on one side is the keyboard; the rest shows the app.
+            r.background = null; r.setPadding(0, 0, 0, 0); arcing = false
+            r.addView(fanBoard(fanStyle == com.herdofhelpers.helperboard.core.LayoutStyle.THUMB_LEFT))
+            refreshSuggestions(); return
+        }
         r.background = KeyLook.background(this, prefs)
         // The phone's bar under the keyboard takes the keyboard's own colour, so it doesn't read as a black gap.
         window?.window?.navigationBarColor = KeyLook.palette(this, prefs).bg
@@ -159,6 +168,9 @@ class HelperBoardIme : InputMethodService() {
         r.setPadding(pad, pad, pad, pad)
 
         r.addView(modeStrip())
+        // The first time the phone turns sideways, offer the one-thumb board once. Ignoring it keeps the normal board.
+        if (sidewaysNow && mode == Mode.ABC && !prefs.sidewaysAsked) { prefs.sidewaysAsked = true; sidewaysOffer = true }
+        if (sidewaysOffer && sidewaysNow && mode == Mode.ABC) r.addView(sidewaysOfferRow())
         if (mode != Mode.EMOJI) emojiQuery = null
         if (mode == Mode.EMOJI) { suggestionRow = null; r.addView(emojiPanel()) } else r.addView(suggestionBar())
         if (mode == Mode.TAKES) r.addView(takesDrawer())
@@ -240,13 +252,143 @@ class HelperBoardIme : InputMethodService() {
         return box
     }
 
-    /** A key's true centre on screen, even when it or its half is turned (Arc, Split): swipe needs the real spot. */
-    private fun centreOnScreen(v: View): Pt {
-        val loc = IntArray(2); v.getLocationOnScreen(loc)
-        var a = 0.0; var p: View? = v
-        while (p != null) { a += p.rotation; p = p.parent as? View }
-        val t = Math.toRadians(a); val hx = v.width / 2.0; val hy = v.height / 2.0
-        return Pt((loc[0] + hx * Math.cos(t) - hy * Math.sin(t)).toFloat(), (loc[1] + hx * Math.sin(t) + hy * Math.cos(t)).toFloat())
+    /** A key's true centre on screen, even when it or its half is turned (Arc, Split, the fan): swipe needs the real spot. */
+    private fun centreOnScreen(v: View): Pt = toScreen(v, v.width / 2f, v.height / 2f)
+
+    /** A spot on a view, in screen pixels, through every turn and shift of the view and the views it sits in. */
+    private fun toScreen(v: View, x: Float, y: Float): Pt {
+        val p = floatArrayOf(x, y)
+        var c = v
+        while (true) {
+            val m = c.matrix
+            if (!m.isIdentity) m.mapPoints(p)
+            p[0] += c.left; p[1] += c.top
+            val parent = c.parent as? View ?: break
+            p[0] -= parent.scrollX; p[1] -= parent.scrollY
+            c = parent
+        }
+        val loc = IntArray(2); c.getLocationOnScreen(loc)
+        return Pt(p[0] - c.left + loc[0], p[1] - c.top + loc[1])
+    }
+
+    // ---------- One-thumb fan (Creative CRTV-0119; raven575 chose "Both now" 16:03 UTC 12-05) ----------
+
+    private var fanFrame: FanFrame? = null
+    private val fanSlots = ArrayList<KeyText>()
+    private var fanEcho: TextView? = null
+    /** The strip's left and right edge in the keyboard's window, so touches beside it reach the app. */
+    private var fanStrip = 0 to 0
+    private var sidewaysOffer = false
+
+    private fun fanBoard(left: Boolean): View {
+        val d = resources.displayMetrics.density
+        val p = KeyLook.palette(this, prefs)
+        val hDp = (resources.configuration.screenHeightDp - 6).coerceIn(220, 480).toFloat()
+        val s = com.herdofhelpers.helperboard.core.ThumbFan.scale(hDp)
+        val keys = com.herdofhelpers.helperboard.core.ThumbFan.keys(hDp, left, prefs.language.startsWith("es"), prefs.multiKeyItems)
+        val wPx = resources.displayMetrics.widthPixels
+        val hPx = (hDp * d).toInt()
+        val stripW = (com.herdofhelpers.helperboard.core.ThumbFan.stripWidth(hDp) * d).toInt().coerceAtMost(wPx)
+        fanStrip = if (left) 0 to stripW else (wPx - stripW) to wPx
+        val f = FanFrame(this).apply {
+            leftHand = left; reachDp = prefs.fanReachDp.toFloat(); this.keys = keys
+            thumbX = if (left) com.herdofhelpers.helperboard.core.ThumbFan.PIVOT_SIDE * d else wPx - com.herdofhelpers.helperboard.core.ThumbFan.PIVOT_SIDE * d
+            thumbY = hPx - com.herdofhelpers.helperboard.core.ThumbFan.PIVOT_BOTTOM * d
+        }
+        fanFrame = f
+        f.addView(View(this).apply { background = KeyLook.background(this@HelperBoardIme, prefs) },
+            FrameLayout.LayoutParams(stripW, hPx, if (left) Gravity.START else Gravity.END))
+        // Writing a bit low on the key, the hold mark above it (both stay upright on the turned keys).
+        face = com.herdofhelpers.helperboard.core.KeyFace(lx = 0f, ly = 0.1f, hx = 0.5f, hy = 0.18f)
+        // Suggestions come from the same strip as the normal board, kept off screen; its first three show in the fan.
+        suggestionRow = LinearLayout(this).apply {
+            setOnHierarchyChangeListener(object : ViewGroup.OnHierarchyChangeListener {
+                override fun onChildViewAdded(parent: View?, child: View?) = updateFanSlots()
+                override fun onChildViewRemoved(parent: View?, child: View?) = updateFanSlots()
+            })
+        }
+        for (k in keys) {
+            val v = k.key?.let { keyView(it) } ?: KeyText(this).apply {
+                val slot = k.slot
+                gravity = Gravity.CENTER; textSize = 14f; typeface = KeyLook.typeface(prefs); maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                setTextColor(if (slot == 0) p.accent else p.softInk)
+                background = KeyLook.keyBackground(this@HelperBoardIme, p.soft, prefs.bubble, gradient = prefs.keyGradient, edge = p.border)
+                setOnClickListener { suggestionRow?.getChildAt(slot)?.performClick() }
+                fanSlots += this
+            }
+            f.place(k, v)
+        }
+        // The far corner, out of the thumb's reach: what you're typing, and hold-only buttons for the other side and the
+        // normal board, plus 🎙 (tap). Nothing here can be hit by accident while typing.
+        val side = (8 * d).toInt()
+        val cornerX = if (left) stripW - side - (40 * s * d).toInt() else wPx - stripW + side
+        fanEcho = TextView(this).apply {
+            textSize = 14f; maxLines = 3; setTextColor(p.text); ellipsize = TextUtils.TruncateAt.START
+            gravity = if (left) Gravity.END else Gravity.START
+        }
+        f.addView(fanEcho, FrameLayout.LayoutParams((120 * s * d).toInt(), FrameLayout.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = side; if (left) leftMargin = stripW - side - (120 * s * d).toInt() else leftMargin = wPx - stripW + side
+        })
+        val btn = (40 * s * d).toInt()
+        fun corner(label: String, caption: String, top: Float, hold: (() -> Unit)?, key: Key? = null) {
+            val v = key?.let { keyView(it) } ?: KeyText(this).apply {
+                text = label; gravity = Gravity.CENTER; textSize = 18f; setTextColor(p.text)
+                background = KeyLook.keyBackground(this@HelperBoardIme, p.sunk, prefs.bubble, gradient = prefs.keyGradient, edge = p.border)
+                setOnClickListener { notice = "Hold $label to $caption"; refreshSuggestions() }
+                setOnLongClickListener { buzz(this); hold?.invoke(); true }
+                contentDescription = caption
+            }
+            f.addView(v, FrameLayout.LayoutParams(btn, btn).apply { leftMargin = cornerX; topMargin = (top * hPx).toInt() })
+            f.plain += v
+        }
+        corner("⇆", "use the other hand", 0.42f, {
+            prefs.layoutStyle = if (left) com.herdofhelpers.helperboard.core.LayoutStyle.THUMB_RIGHT else com.herdofhelpers.helperboard.core.LayoutStyle.THUMB_LEFT
+            render()
+        })
+        corner("⌨", "go back to the normal board", 0.6f, {
+            prefs.layoutStyle = com.herdofhelpers.helperboard.core.LayoutStyle.COMPACT; render()
+        })
+        corner("🎙", "", 0.78f, null, Key("🎙", kind = KeyKind.MIC))
+        f.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, hPx)
+        return f
+    }
+
+    /** The fan's three suggestion places show the first three chips of the (off-screen) suggestion strip. */
+    private fun updateFanSlots() {
+        val row = suggestionRow ?: return
+        fanSlots.forEachIndexed { i, slot ->
+            val c = row.getChildAt(i)
+            slot.text = (c as? TextView)?.text ?: if (c != null) "🎙 …" else ""
+        }
+    }
+
+    private fun sidewaysOfferRow(): View = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+        addView(label("Sideways board:"))
+        fun pick(text: String, style: com.herdofhelpers.helperboard.core.LayoutStyle?) = addView(chip(text, false) {
+            sidewaysOffer = false
+            if (style != null) prefs.layoutStyle = style
+            render()
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, KeyLook.dp(this@HelperBoardIme, 32)).apply {
+            setMargins(KeyLook.dp(this@HelperBoardIme, 3), 0, KeyLook.dp(this@HelperBoardIme, 3), KeyLook.dp(this@HelperBoardIme, 4))
+        })
+        pick("Normal", null)
+        pick("One thumb, right", com.herdofhelpers.helperboard.core.LayoutStyle.THUMB_RIGHT)
+        pick("One thumb, left", com.herdofhelpers.helperboard.core.LayoutStyle.THUMB_LEFT)
+    }
+
+    /** With the fan up, only its strip takes touches; the app keeps the whole screen and shows beside it. */
+    override fun onComputeInsets(outInsets: Insets) {
+        super.onComputeInsets(outInsets)
+        val f = fanFrame ?: return
+        if (!f.isAttachedToWindow || f.height == 0) return
+        val loc = IntArray(2); f.getLocationInWindow(loc)
+        val bottom = loc[1] + f.height
+        outInsets.touchableInsets = Insets.TOUCHABLE_INSETS_REGION
+        outInsets.touchableRegion.set(fanStrip.first, loc[1], fanStrip.second, bottom)
+        outInsets.contentTopInsets = bottom
+        outInsets.visibleTopInsets = bottom
     }
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
@@ -305,6 +447,7 @@ class HelperBoardIme : InputMethodService() {
     private fun refreshSuggestions() {
         val row = suggestionRow ?: return
         suggestionAsk++  // any answer still being worked out is for an older word now
+        fanEcho?.text = if (policy.isPrivate) "•••" else currentInputConnection?.getTextBeforeCursor(40, 0) ?: ""
         row.removeAllViews()
         notice?.let { row.addView(chip(it, false) { notice = null; refreshSuggestions() }); addSpellChips(row); return }
         if (recorder != null) {
@@ -653,19 +796,19 @@ class HelperBoardIme : InputMethodService() {
             }
             // Swipe typing: once the finger travels more than half a key, this press is a swipe, not a tap.
             if (canSwipe) when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> { v.getLocationOnScreen(swipeOrigin); swipePath.clear(); swipePath.add(Pt(swipeOrigin[0] + e.x, swipeOrigin[1] + e.y)); swiping = false }
+                MotionEvent.ACTION_DOWN -> { swipePath.clear(); swipePath.add(toScreen(v, e.x, e.y)); swiping = false }
                 MotionEvent.ACTION_MOVE -> {
                     // Every touch point since the last event, so the ink line is smooth even on fast swipes.
                     // Screen place = the key's place + the touch's place on the key. (Not rawX: with two thumbs down,
                     // Android can hand a key the other thumb's raw place, which looked like a swipe.)
-                    val ox = swipeOrigin[0].toFloat(); val oy = swipeOrigin[1].toFloat()
-                    val sx = ox + e.x; val sy = oy + e.y
-                    for (h in 0 until e.historySize) swipePath.add(Pt(e.getHistoricalX(h) + ox, e.getHistoricalY(h) + oy))
-                    swipePath.add(Pt(sx, sy))
+                    // Mapped through the key's turn too (Arc, Split, the one-thumb fan).
+                    for (h in 0 until e.historySize) swipePath.add(toScreen(v, e.getHistoricalX(h), e.getHistoricalY(h)))
+                    val here = toScreen(v, e.x, e.y); val sx = here.x; val sy = here.y
+                    swipePath.add(here)
                     if (swiping && prefs.swipeTrail) trail?.add(sx, sy)
                     if (!swiping) {
                         val dx = sx - swipePath[0].x; val dy = sy - swipePath[0].y
-                        if (Math.hypot(dx.toDouble(), dy.toDouble()) > v.width * 0.6) {
+                        if (Math.hypot(dx.toDouble(), dy.toDouble()) > (if (fanFrame != null) minOf(v.width, v.height) else v.width) * 0.6) {
                             swiping = true; v.cancelLongPress(); v.isPressed = false; hidePreview()
                             if (testing) TypingTest.log.becameSwipe()
                             if (prefs.swipeTrail) trail?.let { t -> t.color = p.accent; t.clear(); swipePath.forEach { pt -> t.add(pt.x, pt.y) } }
@@ -1055,7 +1198,7 @@ class HelperBoardIme : InputMethodService() {
         val centres = HashMap<Char, Pt>()
         var widths = 0f
         val loc = IntArray(2)
-        for ((c, v) in letterViews) { centres[c] = centreOnScreen(v); widths += v.width }
+        for ((c, v) in letterViews) { centres[c] = centreOnScreen(v); widths += if (fanFrame != null) minOf(v.width, v.height) else v.width }
         if (centres.isEmpty()) return
         val keyWidth = widths / centres.size
         val caps = shift.state != com.herdofhelpers.helperboard.core.Shift.OFF

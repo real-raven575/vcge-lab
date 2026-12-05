@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.Rect
 import android.widget.TextView
 import com.herdofhelpers.helperboard.core.KeyFace
@@ -22,8 +23,21 @@ class KeyText(context: Context) : TextView(context) {
     var hintColor = 0
     private val hintPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
     private val ink = Rect()
+    /** One-thumb fan: the key's wedge shape. Background, press look and writing are all cut to it. */
+    var wedge: Path? = null
+
+    override fun draw(canvas: Canvas) {
+        val w = wedge ?: return super.draw(canvas)
+        canvas.save(); canvas.clipPath(w); super.draw(canvas); canvas.restore()
+    }
 
     override fun onDraw(canvas: Canvas) {
+        // A turned fan key keeps its writing upright on screen.
+        if (wedge != null && rotation != 0f) { canvas.save(); canvas.rotate(-rotation, width / 2f, height / 2f); drawFace(canvas); canvas.restore() }
+        else drawFace(canvas)
+    }
+
+    private fun drawFace(canvas: Canvas) {
         val p = paint
         p.color = currentTextColor
         p.textAlign = Paint.Align.CENTER

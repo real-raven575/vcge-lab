@@ -12,9 +12,12 @@ enum class Mode { ABC, NUMBERS, SYMBOLS, TAKES, EMOJI }
  * Compact is the default; More keys suits the wide inner screen; Classic is build 44's board.
  */
 enum class LayoutStyle(val label: String) {
-    COMPACT("Compact"), ARC("Arc"), SPLIT("Split"), MORE("More keys"), CLASSIC("Classic");
+    COMPACT("Compact"), ARC("Arc"), SPLIT("Split"), MORE("More keys"), CLASSIC("Classic"),
+    /** One-thumb Thumb Fan (CRTV-0119): only when the phone is sideways; upright it shows Compact. */
+    THUMB_RIGHT("One thumb, right"), THUMB_LEFT("One thumb, left");
     /** Arc uses Compact's keys, drawn on a curve. Split has its own two halves; on a narrow screen it falls back to Compact. */
-    val keys: LayoutStyle get() = if (this == ARC || this == SPLIT) COMPACT else this
+    val keys: LayoutStyle get() = if (this == ARC || this == SPLIT || isThumb) COMPACT else this
+    val isThumb: Boolean get() = this == THUMB_RIGHT || this == THUMB_LEFT
 }
 
 enum class KeyKind {
