@@ -172,6 +172,13 @@ class HelperBoardIme : InputMethodService() {
             lab.rows.forEachIndexed { n, keys -> r.addView(keyRow(keys, lab.heightsDp[n], lab.widest)) }
             refreshSuggestions(); return
         }
+        val style = prefs.layoutStyle
+        val letters = emojiQuery == null && (mode == Mode.ABC || mode == Mode.TAKES)
+        if (letters && style == com.herdofhelpers.helperboard.core.LayoutStyle.SPLIT && prefs.wideScreen) {
+            r.addView(splitBoard()); refreshSuggestions(); return
+        }
+        arcViews.clear(); arcPadded = false
+        arcing = letters && style == com.herdofhelpers.helperboard.core.LayoutStyle.ARC
         var i = 0
         while (i < rows.size) {
             val side = rows[i].lastOrNull()?.takeIf { it.rows == 3 && it.below != null && i + 2 < rows.size }
@@ -180,7 +187,70 @@ class HelperBoardIme : InputMethodService() {
             if (tall != null) { r.addView(tallBlock(rows[i].dropLast(1), rows[i + 1], tall)); i += 2 }
             else { r.addView(keyRow(rows[i])); i++ }
         }
+        if (arcing) r.post { applyArc(r) }
         refreshSuggestions()
+    }
+
+    // ---------- Arc and Split (Creative v2.2, CRTV-0118) ----------
+
+    /** Arc: the letter rows' keys, bent onto a curve after layout. The number row, space row and ⌫ ⏎ stay straight. */
+    private val arcViews = ArrayList<View>()
+    private var arcing = false
+    private var arcPadded = false
+    private val arcDp = 14
+
+    /**
+     * Each letter key's centre rises by 14 dp × n², where n is how far it sits from the middle (−1 to 1), and the key
+     * turns to follow the curve. The first letter row gets 14 dp more room on top so the raised ends never clip.
+     */
+    private fun applyArc(board: View) {
+        val w = board.width.toFloat(); if (w <= 0f) return
+        val k = KeyLook.dp(this, arcDp).toFloat()
+        val b = IntArray(2); board.getLocationInWindow(b)
+        val at = IntArray(2)
+        for (v in arcViews) {
+            v.getLocationInWindow(at)
+            val n = ((at[0] - b[0] + v.width / 2f - w / 2f) / (w / 2f)).coerceIn(-1f, 1f)
+            v.translationY = -k * n * n
+            v.rotation = Math.toDegrees(Math.atan((-2.0 * k * n) / (w / 2.0))).toFloat()
+        }
+    }
+
+    /**
+     * Split, for wide screens: two halves, each 42% of the width, pinned at their outer bottom corners and tilted 8°
+     * with the inner ends lower. The middle keys are on both halves. Room is left underneath for the tilt.
+     */
+    private fun splitBoard(): View {
+        val (lRows, rRows) = Layouts.split(prefs.numberStyle, prefs.multiKeyItems, prefs.language.startsWith("es"))
+        val tilt = 8f
+        val width = (root?.width?.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels) - KeyLook.dp(this, 8)
+        val halfW = (width * 0.42f).toInt()
+        val drop = (halfW * Math.sin(Math.toRadians(tilt.toDouble()))).toInt()
+        val box = FrameLayout(this).apply { setPadding(0, 0, 0, drop) }
+        fun half(rows: List<List<Key>>, gravity: Int, angle: Float, pivotAtRight: Boolean) {
+            val h = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            rows.forEach { h.addView(keyRow(it)) }
+            box.addView(h, FrameLayout.LayoutParams(halfW, ViewGroup.LayoutParams.WRAP_CONTENT, gravity or Gravity.BOTTOM))
+            h.post { h.pivotX = if (pivotAtRight) h.width.toFloat() else 0f; h.pivotY = h.height.toFloat(); h.rotation = angle }
+        }
+        half(lRows, Gravity.START, tilt, pivotAtRight = false)
+        half(rRows, Gravity.END, -tilt, pivotAtRight = true)
+        return box
+    }
+
+    /** A key's true centre on screen, even when it or its half is turned (Arc, Split): swipe needs the real spot. */
+    private fun centreOnScreen(v: View): Pt {
+        val loc = IntArray(2); v.getLocationOnScreen(loc)
+        var a = 0.0; var p: View? = v
+        while (p != null) { a += p.rotation; p = p.parent as? View }
+        val t = Math.toRadians(a); val hx = v.width / 2.0; val hy = v.height / 2.0
+        return Pt((loc[0] + hx * Math.cos(t) - hy * Math.sin(t)).toFloat(), (loc[1] + hx * Math.sin(t) + hy * Math.cos(t)).toFloat())
+    }
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        // Folding, opening or turning the phone: redraw with the layout remembered for this screen.
+        root?.post { render() }
     }
 
     private fun modeStrip(): View {
@@ -462,9 +532,13 @@ class HelperBoardIme : InputMethodService() {
         val gap = KeyLook.dp(this, prefs.rowGapDp)
         val h = rowDp?.let { KeyLook.dp(this, it) - gap } ?: KeyLook.dp(this, prefs.keyHeightDp)
         fun space(w: Float) = row.addView(View(this), LinearLayout.LayoutParams(0, h, w))
+        // Arc bends only the letter rows.
+        val bend = arcing && keys.any { it.kind == KeyKind.CHAR && it.label.length == 1 && it.label[0].isLetter() }
+        if (bend && !arcPadded) { arcPadded = true; row.setPadding(0, KeyLook.dp(this, arcDp), 0, 0) }
         for (k in keys) {
             if (k.gap > 0f) space(k.gap)
             val v = keyView(k)
+            if (bend && (k.kind == KeyKind.CHAR || k.kind == KeyKind.MULTI || k.kind == KeyKind.CAPS_LOCK || k.kind == KeyKind.SHIFT)) arcViews += v
             row.addView(v, LinearLayout.LayoutParams(0, h, k.weight).apply {
                 setMargins(KeyLook.dp(this@HelperBoardIme, 2), gap / 2, KeyLook.dp(this@HelperBoardIme, 2), gap / 2)
             })
@@ -953,10 +1027,7 @@ class HelperBoardIme : InputMethodService() {
         val centres = HashMap<Char, Pt>()
         var widths = 0f
         val loc = IntArray(2)
-        for ((c, v) in letterViews) {
-            v.getLocationOnScreen(loc)
-            centres[c] = Pt(loc[0] + v.width / 2f, loc[1] + v.height / 2f); widths += v.width
-        }
+        for ((c, v) in letterViews) { centres[c] = centreOnScreen(v); widths += v.width }
         if (centres.isEmpty()) return
         val keyWidth = widths / centres.size
         val caps = shift.state != com.herdofhelpers.helperboard.core.Shift.OFF

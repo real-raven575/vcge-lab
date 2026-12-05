@@ -48,11 +48,28 @@ class Prefs(context: Context) {
         get() = sp.getInt("keyBuzzStrength", 50)
         set(v) = sp.edit().putInt("keyBuzzStrength", v).apply()
 
-    /** Letter page layout (Creative v2.2, 12-04): Compact by default, More keys, or Classic (build 44). */
+    /**
+     * Letter page layout (Creative v2.2, 12-04), remembered PER SCREEN (raven575, 12-05): a fold's small and big
+     * screens, and upright vs sideways, each keep their own choice. Read and set for the screen in use right now.
+     */
     var layoutStyle: com.herdofhelpers.helperboard.core.LayoutStyle
-        get() = runCatching { com.herdofhelpers.helperboard.core.LayoutStyle.valueOf(sp.getString("layoutStyle", "COMPACT")!!) }
-            .getOrDefault(com.herdofhelpers.helperboard.core.LayoutStyle.COMPACT)
-        set(v) = sp.edit().putString("layoutStyle", v.name).apply()
+        get() = runCatching {
+            com.herdofhelpers.helperboard.core.LayoutStyle.valueOf(sp.getString(screenKey(), null) ?: sp.getString("layoutStyle", "COMPACT")!!)
+        }.getOrDefault(com.herdofhelpers.helperboard.core.LayoutStyle.COMPACT)
+        set(v) = sp.edit().putString(screenKey(), v.name).apply()
+
+    /** True on a wide screen (a fold's inner screen, a tablet, or a phone turned sideways past 600 dp). */
+    val wideScreen: Boolean get() = app.resources.configuration.screenWidthDp >= 600
+
+    /** Which screen this is, in words, for Settings: "small screen, upright", "big screen, sideways"... */
+    val screenName: String get() {
+        val c = app.resources.configuration
+        val big = c.smallestScreenWidthDp >= 600 || (c.screenWidthDp >= 600 && c.orientation != android.content.res.Configuration.ORIENTATION_LANDSCAPE)
+        return (if (big) "big screen" else "small screen") + ", " +
+            (if (c.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE) "sideways" else "upright")
+    }
+
+    private fun screenKey() = "layoutStyle." + screenName.replace(", ", ".").replace(" ", "_")
 
     var padLayout: com.herdofhelpers.helperboard.core.PadLayout
         get() = runCatching { com.herdofhelpers.helperboard.core.PadLayout.valueOf(sp.getString("padLayout", "TEN_KEY")!!) }

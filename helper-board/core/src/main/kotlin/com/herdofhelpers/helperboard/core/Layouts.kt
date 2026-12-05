@@ -11,7 +11,11 @@ enum class Mode { ABC, NUMBERS, SYMBOLS, TAKES, EMOJI }
  * Letter page layouts from Creative's v2.2 drafts (CRTV-0118, 12-04; raven575 asked 12-04 15:44 UTC to fold them in).
  * Compact is the default; More keys suits the wide inner screen; Classic is build 44's board.
  */
-enum class LayoutStyle(val label: String) { COMPACT("Compact"), MORE("More keys"), CLASSIC("Classic") }
+enum class LayoutStyle(val label: String) {
+    COMPACT("Compact"), ARC("Arc"), SPLIT("Split"), MORE("More keys"), CLASSIC("Classic");
+    /** Arc uses Compact's keys, drawn on a curve. Split has its own two halves; on a narrow screen it falls back to Compact. */
+    val keys: LayoutStyle get() = if (this == ARC || this == SPLIT) COMPACT else this
+}
 
 enum class KeyKind {
     CHAR, MULTI, SHIFT, BACKSPACE, ENTER, SPACE, MIC, LEFT, RIGHT, UNDO, CAPS_LOCK,
@@ -157,6 +161,30 @@ object Layouts {
             Key(".", weight = 1.1f), Key("!", weight = 1.1f), Key(";", weight = 1.5f)))
     }
 
+    /**
+     * Split (v2.2, wide screens only): two halves, 6.8 wide each, that the keyboard tilts 8° with the inner ends lower.
+     * The middle keys (5 6, t y, g h, b) are on both halves. ⏎ sits under ⌫ on the right; space is on both halves.
+     */
+    fun split(numbers: NumberStyle, multi: List<String> = DEFAULT_MULTI, spanish: Boolean = false): Pair<List<List<Key>>, List<List<Key>>> {
+        fun c(s: String) = s.map { Key(it.toString()) }
+        val left = buildList {
+            if (numbers == NumberStyle.ROW) add(listOf(Key("@", weight = 0.8f)) + c("123456"))
+            add(listOf(multiKey(multi).copy(weight = 0.8f)) + c("qwerty"))
+            add(listOf(Key("⇪", kind = KeyKind.CAPS_LOCK, weight = 0.8f)) + c("asdfgh"))
+            add(listOf(Key("⇧", kind = KeyKind.SHIFT, weight = 1.8f)) + c("zxcvb"))
+            add(listOf(Key("123", kind = KeyKind.MODE_NUMBERS, weight = 1.3f), Key(","), Key("◀", kind = KeyKind.LEFT),
+                Key("space", " ", 3.5f, KeyKind.SPACE)))
+        }
+        val right = buildList {
+            if (numbers == NumberStyle.ROW) add(c("567890") + Key("-", weight = 0.8f))
+            add(c("tyuiop") + Key("/", weight = 0.8f))
+            add(c("ghjkl") + Key("⌫", kind = KeyKind.BACKSPACE, weight = 1.8f))
+            add(c(if (spanish) "bnmñ'" else "bnm'?") + Key("⏎", kind = KeyKind.ENTER, weight = 1.8f))
+            add(listOf(Key("space", " ", 4.8f, KeyKind.SPACE), Key("▶", kind = KeyKind.RIGHT), Key(".")))
+        }
+        return left to right
+    }
+
     /** Phone-style keypad grid with the common number symbols beside it. */
     fun numbers(pad: PadLayout = PadLayout.PHONE): List<List<Key>> = listOf(
         chars(if (pad == PadLayout.PHONE) "123" else "789") + listOf(Key("+"), Key("%"), backspace),
@@ -202,10 +230,11 @@ object Layouts {
         pad: PadLayout = PadLayout.PHONE, multi: List<String> = DEFAULT_MULTI, coder: Boolean = false,
         style: LayoutStyle = LayoutStyle.CLASSIC, spanish: Boolean = false,
     ): List<List<Key>> = when (mode) {
-        Mode.ABC, Mode.TAKES -> when (style) {
+        Mode.ABC, Mode.TAKES -> when (style.keys) {
             LayoutStyle.COMPACT -> compact(numbers, myRow, multi, coder, spanish)
             LayoutStyle.MORE -> more(numbers, myRow, multi, coder, spanish)
             LayoutStyle.CLASSIC -> abc(numbers, myRow, multi, coder)
+            else -> compact(numbers, myRow, multi, coder, spanish)
         }
         Mode.NUMBERS -> numbers(pad)
         Mode.SYMBOLS -> symbols()

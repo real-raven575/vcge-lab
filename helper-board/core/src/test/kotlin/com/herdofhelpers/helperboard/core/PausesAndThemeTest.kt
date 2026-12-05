@@ -322,4 +322,16 @@ class LiveVoiceTest {
         }
         assertEquals(LayoutStyle.COMPACT, LayoutStyle.values().first())
     }
+
+    @Test fun splitHalvesAreEvenAndShareTheMiddleKeys() {
+        for (es in listOf(false, true)) {
+            val (l, r) = Layouts.split(NumberStyle.ROW, spanish = es)
+            assertEquals(l.size, r.size)
+            for (half in listOf(l, r)) for ((n, row) in half.withIndex())
+                assertEquals(6.8, LabLayout.units(row).toDouble(), 0.01, "split row $n es=$es")
+            for (mid in listOf("5", "6", "t", "y", "g", "h", "b"))
+                assertTrue(l.flatten().any { it.label == mid } && r.flatten().any { it.label == mid }, "$mid on both halves")
+        }
+        assertEquals(LayoutStyle.COMPACT, LayoutStyle.ARC.keys)
+    }
 }

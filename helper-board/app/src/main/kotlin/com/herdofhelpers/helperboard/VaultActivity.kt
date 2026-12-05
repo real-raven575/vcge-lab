@@ -277,7 +277,10 @@ class VaultActivity : Activity() {
             prefs.numberStyle) { prefs.numberStyle = it }
         // Creative's v2.2 layouts (CRTV-0118, 12-04). Compact: ⌫ over ⏎ in one tall column, ↶ and 🎙 at the right of
         // the strip. More keys: ⇧ on both sides and a big ⏎, for the wide inner screen. Classic: build 44.
-        choice("Letter layout", com.herdofhelpers.helperboard.core.LayoutStyle.values().map { it.label to it }, prefs.layoutStyle) { prefs.layoutStyle = it }
+        // Remembered per screen: set it once folded and once open (and upright / sideways) and each keeps its own.
+        // Split needs a wide screen; on a narrow one it shows Compact.
+        choice("Letter layout for this screen (${prefs.screenName})", com.herdofhelpers.helperboard.core.LayoutStyle.values().map { it.label to it },
+            prefs.layoutStyle) { prefs.layoutStyle = it }
         choice("Number pad", com.herdofhelpers.helperboard.core.PadLayout.values().map { it.label to it }, prefs.padLayout) { prefs.padLayout = it }
         multiKeyEditor()
         labLayoutEditor()
