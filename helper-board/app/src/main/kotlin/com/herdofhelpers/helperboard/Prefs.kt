@@ -195,6 +195,49 @@ class Prefs(context: Context) {
 
     val themePhoto: File get() = File(app.filesDir, "theme-photo")
 
+    /**
+     * Beta only (raven575 12-05: "a settings export ... a file that doesn't get removed when it uninstalls"; take out
+     * before shipping): every setting plus the word list, as one JSON text the person saves where they like.
+     * Takes and the keyboard photo are not in it.
+     */
+    fun exportText(): String {
+        val o = org.json.JSONObject()
+        val values = org.json.JSONObject()
+        for ((k, v) in sp.all) values.put(k, when (v) {
+            is Boolean -> org.json.JSONObject().put("b", v)
+            is Int -> org.json.JSONObject().put("i", v)
+            is Long -> org.json.JSONObject().put("l", v)
+            is Float -> org.json.JSONObject().put("f", v.toDouble())
+            is Set<*> -> org.json.JSONObject().put("set", org.json.JSONArray(v.map { it.toString() }))
+            else -> org.json.JSONObject().put("s", v.toString())
+        })
+        o.put("format", "helper-board-settings").put("version", 1).put("settings", values)
+        if (dictFile.exists()) o.put("dictionary", dictFile.readText())
+        return o.toString(1)
+    }
+
+    /** Puts back what [exportText] saved, replacing today's settings. Returns how many settings were read. */
+    fun importText(text: String): Int {
+        val o = org.json.JSONObject(text)
+        require(o.optString("format") == "helper-board-settings") { "This isn't a Helper Board settings file." }
+        val values = o.getJSONObject("settings")
+        val e = sp.edit().clear()
+        for (k in values.keys()) {
+            val v = values.getJSONObject(k)
+            when {
+                v.has("b") -> e.putBoolean(k, v.getBoolean("b"))
+                v.has("i") -> e.putInt(k, v.getInt("i"))
+                v.has("l") -> e.putLong(k, v.getLong("l"))
+                v.has("f") -> e.putFloat(k, v.getDouble("f").toFloat())
+                v.has("set") -> e.putStringSet(k, v.getJSONArray("set").let { a -> (0 until a.length()).map { a.getString(it) }.toSet() })
+                else -> e.putString(k, v.optString("s"))
+            }
+        }
+        e.apply()
+        if (o.has("dictionary")) dictFile.writeText(o.getString("dictionary"))
+        return values.length()
+    }
+
     // Personal dictionary, kept as a small text file in private storage.
     private val dictFile: File get() = File(app.filesDir, "dictionary.txt")
     fun loadDictionary(): PersonalDictionary =

@@ -287,6 +287,7 @@ class VaultActivity : Activity() {
             com.herdofhelpers.helperboard.core.EmojiBook.MAX_RECENT, prefs.recentEmojiCount, "") { prefs.recentEmojiCount = it }
         text("Tips: double-tap ⇧ for caps lock. Hold ⌫ to keep deleting (it speeds up to whole words). " +
             "Tap ⚙ on the keyboard, or hold 123, to come straight here. Hold the space bar to switch keyboards.")
+        backupSection()
         crashBox()
     }
 
@@ -372,6 +373,26 @@ class VaultActivity : Activity() {
         button("Use these colours on this page too") { build() }
     }
 
+    /**
+     * Beta only (raven575 12-05): save every setting to a file you pick (Downloads or Drive), which stays after an
+     * uninstall, and load it back after a reinstall. Remove before shipping.
+     */
+    private fun backupSection() {
+        section("💾 Save my settings (beta)")
+        text("Saves every setting and your word list to a file you choose, like Downloads. It stays even if you uninstall. Takes and the keyboard photo aren't included.")
+        button("💾 Save settings to a file") {
+            startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE); type = "application/json"
+                putExtra(Intent.EXTRA_TITLE, "helper-board-settings-" + java.time.LocalDate.now() + ".json")
+            }, SAVE_SETTINGS)
+        }
+        button("📂 Load settings from a file") {
+            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE); type = "*/*"
+            }, LOAD_SETTINGS)
+        }
+    }
+
     /** If the keyboard stopped, show why, with a Copy button for the tester. Nothing is sent anywhere. */
     private fun crashBox() {
         val log = CrashLog.read(this) ?: return
@@ -419,6 +440,15 @@ class VaultActivity : Activity() {
     @Deprecated("Activity result API needs AndroidX; this prototype stays framework-only.")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == SAVE_SETTINGS && resultCode == RESULT_OK) data?.data?.let { uri ->
+            runCatching { contentResolver.openOutputStream(uri, "wt")!!.use { it.write(prefs.exportText().toByteArray()) } }
+                .onSuccess { toast("Settings saved") }.onFailure { toast("Couldn't save: ${it.message}") }
+        }
+        if (requestCode == LOAD_SETTINGS && resultCode == RESULT_OK) data?.data?.let { uri ->
+            runCatching { prefs.importText(contentResolver.openInputStream(uri)!!.use { it.readBytes().decodeToString() }) }
+                .onSuccess { toast("Loaded $it settings") }.onFailure { toast("Couldn't load: ${it.message}") }
+            build()
+        }
         if (requestCode == PICK_PHOTO && resultCode == RESULT_OK) data?.data?.let { uri ->
             runCatching {
                 contentResolver.openInputStream(uri)!!.use { input ->
@@ -634,6 +664,8 @@ class VaultActivity : Activity() {
 
     companion object {
         private const val PICK_PHOTO = 7
+        private const val SAVE_SETTINGS = 8
+        private const val LOAD_SETTINGS = 9
         /** Used by the emulator smoke test: open with the try-it box focused so the keyboard appears. */
         const val EXTRA_FOCUS_TRY = "focusTry"
         /** Used by the emulator test: open on the keyboard test and have the robot type this sentence. */
