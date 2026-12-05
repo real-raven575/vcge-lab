@@ -757,6 +757,9 @@ class HelperBoardIme : InputMethodService() {
             KeyKind.MULTI -> { forgetWord(); ic.commitText(k.output, 1); rerenderKeysIfShiftChanged() }
             KeyKind.CHAR -> {
                 val out = shift.apply(k.output)
+                // Right after a swipe: punctuation joins the word ("word."), but a letter or number starts the next
+                // word, so a space goes first (raven575, 12-05).
+                if (lastSwiped != null && out.firstOrNull()?.isLetterOrDigit() == true) ic.commitText(" ", 1)
                 lastFix = null; swipeAlternatives = emptyList(); lastSwiped = null; spellNotes = emptyList()
                 teachWords = emptyList(); teachPicking = false
                 if (out.length == 1 && (out[0].isLetter() || out[0] == '\'')) typed.append(out) else typed.clear()
