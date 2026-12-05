@@ -343,6 +343,8 @@ class HelperBoardIme : InputMethodService() {
         // thread; only the newest word's answer is shown (raven575, 11-22: fast typing froze).
         val ask = ++suggestionAsk
         suggester.execute {
+            // Skip asks that are already out of date (typing moved on), so a slow word never holds up the newest one.
+            if (ask != suggestionAsk) return@execute
             val found = runCatching {
                 // With autocorrect on, show the fix that space would make, so it's never a surprise.
                 val fix = if (wantFix && list != null)
@@ -367,7 +369,7 @@ class HelperBoardIme : InputMethodService() {
         }
     }
 
-    private var suggestionAsk = 0
+    @Volatile private var suggestionAsk = 0
 
     /**
      * My-words chips after dictation (shown even beside a notice or while recording, raven575 12-01: they were hidden
