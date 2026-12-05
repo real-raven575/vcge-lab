@@ -1303,7 +1303,7 @@ class HelperBoardIme : InputMethodService() {
             liveInsert = true
             val laughWords = com.herdofhelpers.helperboard.core.LaughMarks.STYLES.getOrNull(prefs.laughStyle)?.second
             val laugh = laughWords?.let { w -> (laughDetector ?: LaughDetector(this).also { laughDetector = it }) to w }
-            live = LiveTranscriber(tr, takes.audio(take.id), take.language, { text -> insertDictation(text, liveInsert) }, laugh)
+            live = LiveTranscriber(tr, takes.audio(take.id), take.language, { text, gapMs -> insertDictation(text, liveInsert, gapMs, hold = true) }, laugh)
                 .also { it.start() }
         }
         render()
@@ -1316,15 +1316,31 @@ class HelperBoardIme : InputMethodService() {
         main.postDelayed({ tick() }, 250)
     }
 
+    /**
+     * The "." or "?" the engine put at the end of the last live part, held back: it is typed only if the next part
+     * comes after a long pause, or when talking stops (raven575 12-05: "Team history to? If we've already?").
+     */
+    private var heldMark: Char? = null
+
+    private fun flushHeldMark() {
+        val m = heldMark ?: return
+        heldMark = null
+        val ic = currentInputConnection ?: return
+        if (ic.getTextBeforeCursor(1, 0)?.toString() == " ") ic.deleteSurroundingText(1, 0)
+        ic.commitText("$m ", 1)
+    }
+
     /** Dictated text starts a new word: add a space if it would run into the word before it. */
-    private fun insertDictation(text: String, insert: Boolean) {
-        if (!insert) return
+    private fun insertDictation(text: String, insert: Boolean, gapMs: Long = Long.MAX_VALUE, hold: Boolean = false) {
+        if (!insert) { heldMark = null; return }
+        if (heldMark != null) { if (gapMs >= com.herdofhelpers.helperboard.core.DictationJoin.SENTENCE_PAUSE_MS) flushHeldMark() else heldMark = null }
         forgetWord()
         val ic = currentInputConnection ?: return
         val before = ic.getTextBeforeCursor(60, 0) ?: ""
         // Each part arrives capitalised as if it began a sentence, and edges can repeat a word: tidy the seam.
         var clean = com.herdofhelpers.helperboard.core.DictationJoin.clean(text, before)
         if (clean.isEmpty()) return
+        if (hold) { val (body, mark) = com.herdofhelpers.helperboard.core.DictationJoin.holdEnd(clean); clean = body; heldMark = mark }
         // Taught spellings ("say it, spell it once"): sure matches are typed your way, close ones are asked about.
         val spell = com.herdofhelpers.helperboard.core.SpellOnce(com.herdofhelpers.helperboard.core.SpellOnce.parse(prefs.spellOnce)).apply(clean)
         clean = spell.text
@@ -1357,6 +1373,7 @@ class HelperBoardIme : InputMethodService() {
             notice = "✍ Finishing the last words…"
             if (policy.saveTakes) { take.status = Take.STATUS_TRANSCRIBING; takes.save(take) }
             lt.finish { text ->
+                if (liveInsert) flushHeldMark() else heldMark = null
                 if (text == null) { transcribeAndInsert(take, audio, insert, keep = policy.saveTakes); return@finish }
                 if (policy.saveTakes) {
                     take.text = text; take.status = Take.STATUS_DONE; takes.save(take); takes.applyRetention(prefs)

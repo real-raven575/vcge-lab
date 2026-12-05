@@ -19,7 +19,8 @@ class LiveTranscriber(
     private val transcriber: Transcriber,
     private val audio: File,
     private val language: String,
-    private val onText: (String) -> Unit,
+    /** Each part's text and the pause before it in ms (0 for the first part). */
+    private val onText: (String, Long) -> Unit,
     /** Laughter markers: the detector and the (laugh, giggle) words, or null when turned off. */
     private val laughs: Pair<LaughDetector, Pair<String, String>>? = null,
 ) {
@@ -32,7 +33,8 @@ class LiveTranscriber(
     private val queue = ArrayDeque<LongRange>()
     private var busy = false
     private var scannerDone = false
-    private val texts = mutableListOf<String>()
+    private val texts = mutableListOf<Pair<String, Long>>()
+    private var lastEnd = -1L          // byte where the previous part ended, for the pause before the next
     var emptyParts = 0; private set
     var parts = 0; private set
     private var onFinished: ((String?) -> Unit)? = null
@@ -77,15 +79,20 @@ class LiveTranscriber(
         if (busy) return
         val next = queue.removeFirstOrNull()
         if (next == null) {
-            if (scannerDone) onFinished?.let { cb -> onFinished = null; cb(texts.joinToString(" ").trim().ifEmpty { null }) }
+            if (scannerDone) onFinished?.let { cb -> onFinished = null; cb(com.herdofhelpers.helperboard.core.DictationJoin.joinParts(texts).ifEmpty { null }) }
             return
         }
         busy = true
+        // The silence between parts, in ms (16 kHz, 16-bit: 32 bytes per ms). Each part carries 0.3 s of padding at
+        // both ends, so a gap between parts is the pause minus 0.6 s; parts cut only for length touch (pause 0).
+        val raw = if (lastEnd < 0) 0L else (next.first - lastEnd) / 32
+        val gapMs = if (raw > 0) raw + 600 else 0L
+        lastEnd = next.last
         transcriber.recognize(audio, next, language) { text, _ ->
             val words = text?.trim().orEmpty()
             fun done(t: String) {
                 busy = false
-                if (t.isEmpty()) emptyParts++ else { texts += t; onText(t) }
+                if (t.isEmpty()) emptyParts++ else { texts += t to gapMs; onText(t, gapMs) }
                 pump()
             }
             val l = laughs
