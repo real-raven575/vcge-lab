@@ -162,7 +162,8 @@ class HelperBoardIme : InputMethodService() {
         if (mode == Mode.TAKES) r.addView(takesDrawer())
         // While searching emoji, the letter keys type into the search line instead of the text box.
         val rows = if (emojiQuery != null) Layouts.abc(NumberStyle.OFF, myRow = emptyList())
-        else Layouts.forMode(mode, prefs.numberStyle, pad = prefs.padLayout, multi = prefs.multiKeyItems, coder = prefs.coderKeys)
+        else Layouts.forMode(mode, prefs.numberStyle, pad = prefs.padLayout, multi = prefs.multiKeyItems, coder = prefs.coderKeys,
+            style = prefs.layoutStyle, spanish = prefs.language.startsWith("es"))
         face = com.herdofhelpers.helperboard.core.KeyFace()
         val lab = if (emojiQuery == null && mode == Mode.ABC && prefs.labLayout.isNotBlank())
             com.herdofhelpers.helperboard.core.LabLayout.parse(prefs.labLayout).getOrNull() else null
@@ -173,6 +174,8 @@ class HelperBoardIme : InputMethodService() {
         }
         var i = 0
         while (i < rows.size) {
+            val side = rows[i].lastOrNull()?.takeIf { it.rows == 3 && it.below != null && i + 2 < rows.size }
+            if (side != null) { r.addView(sideColumn(listOf(rows[i].dropLast(1), rows[i + 1], rows[i + 2]), side, side.below!!)); i += 3; continue }
             val tall = rows[i].lastOrNull()?.takeIf { it.rows == 2 && i + 1 < rows.size }
             if (tall != null) { r.addView(tallBlock(rows[i].dropLast(1), rows[i + 1], tall)); i += 2 }
             else { r.addView(keyRow(rows[i])); i++ }
@@ -208,10 +211,22 @@ class HelperBoardIme : InputMethodService() {
     private fun suggestionBar(): View {
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         suggestionRow = row
-        return HorizontalScrollView(this).apply {
+        val scroll = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
             addView(row)
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, KeyLook.dp(this@HelperBoardIme, 30))
+        }
+        val h = KeyLook.dp(this, 30)
+        // v2.2 layouts have no ↶ or 🎙 in the bottom row: they sit at the right end of this strip instead.
+        if (prefs.layoutStyle == com.herdofhelpers.helperboard.core.LayoutStyle.CLASSIC || mode != Mode.ABC)
+            return scroll.apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, h) }
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, h)
+            addView(scroll, LinearLayout.LayoutParams(0, h, 1f))
+            for ((k, w) in listOf(Key("↶", kind = KeyKind.UNDO) to 40, Key("🎙", kind = KeyKind.MIC) to 64))
+                addView(keyView(k), LinearLayout.LayoutParams(KeyLook.dp(this@HelperBoardIme, w), h).apply {
+                    setMargins(KeyLook.dp(this@HelperBoardIme, 2), 0, KeyLook.dp(this@HelperBoardIme, 2), 0)
+                })
         }
     }
 
@@ -354,6 +369,24 @@ class HelperBoardIme : InputMethodService() {
         block.addView(keyView(tall), LinearLayout.LayoutParams(0, KeyLook.dp(this, prefs.keyHeightDp) * 2 + gap, tall.weight).apply {
             setMargins(KeyLook.dp(this@HelperBoardIme, 2), gap / 2, KeyLook.dp(this@HelperBoardIme, 2), gap / 2)
         })
+        return block
+    }
+
+    /** Compact's right column (v2.2): three rows of keys on the left, [top] over [bottom] beside them, 1.5 rows each. */
+    private fun sideColumn(rows: List<List<Key>>, top: Key, bottom: Key): View {
+        val block = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val left = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val units = com.herdofhelpers.helperboard.core.LabLayout::units
+        val full = rows.maxOf { units(it) }
+        rows.forEach { left.addView(keyRow(it, fullUnits = full)) }
+        block.addView(left, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, full))
+        val gap = KeyLook.dp(this, prefs.rowGapDp)
+        val each = (KeyLook.dp(this, prefs.keyHeightDp) * 3 + gap * 3) / 2 - gap
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        for (k in listOf(top, bottom)) col.addView(keyView(k), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, each).apply {
+            setMargins(KeyLook.dp(this@HelperBoardIme, 2), gap / 2, KeyLook.dp(this@HelperBoardIme, 2), gap / 2)
+        })
+        block.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, top.weight))
         return block
     }
 
@@ -581,6 +614,8 @@ class HelperBoardIme : InputMethodService() {
             when (k.kind) {
                 KeyKind.SHIFT -> { shift.lock(); refresh(); true }
                 KeyKind.MODE_NUMBERS, KeyKind.SETTINGS -> { openSettings(); true }
+                // Hold ⏎ for a new line without sending (v2.2).
+                KeyKind.ENTER -> { currentInputConnection?.commitText("\n", 1); buzz(tv); true }
                 KeyKind.CHAR, KeyKind.MULTI -> {
                     val upper = shift.state != Shift.OFF
                     val options = if (k.kind == KeyKind.MULTI) k.items ?: prefs.multiKeyItems else Alternates.forKey(k.label, upper)

@@ -11,17 +11,27 @@ object Alternates {
         "q" to "", "r" to "®", "s" to "ß$§", "t" to "™þ", "u" to "ùúûüū", "v" to "", "w" to "", "x" to "×",
         "y" to "ýÿ¥", "z" to "ž",
     )
+    /**
+     * What holding a letter types first, then its own accents (Creative v2.2, CRTV-0118, 12-04): q-p give 1-0,
+     * a-l give @ # $ _ & - + ( ), z-m give * " ç : ; ! ?. The first one shows in the key's corner.
+     */
+    private val first = ("qwertyuiop".zip("1234567890") + "asdfghjkl".zip("@#\$_&-+()") + "zxcvbnm".zip("*\"ç:;!?"))
+        .associate { (k, v) -> k.toString() to v.toString() }
+    private val v22Accents = mapOf("e" to "éèêë", "y" to "ý", "u" to "úüù", "i" to "íïì", "o" to "óöò",
+        "a" to "áàâä", "s" to "ß", "d" to "€£", "c" to "©", "n" to "ñ", "m" to "¿")
     private val rowNumbers = mapOf("q" to "1", "w" to "2", "e" to "3", "r" to "4", "t" to "5", "y" to "6",
         "u" to "7", "i" to "8", "o" to "9", "p" to "0")
     private val punctuation = mapOf(
         "," to listOf(";", ":", "„", "‚"),
-        "." to listOf("…", "·", "•", ":"),
-        "?" to listOf("!", "¿", "¡", "‽"),
-        "!" to listOf("¡", "‼", "?"),
-        "'" to listOf("\"", "`", "‘", "’", "“", "”", "«", "»"),
+        // ? and ! stay apart (tester T9): "." holds ? … ! in that order, never ! first.
+        "." to listOf("?", "…", "!", "·", "•", ":"),
+        "?" to listOf("¿", "¡", "‽"),
+        "!" to listOf("¡", "‼"),
+        ";" to listOf(":"), "#" to listOf("№"),
+        "'" to listOf("\"", "`", "´", "‘", "’", "“", "”", "«", "»"),
         "(" to listOf("[", "{", "<"), ")" to listOf("]", "}", ">"),
-        "-" to listOf("_", "=", "+", "–", "—", "~"),
-        "@" to listOf("#", "&", "_"),
+        "-" to listOf("–", "—", "_", "=", "+", "~"),
+        "@" to listOf(".com", ".org", ".net", "#", "&", "_"),
         ".com" to listOf(".net", ".org", ".edu", ".gov", ".co.uk", ".mx", ".es"),
         // The number row holds what a computer keyboard's Shift gives (raven575, 11-21): hold 9 for "(".
         "1" to listOf("!", "¹", "½", "¼"), "2" to listOf("@", "²", "⅔"), "3" to listOf("#", "³", "¾"),
@@ -33,7 +43,7 @@ object Alternates {
 
     /** The small mark shown in a key's corner: what holding it types first. Only for numbers and marks. */
     fun hint(label: String): String? =
-        if (label.length == 1 && label[0].isLetter()) null else punctuation[label]?.firstOrNull()
+        if (label.length == 1 && label[0].isLetter()) first[label.lowercase()] else punctuation[label]?.firstOrNull()
 
     /** The choices for a key whose label is [label]. [upper]: the keyboard is showing capitals right now. */
     fun forKey(label: String, upper: Boolean = false): List<String> {
@@ -43,6 +53,7 @@ object Alternates {
         val other = if (upper) lower else lower.uppercase()
         val accents = (extra[lower] ?: "").map { it.toString() }
             .map { if (upper && it[0].isLetter()) it.uppercase() else it }
-        return (listOf(other) + listOfNotNull(rowNumbers[lower]) + accents).distinct()
+        val spec = (v22Accents[lower] ?: "").map { if (upper) it.uppercase() else it.toString() }
+        return (listOfNotNull(first[lower]) + spec + listOf(other) + listOfNotNull(rowNumbers[lower]) + accents).distinct()
     }
 }

@@ -153,7 +153,8 @@ class KeyPlacesTest {
     @Test fun numbersHoldTheirComputerKeyboardSymbols() {
         val want = mapOf("1" to "!", "2" to "@", "3" to "#", "4" to "$", "5" to "%", "6" to "^", "7" to "&", "8" to "*", "9" to "(", "0" to ")")
         for ((k, v) in want) { assertEquals(v, Alternates.forKey(k).first(), k); assertEquals(v, Alternates.hint(k)) }
-        assertTrue(Alternates.hint("a") == null)
+        // v2.2 (CRTV-0118): letters show their hold too; a holds @.
+        assertEquals("@", Alternates.hint("a")); assertEquals("1", Alternates.hint("q")); assertEquals("?", Alternates.hint("m"))
         assertTrue("\\" in Alternates.forKey("/"))
     }
 
@@ -200,10 +201,13 @@ class Build15Test {
 
     @Test fun holdingAKeyOffersCapitalsAccentsAndPunctuation() {
         val e = Alternates.forKey("e")
-        assertEquals("E", e.first()); assertTrue("é" in e && "3" in e)
-        assertEquals("e", Alternates.forKey("E", upper = true).first())
+        // v2.2 (CRTV-0118): the q row holds its number first, then accents, then the other case.
+        assertEquals("3", e.first()); assertTrue("é" in e && "E" in e)
+        assertTrue("e" in Alternates.forKey("E", upper = true))
         assertTrue("É" in Alternates.forKey("E", upper = true))
-        assertTrue("!" in Alternates.forKey("?") && "¿" in Alternates.forKey("?"))
+        // ? and ! kept apart (T9): ? holds ¿ ¡ only; . holds ? … ! with ? first.
+        assertTrue("!" !in Alternates.forKey("?") && "¿" in Alternates.forKey("?"))
+        assertEquals(listOf("?", "…", "!"), Alternates.forKey(".").take(3))
         assertTrue("ñ" in Alternates.forKey("n"))
         assertTrue(Alternates.forKey("space").isEmpty())
     }
@@ -292,5 +296,23 @@ class LiveVoiceTest {
     @Test fun nonstopTalkIsReadyWithinThreeSeconds() {
         val ready = Pauses.finishedParts(take(true to 4_000), from = 0)
         assertTrue(ready.isNotEmpty() && ready[0].last - ready[0].first + 1 <= 3_000 / Pauses.FRAME_MS)
+    }
+
+    // Creative v2.2 (CRTV-0118, 12-04): Compact and More keys rows all line up, with or without Spanish ñ.
+    @Test fun compactAndMoreKeysRowsLineUp() {
+        for (es in listOf(false, true)) {
+            val c = Layouts.compact(NumberStyle.ROW, myRow = emptyList(), spanish = es)
+            val side = c.first { r -> r.any { it.rows == 3 } }.last()
+            val i = c.indexOfFirst { r -> r.any { it.rows == 3 } }
+            for ((n, r) in c.withIndex()) {
+                val w = LabLayout.units(r) + if (n in i + 1..i + 2) side.weight else 0f
+                assertEquals(12.9, w.toDouble(), 0.01, "compact row $n es=$es")
+            }
+            assertEquals(KeyKind.ENTER, side.below?.kind)
+            for ((n, r) in Layouts.more(NumberStyle.ROW, myRow = emptyList(), spanish = es).withIndex())
+                assertEquals(14.9, LabLayout.units(r).toDouble(), 0.01, "more row $n es=$es")
+            assertEquals(es, c.flatten().any { it.label == "ñ" })
+        }
+        assertEquals(LayoutStyle.COMPACT, LayoutStyle.values().first())
     }
 }

@@ -48,6 +48,12 @@ class Prefs(context: Context) {
         get() = sp.getInt("keyBuzzStrength", 50)
         set(v) = sp.edit().putInt("keyBuzzStrength", v).apply()
 
+    /** Letter page layout (Creative v2.2, 12-04): Compact by default, More keys, or Classic (build 44). */
+    var layoutStyle: com.herdofhelpers.helperboard.core.LayoutStyle
+        get() = runCatching { com.herdofhelpers.helperboard.core.LayoutStyle.valueOf(sp.getString("layoutStyle", "COMPACT")!!) }
+            .getOrDefault(com.herdofhelpers.helperboard.core.LayoutStyle.COMPACT)
+        set(v) = sp.edit().putString("layoutStyle", v.name).apply()
+
     var padLayout: com.herdofhelpers.helperboard.core.PadLayout
         get() = runCatching { com.herdofhelpers.helperboard.core.PadLayout.valueOf(sp.getString("padLayout", "TEN_KEY")!!) }
             .getOrDefault(com.herdofhelpers.helperboard.core.PadLayout.TEN_KEY)

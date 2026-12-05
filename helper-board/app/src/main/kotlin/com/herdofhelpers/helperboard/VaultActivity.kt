@@ -255,6 +255,9 @@ class VaultActivity : Activity() {
         section("3. Keys")
         choice("Numbers", listOf("Row on top" to NumberStyle.ROW, "Keypad grid" to NumberStyle.GRID, "Off" to NumberStyle.OFF),
             prefs.numberStyle) { prefs.numberStyle = it }
+        // Creative's v2.2 layouts (CRTV-0118, 12-04). Compact: ⌫ over ⏎ in one tall column, ↶ and 🎙 at the right of
+        // the strip. More keys: ⇧ on both sides and a big ⏎, for the wide inner screen. Classic: build 44.
+        choice("Letter layout", com.herdofhelpers.helperboard.core.LayoutStyle.values().map { it.label to it }, prefs.layoutStyle) { prefs.layoutStyle = it }
         choice("Number pad", com.herdofhelpers.helperboard.core.PadLayout.values().map { it.label to it }, prefs.padLayout) { prefs.padLayout = it }
         multiKeyEditor()
         labLayoutEditor()
