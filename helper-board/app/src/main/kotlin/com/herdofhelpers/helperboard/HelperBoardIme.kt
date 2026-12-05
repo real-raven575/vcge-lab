@@ -887,28 +887,37 @@ class HelperBoardIme : InputMethodService() {
         val measure = android.graphics.Paint().apply { textSize = 22f * resources.displayMetrics.scaledDensity }
         val widths = options.map { maxOf(minW, measure.measureText(it).toInt() + KeyLook.dp(this, 16)) }
         var used = KeyLook.dp(this, 8)
-        val shown = options.withIndex().takeWhile { (i, _) -> used += widths[i]; used <= frame.width || i == 0 }.map { it.value }
+        val fits = options.withIndex().takeWhile { (i, _) -> used += widths[i]; used <= frame.width || i == 0 }.map { it.value }
+        // The first choice (what a plain hold types) sits right under the finger, and the rest run toward the middle
+        // of the keyboard: rightwards from keys on the left half, leftwards (reversed) from keys on the right half.
+        val k = IntArray(2); key.getLocationInWindow(k)
+        val f = IntArray(2); frame.getLocationInWindow(f)
+        val keyCentre = k[0] - f[0] + key.width / 2
+        val rightSide = keyCentre > frame.width / 2
+        val shown = if (rightSide) fits.reversed() else fits
+        val cellW = shown.map { widths[options.indexOf(it)] }
+        val gap = KeyLook.dp(this, 4)
         for ((i, o) in shown.withIndex()) bar.addView(TextView(this).apply {
             text = o; gravity = Gravity.CENTER; textSize = 22f; setTextColor(p.text); maxLines = 1
             // Tapped-open lists (✦) take a tap on a choice; held-open lists are driven by the finger still on the key.
             setOnClickListener { if (altTapMode) { altPicked = i; commitAlternate() } }
-        }, LinearLayout.LayoutParams(widths[i], ViewGroup.LayoutParams.MATCH_PARENT).apply {
-            val g = KeyLook.dp(this@HelperBoardIme, 2); setMargins(g, g, g, g)
+        }, LinearLayout.LayoutParams(cellW[i], ViewGroup.LayoutParams.MATCH_PARENT).apply {
+            val g = gap / 2; setMargins(g, g, g, g)
         })
         // Breathing room: a small gap between choices and inside the bar's edge (raven575, 12-05: pop-up spacing).
         val pad = KeyLook.dp(this, 4)
         bar.setPadding(pad, pad, pad, pad)
-        val w = widths.take(shown.size).sum() + shown.size * KeyLook.dp(this, 4) + pad * 2
+        val w = cellW.sum() + shown.size * gap + pad * 2
         val h = (key.height * 1.25f).toInt()
-        val k = IntArray(2); key.getLocationInWindow(k)
-        val f = IntArray(2); frame.getLocationInWindow(f)
-        val x = (k[0] - f[0]).coerceIn(0, (frame.width - w).coerceAtLeast(0))
+        val first = if (rightSide) shown.size - 1 else 0
+        val firstCentre = pad + (0 until first).sumOf { cellW[it] + gap } + gap / 2 + cellW[first] / 2
+        val x = (keyCentre - firstCentre).coerceIn(0, (frame.width - w).coerceAtLeast(0))
         val y = (k[1] - f[1] - h).coerceAtLeast(0)
         bar.background = KeyLook.keyBackground(this, p.surface, 0, edge = p.accent, edgeDp = 2)
         bar.layoutParams = FrameLayout.LayoutParams(w, h).apply { leftMargin = x; topMargin = y }
         bar.visibility = View.VISIBLE
         altOptions = shown
-        altPicked = 0
+        altPicked = first
         highlightAlternate(p)
     }
 
