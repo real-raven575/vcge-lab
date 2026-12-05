@@ -1205,8 +1205,9 @@ class HelperBoardIme : InputMethodService() {
         if (centres.isEmpty()) return
         val keyWidth = widths / centres.size
         val caps = shift.state != com.herdofhelpers.helperboard.core.Shift.OFF
+        val taught = prefs.swipeTaught
         Thread {
-            val found = runCatching { SwipeDecoder(centres, keyWidth, list).decode(path, max = 6) }.getOrDefault(emptyList())  // best word + 5 others to pick from (raven575 11-23)
+            val found = runCatching { SwipeDecoder(centres, keyWidth, list).decode(path, max = 6, taught = taught) }.getOrDefault(emptyList())  // best word + 5 others to pick from (raven575 11-23)
             main.post {
                 if (testing) TypingTest.log.swiped(found)
                 val ic = currentInputConnection ?: return@post
@@ -1258,7 +1259,11 @@ class HelperBoardIme : InputMethodService() {
     private fun replaceSwiped(swiped: String, with: String) {
         val ic = currentInputConnection ?: return
         val before = ic.getTextBeforeCursor(swiped.length, 0)?.toString()
-        if (before == swiped) { ic.deleteSurroundingText(swiped.length, 0); ic.commitText(with, 1); if (logSwipes()) swipeLog.picked(with) }
+        if (before == swiped) {
+            ic.deleteSurroundingText(swiped.length, 0); ic.commitText(with, 1); if (logSwipes()) swipeLog.picked(with)
+            // Remember the pick, so the same swipe offers this word first next time (never in private boxes).
+            if (!policy.isPrivate) prefs.swipeTaught = (prefs.swipeTaught - swiped.lowercase()) + (swiped.lowercase() to with.lowercase())
+        }
         lastSwiped = null; swipeAlternatives = emptyList()
         updateAutoCap(); refresh()
     }

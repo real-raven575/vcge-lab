@@ -181,8 +181,12 @@ class VaultActivity : Activity() {
         val enabled = (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager)
             .enabledInputMethodList.any { it.packageName == packageName }
         val micOk = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        val isDefault = isDefaultKeyboard()
+        setupSeen = Triple(enabled, micOk, isDefault)
         crashBox()
-        if (!(enabled && micOk)) setupSection(enabled, micOk)
+        // Set up stays first, in place, until all three steps are done (raven575 12-05: after two steps it jumped to
+        // the end of the page before the keyboard was picked).
+        if (!(enabled && micOk && isDefault)) setupSection(enabled, micOk, isDefault)
         mostUsedSection()
         keyboardSection()
         typingSection()
@@ -196,21 +200,36 @@ class VaultActivity : Activity() {
         testSection()
         crashHistorySection()
         backupSection()
-        if (enabled && micOk) setupSection(enabled, micOk)
+        if (enabled && micOk && isDefault) setupSection(enabled, micOk, isDefault)
         page = root
         text("© 2026 raven575, Herd of Helpers (claude) & gemini. No internet permission. Nothing leaves your phone.")
         applyFilter()
     }
 
-    private fun setupSection(enabled: Boolean, micOk: Boolean) {
-        section(if (enabled && micOk) "$SET_UP (done)" else SET_UP, if (enabled && micOk) "✓ Set up is done. Open again any time." else "")
+    private fun isDefaultKeyboard(): Boolean =
+        Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)?.startsWith("$packageName/") == true
+
+    /** The set-up steps as last drawn, so the page redraws when the keyboard picker (a pop-up, no pause) changes one. */
+    private var setupSeen: Triple<Boolean, Boolean, Boolean>? = null
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus || setupSeen == null) return
+        val enabled = (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).enabledInputMethodList.any { it.packageName == packageName }
+        val now = Triple(enabled, checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED, isDefaultKeyboard())
+        if (now != setupSeen) build()
+    }
+
+    private fun setupSection(enabled: Boolean, micOk: Boolean, isDefault: Boolean) {
+        val done = enabled && micOk && isDefault
+        section(if (done) "$SET_UP (done)" else SET_UP, if (done) "✓ Set up is done. Open again any time." else "")
         button((if (enabled) "✅ " else "") + "Turn on Helper Board in keyboard settings") {
             startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
         }
         button((if (micOk) "✅ " else "") + "Allow the microphone for voice typing") {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1)
         }
-        button("Switch to Helper Board now") {
+        button((if (isDefault) "✅ " else "") + "Switch to Helper Board now") {
             (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).showInputMethodPicker()
         }
         page.addView(EditText(this).apply {
@@ -393,6 +412,9 @@ class VaultActivity : Activity() {
         toggle("⌫ after a swipe deletes the whole word (off = one letter)", prefs.swipeBackspaceWord) { prefs.swipeBackspaceWord = it }
         toggle("After a swipe, a tapped letter starts a new word (adds a space first)", prefs.swipeSpaceBeforeLetter) { prefs.swipeSpaceBeforeLetter = it }
         toggle("Show the swipe ink line", prefs.swipeTrail) { prefs.swipeTrail = it }
+        val taught = prefs.swipeTaught
+        text("Swipe picks the most common word that fits. When you tap a different word, it learns that for next time. Learned: ${taught.size}.")
+        if (taught.isNotEmpty()) button("Forget learned swipe picks") { prefs.swipeTaught = emptyMap(); build() }
         text("Autocorrect never touches dictation, passwords, or web and email addresses. Word lists: wordfreq by Robyn Speer, CC BY-SA 4.0, " +
             "built from Google Books Ngrams, Wikipedia, ParaCrawl, the Leeds Internet Corpus, OpenSubtitles (opensubtitles.org) " +
             "and the SUBTLEX word lists by Marc Brysbaert et al. (SUBTLEX is freely available data). Full notice: WORDS-NOTICE.txt in the app.")

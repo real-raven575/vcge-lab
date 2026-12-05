@@ -11,13 +11,21 @@ data class Pt(val x: Float, val y: Float)
 class SwipeDecoder(private val keys: Map<Char, Pt>, private val keyWidth: Float, private val list: WordList) {
     private val samples = 32
 
-    /** The best words for a swipe, best first. Empty when the path is too short to be a swipe. */
-    fun decode(path: List<Pt>, max: Int = 4): List<String> {
+    /**
+     * The best words for a swipe, best first. Empty when the path is too short to be a swipe.
+     *
+     * Among the words whose paths fit about as well as the best one (within [CLOSE] key widths), the most common
+     * word comes first (raven575 12-05: "and" came out "ans"; "assume the most common word, unless taught
+     * otherwise"). [taught] maps a first guess to the word you picked instead last time: when that word fits too,
+     * it comes first.
+     */
+    fun decode(path: List<Pt>, max: Int = 4, taught: Map<String, String> = emptyMap()): List<String> {
         if (path.size < 2 || keyWidth <= 0f) return emptyList()
         val user = resample(path)
         val start = nearestKeys(path.first(), 3)
         val end = nearestKeys(path.last(), 3)
-        val scored = ArrayList<Pair<String, Double>>()
+        class Fit(val word: String, val rank: Int, val location: Double, val score: Double)
+        val scored = ArrayList<Fit>()
         val plains = list.plainWords
         for ((rank, w) in list.words.withIndex()) {
             val letters = plains[rank].replace("'", "")  // "isn't" is swiped as i-s-n-t (raven575, 12-05: offer contractions)
@@ -29,9 +37,19 @@ class SwipeDecoder(private val keys: Map<Char, Pt>, private val keyWidth: Float,
             val location = sum / samples / keyWidth
             // Turns in the finger's path should match the word's letters: a straight swipe isn't "hello".
             val score = location + Math.log10(rank + 10.0) * 0.08
-            scored.add(w to score)
+            scored.add(Fit(w, rank, location, score))
         }
-        return scored.sortedBy { it.second }.take(max).map { it.first }
+        if (scored.isEmpty()) return emptyList()
+        val bestFit = scored.minOf { it.location }
+        val common = scored.filter { it.location <= bestFit + CLOSE }.minByOrNull { it.rank }!!
+        val ordered = (listOf(common) + scored.sortedBy { it.score }.filter { it !== common }).map { it.word }
+        val pick = taught[ordered[0].lowercase()]?.let { t -> ordered.firstOrNull { it.equals(t, ignoreCase = true) } }
+        return (if (pick != null) listOf(pick) + ordered.filter { it != pick } else ordered).take(max)
+    }
+
+    companion object {
+        /** How much worse (in key widths, on average along the path) a common word's fit may be and still come first. */
+        const val CLOSE = 0.3
     }
 
     /** The key-centre path for a word; double letters ("ll") draw one point. */

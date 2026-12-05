@@ -281,6 +281,22 @@ class WordsTest {
         }
     }
 
+    @Test fun swipeEndingShortPicksTheCommonWordUnlessTaught() {
+        val keys = HashMap<Char, Pt>()
+        listOf("qwertyuiop" to 0f, "asdfghjkl" to 25f, "zxcvbnm" to 75f).forEachIndexed { r, (row, off) ->
+            row.forEachIndexed { c, ch -> keys[ch] = Pt(off + c * 100f + 50f, r * 100f + 50f) }
+        }
+        val d = SwipeDecoder(keys, 100f, en)
+        // raven575 12-05: a-n-d with the end landing between s and d, a bit nearer s.
+        val a = keys['a']!!; val n = keys['n']!!; val s = keys['s']!!; val dd = keys['d']!!
+        val path = listOf(a, Pt((a.x + n.x) / 2, (a.y + n.y) / 2), n, Pt((n.x + s.x) / 2, (n.y + s.y) / 2), Pt(s.x + 40f, s.y))
+        assertEquals("and", d.decode(path, max = 6).first())
+        // Once you picked another word for that guess, it comes first while it still fits.
+        val alt = d.decode(path, max = 6)[1]
+        assertEquals(alt, d.decode(path, max = 6, taught = mapOf("and" to alt)).first())
+        assertTrue(dd.x > 0)
+    }
+
     @Test fun wordListSuggestsCommonWordsFirst() {
         assertEquals("the", en.words.first())
         assertTrue(en.complete("hel").contains("help"))

@@ -84,6 +84,14 @@ class Prefs(context: Context) {
         get() = sp.getInt("fanReachDp", 10)
         set(v) = sp.edit().putInt("fanReachDp", v).apply()
 
+    /**
+     * Swipe picks you taught (raven575 12-05: "assume the most common word, unless taught otherwise"): first guess
+     * -> the word you tapped instead, one "guess=picked" per line, newest last, up to 300.
+     */
+    var swipeTaught: Map<String, String>
+        get() = (sp.getString("swipeTaught", "") ?: "").lines().mapNotNull { l -> l.split('=').takeIf { it.size == 2 && it[0].isNotBlank() }?.let { it[0] to it[1] } }.toMap()
+        set(v) = sp.edit().putString("swipeTaught", v.entries.toList().takeLast(300).joinToString("\n") { "${it.key}=${it.value}" }).apply()
+
     /** The one-time "Sideways board: Normal / One thumb right / left" chip was shown. */
     var sidewaysAsked: Boolean
         get() = sp.getBoolean("sidewaysAsked", false)
