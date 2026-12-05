@@ -76,10 +76,24 @@ object Autocorrect {
             if (score < bestScore) { second = bestScore; bestScore = score; best = w }
             else if (score < second) second = score
         }
-        val w = best ?: return null
-        // Only when one fix is clearly best; a close race means we'd be guessing.
-        if (second - bestScore < 0.15) return null
+        // Only when one fix is clearly best; a close race means we'd be guessing. Then try a missed space ("fora" -> "for a").
+        val w = best?.takeIf { second - bestScore >= 0.15 } ?: return missedSpace(typed, low, list)
         val fixed = if (english && w.startsWith("i'")) "I" + w.substring(1) else w
         return WordList.matchCase(typed, fixed)
+    }
+
+    /** A word typed without its space ("fora", "ofthe"): both halves must be common words, else null. */
+    fun missedSpace(typed: String, low: String, list: WordList, maxRank: Int = 3000): String? {
+        if (low.length < 3 || !low.all { it.isLetter() || it == '\'' }) return null
+        var best: String? = null; var bestRank = Int.MAX_VALUE
+        for (i in 1 until low.length) {
+            val a = low.substring(0, i); val b = low.substring(i)
+            if ((a.length == 1 && a != "a" && a != "i") || (b.length == 1 && b != "a" && b != "i")) continue
+            val ra = list.rankOf(a) ?: continue; val rb = list.rankOf(b) ?: continue
+            if (ra > maxRank || rb > maxRank) continue
+            val worst = maxOf(ra, rb)
+            if (worst < bestRank) { bestRank = worst; best = "$a $b" }
+        }
+        return best?.let { WordList.matchCase(typed, it) }
     }
 }

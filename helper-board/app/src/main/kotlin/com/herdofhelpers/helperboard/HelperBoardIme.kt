@@ -479,6 +479,7 @@ class HelperBoardIme : InputMethodService() {
         KeyKind.SHIFT -> when (shift.state) { Shift.OFF -> "⇧"; Shift.ONCE -> "⬆"; Shift.LOCKED -> "⇪" }
         KeyKind.MIC -> if (recorder != null) "⏹ " + (recorder?.dataBytes?.let { it / 32_000 } ?: 0) + "s" else "🎙"
         KeyKind.CAPS_LOCK -> if (shift.state == Shift.LOCKED) "⇪ ON" else k.label
+        KeyKind.MULTI -> "✦" // its first item shows as the small corner mark, so the narrow key never clips
         else -> k.label
     }
 
@@ -543,6 +544,7 @@ class HelperBoardIme : InputMethodService() {
         if (prefs.holdHints && (k.kind == KeyKind.CHAR) && emojiQuery == null) {
             tv.holdMark = Alternates.hint(k.label); tv.hintColor = p.muted
         }
+        if (k.kind == KeyKind.MULTI) { tv.holdMark = k.output.take(3); tv.hintColor = p.muted }
         tv.background = KeyLook.keyBackground(this, keyColors(k, p).first, prefs.bubble, gradient = prefs.keyGradient, edge = p.border)
         tv.contentDescription = when (k.kind) {
             KeyKind.SPACE -> "space"; KeyKind.BACKSPACE -> "delete"; KeyKind.ENTER -> "enter"
@@ -598,7 +600,7 @@ class HelperBoardIme : InputMethodService() {
                         val at = inFrame(v)
                         TypingTest.log.down(if (k.kind == KeyKind.SPACE) "space" else k.output, e.eventTime, at[0] + e.x, at[1] + e.y)
                     }
-                    if ((k.kind == KeyKind.CHAR || k.kind == KeyKind.MULTI) && prefs.keyPreview) showPreview(v, labelFor(k), p)
+                    if ((k.kind == KeyKind.CHAR || k.kind == KeyKind.MULTI) && prefs.keyPreview) showPreview(v, if (k.kind == KeyKind.MULTI) k.output else labelFor(k), p)
                     if (repeats) startRepeat(k)
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {

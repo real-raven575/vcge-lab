@@ -244,6 +244,13 @@ class WordsTest {
         assertNull(Autocorrect.fix("x7", en), "codes with numbers are left alone")
     }
 
+    @Test fun missedSpaceSplitsIntoTwoCommonWords() {
+        assertEquals("for a", Autocorrect.fix("fora", en))
+        assertEquals("see you", Autocorrect.fix("seeyou", en))
+        assertEquals("In the", Autocorrect.fix("Inthe", en))
+        assertNull(Autocorrect.missedSpace("zzqx", "zzqx", en))
+    }
+
     @Test fun swipeFindsTheWordAlongItsKeys() {
         // A simple key grid: letter rows 100 px apart, keys 100 px wide, offsets like a phone keyboard.
         val keys = HashMap<Char, Pt>()
