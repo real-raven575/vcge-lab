@@ -490,6 +490,7 @@ class HelperBoardIme : InputMethodService() {
             k.kind == KeyKind.MIC && recorder != null -> p.stop to p.onStop
             k.kind == KeyKind.MIC -> p.accent to p.onAccent
             capsOn -> p.good to p.onGood
+            k.kind == KeyKind.MULTI -> p.soft to p.softInk // ✦ stands apart from the letters (raven575, 12-05)
             k.kind == KeyKind.CHAR || k.kind == KeyKind.SPACE -> p.surface to p.text
             else -> p.sunk to p.text
         }
@@ -544,7 +545,7 @@ class HelperBoardIme : InputMethodService() {
         if (prefs.holdHints && (k.kind == KeyKind.CHAR) && emojiQuery == null) {
             tv.holdMark = Alternates.hint(k.label); tv.hintColor = p.muted
         }
-        if (k.kind == KeyKind.MULTI) { tv.holdMark = k.output.take(3); tv.hintColor = p.muted }
+        if (k.kind == KeyKind.MULTI) { tv.holdMark = k.output.take(3); tv.hintColor = p.softInk }
         tv.background = KeyLook.keyBackground(this, keyColors(k, p).first, prefs.bubble, gradient = prefs.keyGradient, edge = p.border)
         tv.contentDescription = when (k.kind) {
             KeyKind.SPACE -> "space"; KeyKind.BACKSPACE -> "delete"; KeyKind.ENTER -> "enter"
