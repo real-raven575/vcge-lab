@@ -350,7 +350,9 @@ class HelperBoardIme : InputMethodService() {
                 val picks = (dict.complete(word) + (list?.complete(word) ?: emptyList()).map { WordList.matchCase(word, it) })
                     .distinctBy { it.lowercase() }.take(4)
                 val unknown = !dict.isKnown(word) && list?.isKnown(word) != true && word.length > 1
-                Triple(fix, picks, unknown)
+                // A missed space ("fora" -> "for a") is always offered first for an unknown word, even with autocorrect off.
+                val split = if (unknown && list != null && english) Autocorrect.missedSpace(word, word.lowercase(), list) else null
+                Triple(fix, (listOfNotNull(split?.takeIf { it != fix }) + picks).take(4), unknown)
             }.getOrNull() ?: return@execute
             main.post {
                 if (ask != suggestionAsk || suggestionRow !== row) return@post
