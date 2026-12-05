@@ -313,6 +313,7 @@ class VaultActivity : Activity() {
             "Tap ⚙ on the keyboard, or hold 123, to come straight here. Hold the space bar to switch keyboards.")
         backupSection()
         crashBox()
+        crashHistorySection()
     }
 
     /** A short buzz while the strength slider moves, so you feel the setting. */
@@ -428,6 +429,26 @@ class VaultActivity : Activity() {
         button("Clear it") { CrashLog.clear(this); build() }
     }
 
+    /** The running log of the last 50 crashes and freezes (raven575, 12-05), with Copy and Save. */
+    private fun crashHistorySection() {
+        val all = CrashLog.history(this)
+        section("🗂 Crash and freeze log (${all.size})")
+        if (all.isEmpty()) { text("Nothing yet. Every crash or freeze is added here, up to the last 50, with its time."); return }
+        text("The last ${all.size}, newest first. No typed text. Save it to a file or copy it and send it to Claude.")
+        all.asReversed().take(5).forEach { text("• " + it.lineSequence().first()) }
+        if (all.size > 5) text("…and ${all.size - 5} more in the file.")
+        val joined = all.asReversed().joinToString("\n\n=====\n\n")
+        button("💾 Save the log") {
+            startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("text/plain").putExtra(Intent.EXTRA_TITLE, "helper-board-crashes-${java.time.LocalDate.now()}.txt"), SAVE_CRASHES)
+        }
+        button("📋 Copy the log") {
+            (getSystemService(CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("crash log", joined))
+            toast("Copied ${all.size} entries")
+        }
+        button("Clear the log") { CrashLog.clearHistory(this); build() }
+    }
+
     private fun themeSection() {
         section("4. Look (all free)")
         choice("Colours", HerdLook.values().map { it.label to it }, prefs.herdLook) { prefs.herdLook = it }
@@ -475,6 +496,11 @@ class VaultActivity : Activity() {
         if (requestCode == SAVE_SWIPES && resultCode == RESULT_OK) data?.data?.let { uri ->
             runCatching { contentResolver.openOutputStream(uri, "wt")!!.use { it.write(SwipeLog(this).text().toByteArray()) } }
                 .onSuccess { toast("Swipe log saved") }.onFailure { toast("Couldn't save: ${it.message}") }
+        }
+        if (requestCode == SAVE_CRASHES && resultCode == RESULT_OK) data?.data?.let { uri ->
+            val text = CrashLog.history(this).asReversed().joinToString("\n\n=====\n\n")
+            runCatching { contentResolver.openOutputStream(uri, "wt")!!.use { it.write(text.toByteArray()) } }
+                .onSuccess { toast("Crash log saved") }.onFailure { toast("Couldn't save: ${it.message}") }
         }
         if (requestCode == PICK_PHOTO && resultCode == RESULT_OK) data?.data?.let { uri ->
             runCatching {
@@ -735,6 +761,7 @@ class VaultActivity : Activity() {
         private const val PICK_PHOTO = 7
         private const val SAVE_SETTINGS = 8
         private const val SAVE_SWIPES = 10
+        private const val SAVE_CRASHES = 11
         private const val LOAD_SETTINGS = 9
         /** Used by the emulator smoke test: open with the try-it box focused so the keyboard appears. */
         const val EXTRA_FOCUS_TRY = "focusTry"

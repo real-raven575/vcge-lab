@@ -21,8 +21,10 @@ object CrashLog {
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
             runCatching {
                 val trace = e.stackTraceToString().lineSequence().take(40).joinToString("\n")
-                file.writeText("When (UTC): ${java.time.Instant.now()}\nApp build: $build\n" +
-                    "Android: ${android.os.Build.VERSION.RELEASE}\nThread: ${t.name}\n\n$trace\n")
+                val entry = "Crashed at (UTC): ${java.time.Instant.now()}\nApp build: $build\n" +
+                    "Android: ${android.os.Build.VERSION.RELEASE}\nThread: ${t.name}\n\n$trace\n"
+                file.writeText(entry)
+                addToHistory(context, entry)
             }
             before?.uncaughtException(t, e)
         }
@@ -48,7 +50,8 @@ object CrashLog {
                 if (late > 3000 && !written) {
                     written = true
                     val trace = android.os.Looper.getMainLooper().thread.stackTrace.take(30).joinToString("\n") { "  at $it" }
-                    runCatching { file.writeText("Stuck ${late / 1000} s+ at (UTC): ${java.time.Instant.now()}\n$trace\n") }
+                    val entry = "Stuck ${late / 1000} s+ at (UTC): ${java.time.Instant.now()}\n$trace\n"
+                    runCatching { file.writeText(entry); addToHistory(context, entry) }
                 }
                 if (late < 1000) written = false
             }
@@ -56,6 +59,38 @@ object CrashLog {
     }
     @Volatile private var watching = false
     private const val STALL = "last-stall.txt"
+
+    // ---------- Running log (raven575, 12-05): the last 50 crashes and freezes, oldest first, kept on the phone ----------
+    private const val HISTORY = "crash-history.txt"
+    private const val SPLIT = "\n=====\n"
+    private const val KEEP = 50
+
+    @Synchronized fun addToHistory(context: Context, entry: String) {
+        val f = File(context.applicationContext.filesDir, HISTORY)
+        val all = (if (f.exists()) f.readText().split(SPLIT).filter { it.isNotBlank() } else emptyList()) + entry.trim()
+        f.writeText(all.takeLast(KEEP).joinToString(SPLIT) + "\n")
+    }
+
+    /** Every entry, after copying in any Android freeze or native-crash records not seen yet. */
+    fun history(context: Context): List<String> {
+        importAndroidRecords(context)
+        val f = File(context.applicationContext.filesDir, HISTORY)
+        return if (f.exists()) f.readText().split(SPLIT).map { it.trim() }.filter { it.isNotEmpty() } else emptyList()
+    }
+
+    fun clearHistory(context: Context) { File(context.applicationContext.filesDir, HISTORY).delete() }
+
+    private fun importAndroidRecords(context: Context) {
+        if (android.os.Build.VERSION.SDK_INT < 30) return
+        val sp = context.getSharedPreferences("crashlog", Context.MODE_PRIVATE)
+        val since = sp.getLong("historyImportedMs", 0)
+        val am = context.getSystemService(android.app.ActivityManager::class.java) ?: return
+        val infos = runCatching { am.getHistoricalProcessExitReasons(context.packageName, 0, 16) }.getOrNull() ?: return
+        val fresh = infos.filter { it.timestamp > since && (it.reason == android.app.ApplicationExitInfo.REASON_ANR ||
+            it.reason == android.app.ApplicationExitInfo.REASON_CRASH_NATIVE) }.sortedBy { it.timestamp }
+        for (info in fresh) addToHistory(context, describe(info))
+        infos.maxOfOrNull { it.timestamp }?.let { sp.edit().putLong("historyImportedMs", maxOf(it, since)).apply() }
+    }
 
     fun read(context: Context): String? {
         val stall = File(context.filesDir, STALL).takeIf { it.exists() }?.readText()
@@ -82,6 +117,10 @@ object CrashLog {
         val info = runCatching { am.getHistoricalProcessExitReasons(context.packageName, 0, 10) }.getOrNull()
             ?.firstOrNull { it.timestamp > seen && (it.reason == android.app.ApplicationExitInfo.REASON_ANR ||
                 it.reason == android.app.ApplicationExitInfo.REASON_CRASH_NATIVE) } ?: return null
+        return describe(info)
+    }
+
+    private fun describe(info: android.app.ApplicationExitInfo): String {
         val kind = if (info.reason == android.app.ApplicationExitInfo.REASON_ANR) "Froze (not responding)" else "Stopped (native crash)"
         // The trace lists every thread; keep the main thread's part, which shows where the keyboard was stuck.
         val trace = runCatching {
