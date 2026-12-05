@@ -982,7 +982,15 @@ class HelperBoardIme : InputMethodService() {
         wordsLang = lang
         Thread {
             val list = runCatching { WordList(assets.open("words-$lang.txt").bufferedReader().readLines()) }.getOrNull()
-            main.post { if (wordsLang == lang) { words = list; refreshSuggestions() } }
+            main.post {
+                if (wordsLang == lang) {
+                    words = list
+                    // Clear out common words an older build asked about ("the", "of"...), so only real new words wait.
+                    val common = list?.let { l -> dict.pending.filter { l.isKnown(it) } }.orEmpty()
+                    if (common.isNotEmpty()) { common.forEach { dict.reject(it) }; Thread { runCatching { prefs.saveDictionary(dict) } }.start() }
+                    refreshSuggestions()
+                }
+            }
         }.start()
     }
 
@@ -1080,7 +1088,13 @@ class HelperBoardIme : InputMethodService() {
     private fun offerWordBeforeCursor() {
         if (!prefs.learnWords || !policy.learnWords) return
         val word = PersonalDictionary.currentWord(currentInputConnection?.getTextBeforeCursor(40, 0) ?: "")
-        if (word.length > 1 && !dict.isKnown(word)) { dict.offer(word); prefs.saveDictionary(dict) }
+        // Only words the built-in list doesn't know ("the", "quick" were being offered, raven575 12-05), and never
+        // before that list has loaded. Saved off the main thread, and only when the waiting list actually changed.
+        val list = words ?: return
+        if (word.length > 1 && !dict.isKnown(word) && !list.isKnown(word)) {
+            val before = dict.serialize(); dict.offer(word); val after = dict.serialize()
+            if (after != before) Thread { runCatching { prefs.saveDictionary(dict) } }.start()
+        }
     }
 
     // ---------- Voice ----------
