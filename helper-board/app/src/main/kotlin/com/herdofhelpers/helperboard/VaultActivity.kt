@@ -71,9 +71,31 @@ class VaultActivity : Activity() {
                 val t = android.view.WindowInsets.Type.ime() or android.view.WindowInsets.Type.systemBars()
                 val i = insets.getInsets(t)
                 v.setPadding(i.left, i.top, i.right, i.bottom)
+                v.post { showFocused() }
                 insets
             }
+            // Tapping another box while the keyboard is already up: bring that one into view too.
+            viewTreeObserver.addOnGlobalFocusChangeListener { _, _ -> post { showFocused() } }
         })
+    }
+
+    /**
+     * Scrolls the box being typed in so it sits above the keyboard (raven575 12-05: the page didn't move and the
+     * text was hidden). The page is padded by the keyboard's height ourselves, and a ScrollView doesn't count that
+     * padding when it brings a box into view, so this does it.
+     */
+    private fun showFocused() {
+        val sv = root.parent as? ScrollView ?: return
+        val f = currentFocus as? EditText ?: return
+        val r = android.graphics.Rect(); f.getDrawingRect(r)
+        sv.offsetDescendantRectToMyCoords(f, r)  // now on screen inside the page (scroll already taken off)
+        val top = sv.paddingTop
+        val bottom = sv.height - sv.paddingBottom
+        val margin = dp(24)
+        when {
+            r.bottom + margin > bottom -> sv.smoothScrollBy(0, r.bottom + margin - bottom)
+            r.top - margin < top -> sv.smoothScrollBy(0, r.top - margin - top)
+        }
     }
 
     // A second "open" while the page is already up arrives here, not in onCreate; keep it so build() sees it.
