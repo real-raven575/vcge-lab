@@ -70,6 +70,7 @@ class HelperBoardIme : InputMethodService() {
     private val keyViews = ArrayList<Pair<Key, KeyText>>()
     private val swipePath = ArrayList<Pt>()
     private var swiping = false
+    private var swipeView: View? = null
     private var swipeAlternatives: List<String> = emptyList()
     private var lastSwiped: String? = null
     private val swipeLog by lazy { SwipeLog(this) }
@@ -796,8 +797,10 @@ class HelperBoardIme : InputMethodService() {
             }
             // Swipe typing: once the finger travels more than half a key, this press is a swipe, not a tap.
             if (canSwipe) when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> { swipePath.clear(); swipePath.add(toScreen(v, e.x, e.y)); swiping = false }
-                MotionEvent.ACTION_MOVE -> {
+                MotionEvent.ACTION_DOWN -> { swipeView = v; swipePath.clear(); swipePath.add(toScreen(v, e.x, e.y)); swiping = false }
+                // With two thumbs down, the other key also gets "moves" when a thumb lands or lifts: only the key the
+                // newest press started on can become a swipe.
+                MotionEvent.ACTION_MOVE -> if (v === swipeView) {
                     // Every touch point since the last event, so the ink line is smooth even on fast swipes.
                     // Screen place = the key's place + the touch's place on the key. (Not rawX: with two thumbs down,
                     // Android can hand a key the other thumb's raw place, which looked like a swipe.)
@@ -817,7 +820,7 @@ class HelperBoardIme : InputMethodService() {
                     }
                     if (swiping) return@setOnTouchListener true
                 }
-                MotionEvent.ACTION_UP -> if (swiping) { swiping = false; trail?.lift(); finishSwipe(); return@setOnTouchListener true }
+                MotionEvent.ACTION_UP -> if (swiping && v === swipeView) { swiping = false; trail?.lift(); finishSwipe(); return@setOnTouchListener true }
                 MotionEvent.ACTION_CANCEL -> { swiping = false; trail?.lift() }
             }
             when (e.actionMasked) {
