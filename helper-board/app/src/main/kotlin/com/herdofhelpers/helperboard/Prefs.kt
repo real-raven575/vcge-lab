@@ -119,6 +119,16 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("liveVoice", true)
         set(v) = sp.edit().putBoolean("liveVoice", v).apply()
 
+    /** Beta: log swipes (path, guess, right word) on the phone for tuning. On by default (raven575, 12-05). */
+    var swipeLog: Boolean
+        get() = sp.getBoolean("swipeLog", true)
+        set(v) = sp.edit().putBoolean("swipeLog", v).apply()
+
+    /** ⌫ right after a swipe deletes the whole swiped word (true, default) or one letter (false). */
+    var swipeBackspaceWord: Boolean
+        get() = sp.getBoolean("swipeBackspaceWord", true)
+        set(v) = sp.edit().putBoolean("swipeBackspaceWord", v).apply()
+
     var swipeTyping: Boolean
         get() = sp.getBoolean("swipeTyping", true)
         set(v) = sp.edit().putBoolean("swipeTyping", v).apply()

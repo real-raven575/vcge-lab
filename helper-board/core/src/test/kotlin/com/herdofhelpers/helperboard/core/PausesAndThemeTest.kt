@@ -238,6 +238,9 @@ class WordsTest {
         assertEquals("hello", Autocorrect.fix("hrllo", en)) // r sits next to e
         assertEquals("don't", Autocorrect.fix("dont", en))
         assertEquals("I'm", Autocorrect.fix("im", en))
+        assertEquals("won't", Autocorrect.fix("wont", en))
+        assertEquals("can't", Autocorrect.fix("cant", en))
+        assertNull(Autocorrect.fix("well", en), "a real word is never turned into a contraction")
         assertEquals("I", Autocorrect.fix("i", en))
         assertNull(Autocorrect.fix("hello", en), "known words are left alone")
         assertNull(Autocorrect.fix("vcge", en, known = { it == "vcge" }), "the user's own words are left alone")

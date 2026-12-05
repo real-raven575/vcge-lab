@@ -289,6 +289,7 @@ class VaultActivity : Activity() {
         choice("Voice language", listOf("English" to "en-US", "Español" to "es-US"), prefs.language) { prefs.language = it }
         slider("Key buzz strength (0 = off)", 0, 100, prefs.keyBuzzStrength, "%") { prefs.keyBuzzStrength = it; testBuzz(it) }
         toggle("Swipe typing (slide across the letters)", prefs.swipeTyping) { prefs.swipeTyping = it }
+        toggle("⌫ after a swipe deletes the whole word (off = one letter)", prefs.swipeBackspaceWord) { prefs.swipeBackspaceWord = it }
         toggle("Show the swipe ink line", prefs.swipeTrail) { prefs.swipeTrail = it }
         toggle("Show hold hints (! over 1, ( over 9)", prefs.holdHints) { prefs.holdHints = it }
         toggle("Coder keys row ( ` ~ \\ | { } [ ] < > _ = )", prefs.coderKeys) { prefs.coderKeys = it }
@@ -471,6 +472,10 @@ class VaultActivity : Activity() {
                 .onSuccess { toast("Loaded $it settings") }.onFailure { toast("Couldn't load: ${it.message}") }
             build()
         }
+        if (requestCode == SAVE_SWIPES && resultCode == RESULT_OK) data?.data?.let { uri ->
+            runCatching { contentResolver.openOutputStream(uri, "wt")!!.use { it.write(SwipeLog(this).text().toByteArray()) } }
+                .onSuccess { toast("Swipe log saved") }.onFailure { toast("Couldn't save: ${it.message}") }
+        }
         if (requestCode == PICK_PHOTO && resultCode == RESULT_OK) data?.data?.let { uri ->
             runCatching {
                 contentResolver.openInputStream(uri)!!.use { input ->
@@ -552,6 +557,18 @@ class VaultActivity : Activity() {
     /** Settings > 8: type a sentence (or let the robot type it fast) and see speed, dropped keys and aim. */
     private fun testSection() {
         section("8. Test the keyboard")
+        // Beta swipe log (raven575, 12-05): every swipe's path, the guess, and the right word, kept on the phone.
+        val log = SwipeLog(this)
+        toggle("Keep a swipe log for testing (beta; never in private boxes)", prefs.swipeLog) { prefs.swipeLog = it }
+        text("Swipe log: ${log.count()} swipes. Save it to a file and send it to Claude to tune swipe guessing.")
+        page.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(smallButton("💾 Save swipe log") {
+                startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType("text/plain").putExtra(Intent.EXTRA_TITLE, "helper-board-swipes-${java.time.LocalDate.now()}.jsonl"), SAVE_SWIPES)
+            })
+            addView(smallButton("Clear it") { log.clear(); build() })
+        })
         text("Type this sentence in the box below, as fast as you like:")
         page.addView(TextView(this).apply {
             text = TypingTest.SENTENCE; textSize = 18f; setTypeface(typeface, Typeface.BOLD); setTextColor(pal.text)
@@ -717,6 +734,7 @@ class VaultActivity : Activity() {
     companion object {
         private const val PICK_PHOTO = 7
         private const val SAVE_SETTINGS = 8
+        private const val SAVE_SWIPES = 10
         private const val LOAD_SETTINGS = 9
         /** Used by the emulator smoke test: open with the try-it box focused so the keyboard appears. */
         const val EXTRA_FOCUS_TRY = "focusTry"

@@ -11,7 +11,10 @@ object Autocorrect {
     /** English words people type without the apostrophe. Real words like "cant", "wont" and "ill" are left alone. */
     private val CONTRACTIONS = listOf("i'm", "i've", "don't", "didn't", "doesn't", "isn't", "aren't", "wasn't", "weren't",
         "hasn't", "haven't", "hadn't", "couldn't", "wouldn't", "shouldn't", "you're", "you've", "you'll", "they're",
-        "they've", "that's", "what's", "there's", "here's", "where's", "who's", "how's", "it'll", "we've")
+        "they've", "that's", "what's", "there's", "here's", "where's", "who's", "how's", "it'll", "we've",
+        // 12-05 (raven575: offer contractions). Not "well", "were", "its", "hell", "shell", "lets", "wed": those are words too.
+        "won't", "can't", "ain't", "i'll", "i'd", "you'd", "we'll", "they'll", "they'd", "she'll", "he'll", "he's", "she's",
+        "mustn't", "needn't", "could've", "would've", "should've", "that'll", "there'll", "y'all")
         .associateBy { it.replace("'", "") }
         .mapValues { (_, v) -> if (v.startsWith("i'")) "I" + v.substring(1) else v }
 
@@ -63,7 +66,11 @@ object Autocorrect {
         if (typed.length < 2) return if (english && typed == "i") "I" else null
         if (typed.any { it.isDigit() } || !typed.any { it.isLetter() }) return null
         val low = typed.lowercase()
-        if (english) CONTRACTIONS[low]?.let { return WordList.matchCase(typed, it) }
+        // A contraction wins unless the typed word is a real word that is used more ("well" stays, "dont" -> "don't").
+        if (english) CONTRACTIONS[low]?.let { c ->
+            val typedRank = list.rankOf(low); val cRank = list.rankOf(c)
+            if (typedRank == null || (cRank != null && cRank < typedRank)) return WordList.matchCase(typed, c)
+        }
         if (list.isKnown(low) || known(low)) return null
         val limit = if (low.length <= 4) 1.0 else 2.0
         var best: String? = null; var bestScore = Double.MAX_VALUE; var second = Double.MAX_VALUE

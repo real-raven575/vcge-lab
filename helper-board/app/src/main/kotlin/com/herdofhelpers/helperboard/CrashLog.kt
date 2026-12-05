@@ -28,14 +28,44 @@ object CrashLog {
         }
     }
 
+    /**
+     * Freeze watch (12-05): a helper thread pings the main thread every half second. If the main thread hasn't
+     * answered after 3 s, it writes down exactly which lines of our code the main thread is stuck on, before
+     * Android gives up at 10 s. Settings shows it in the same box. No typed text is saved.
+     */
+    fun watchFreezes(context: Context) {
+        if (watching) return
+        watching = true
+        val file = File(context.applicationContext.filesDir, STALL)
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        val answered = java.util.concurrent.atomic.AtomicLong(android.os.SystemClock.uptimeMillis())
+        Thread({
+            var written = false
+            while (true) {
+                main.post { answered.set(android.os.SystemClock.uptimeMillis()) }
+                Thread.sleep(500)
+                val late = android.os.SystemClock.uptimeMillis() - answered.get()
+                if (late > 3000 && !written) {
+                    written = true
+                    val trace = android.os.Looper.getMainLooper().thread.stackTrace.take(30).joinToString("\n") { "  at $it" }
+                    runCatching { file.writeText("Stuck ${late / 1000} s+ at (UTC): ${java.time.Instant.now()}\n$trace\n") }
+                }
+                if (late < 1000) written = false
+            }
+        }, "hb-freeze-watch").apply { isDaemon = true; priority = Thread.MIN_PRIORITY }.start()
+    }
+    @Volatile private var watching = false
+    private const val STALL = "last-stall.txt"
+
     fun read(context: Context): String? {
+        val stall = File(context.filesDir, STALL).takeIf { it.exists() }?.readText()
         val crash = File(context.filesDir, NAME).takeIf { it.exists() }?.readText()
         val freeze = lastFreeze(context)
-        return listOfNotNull(crash, freeze).joinToString("\n\n").ifEmpty { null }
+        return listOfNotNull(crash, stall, freeze).joinToString("\n\n").ifEmpty { null }
     }
 
     fun clear(context: Context) {
-        File(context.filesDir, NAME).delete()
+        File(context.filesDir, NAME).delete(); File(context.filesDir, STALL).delete()
         context.getSharedPreferences("crashlog", Context.MODE_PRIVATE).edit()
             .putLong("freezeSeenMs", System.currentTimeMillis()).apply()
     }
@@ -56,7 +86,10 @@ object CrashLog {
         // The trace lists every thread; keep the main thread's part, which shows where the keyboard was stuck.
         val trace = runCatching {
             info.traceInputStream?.bufferedReader()?.useLines { lines ->
-                lines.dropWhile { !it.startsWith("\"main\"") }.take(40).joinToString("\n")
+                // The main thread's Java lines (where in our code it was stuck), not the native ones above them.
+                val main = lines.dropWhile { !it.startsWith("\"main\"") }.drop(1).takeWhile { it.isNotBlank() }.toList()
+                (main.filter { it.trimStart().startsWith("at ") || it.trimStart().startsWith("- ") }.take(30)
+                    .ifEmpty { main.take(30) }).joinToString("\n")
             }
         }.getOrNull().orEmpty()
         return "$kind at (UTC): ${java.time.Instant.ofEpochMilli(info.timestamp)}\n" +

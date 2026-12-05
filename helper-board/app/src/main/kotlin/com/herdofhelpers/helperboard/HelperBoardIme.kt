@@ -73,6 +73,8 @@ class HelperBoardIme : InputMethodService() {
     private var swiping = false
     private var swipeAlternatives: List<String> = emptyList()
     private var lastSwiped: String? = null
+    private val swipeLog by lazy { SwipeLog(this) }
+    private fun logSwipes() = prefs.swipeLog && !policy.isPrivate
     private var suggestionRow: LinearLayout? = null
     private var micLabel: TextView? = null
     private val main = Handler(Looper.getMainLooper())
@@ -88,7 +90,7 @@ class HelperBoardIme : InputMethodService() {
         prefs = Prefs(this)
         takes = TakeStore(this)
         dict = prefs.loadDictionary()
-        CrashLog.install(this)
+        CrashLog.install(this); CrashLog.watchFreezes(this)
     }
 
     override fun onCreateInputView(): View {
@@ -833,6 +835,7 @@ class HelperBoardIme : InputMethodService() {
         when (k.kind) {
             KeyKind.BACKSPACE -> when {
                 repeatCount == 0 && undoFix() -> {}
+                repeatCount == 0 && prefs.swipeBackspaceWord && deleteSwiped() -> {}
                 repeatCount > 22 -> { forgetWord(); deleteWord(redraw = false) }
                 else -> { if (typed.isNotEmpty()) typed.setLength(typed.length - 1); lastFix = null; sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL) }
             }
@@ -1001,6 +1004,7 @@ class HelperBoardIme : InputMethodService() {
 
     private fun autocorrectBeforeSpace(ic: android.view.inputmethod.InputConnection) {
         val word = typed.toString(); typed.clear(); lastFix = null
+        if (logSwipes()) { if (swipeLog.awaitingRetype && word.isNotEmpty()) swipeLog.retyped(word) else if (!swipeLog.awaitingRetype) swipeLog.kept() }
         if (!prefs.autocorrect || !autocorrectAllowed() || word.isEmpty()) return
         val before = PersonalDictionary.currentWord(ic.getTextBeforeCursor(40, 0) ?: "")
         if (before != word) return // the word wasn't all typed by keys just now (dictation, paste, cursor moved)
@@ -1052,6 +1056,13 @@ class HelperBoardIme : InputMethodService() {
                 ic.commitText(gap + word, 1)
                 typed.clear(); lastFix = null
                 lastSwiped = word
+                if (logSwipes()) frameView?.let { f ->
+                    val o = IntArray(2); f.getLocationOnScreen(o)
+                    val w = f.width.coerceAtLeast(1); val h = f.height.coerceAtLeast(1)
+                    val rel = path.map { Pt((it.x - o[0]) / w, (it.y - o[1]) / h) }
+                    if (swipeLog.awaitingRetype) swipeLog.retyped(found[0])
+                    swipeLog.swiped(rel, w, h, prefs.layoutStyle.name, found[0], found.drop(1))
+                }
                 swipeAlternatives = found.drop(1).map { style(it) }
                 if (shift.state == com.herdofhelpers.helperboard.core.Shift.ONCE) shift.afterLetter()
                 updateAutoCap(); refresh()
@@ -1069,10 +1080,23 @@ class HelperBoardIme : InputMethodService() {
         ic.commitText(new + tail.substring(old.length), 1)
     }
 
+    /** ⌫ right after a swipe removes the whole swiped word (setting, on by default; raven575 12-05). */
+    private fun deleteSwiped(): Boolean {
+        val swiped = lastSwiped ?: return false
+        val ic = currentInputConnection ?: return false
+        val before = ic.getTextBeforeCursor(swiped.length + 1, 0)?.toString() ?: return false
+        if (!before.endsWith(swiped)) return false
+        ic.deleteSurroundingText(swiped.length, 0)
+        if (logSwipes()) swipeLog.deleted()
+        lastSwiped = null; swipeAlternatives = emptyList(); typed.clear()
+        main.post { updateAutoCap(); refresh() }
+        return true
+    }
+
     private fun replaceSwiped(swiped: String, with: String) {
         val ic = currentInputConnection ?: return
         val before = ic.getTextBeforeCursor(swiped.length, 0)?.toString()
-        if (before == swiped) { ic.deleteSurroundingText(swiped.length, 0); ic.commitText(with, 1) }
+        if (before == swiped) { ic.deleteSurroundingText(swiped.length, 0); ic.commitText(with, 1); if (logSwipes()) swipeLog.picked(with) }
         lastSwiped = null; swipeAlternatives = emptyList()
         updateAutoCap(); refresh()
     }
