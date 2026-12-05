@@ -805,16 +805,18 @@ class HelperBoardIme : InputMethodService() {
         val bar = altBar ?: return
         val frame = bar.parent as? View ?: return
         bar.removeAllViews()
-        val cellW = maxOf(key.width, KeyLook.dp(this, 40))
-        // Long lists wrap to fit the keyboard's width.
-        val perRow = maxOf(1, frame.width / cellW)
-        val shown = options.take(perRow)
+        // Each choice gets room for its whole text on one line (".com" was wrapping and ".org.net" ran together).
+        val minW = maxOf(key.width, KeyLook.dp(this, 40))
+        val measure = android.graphics.Paint().apply { textSize = 22f * resources.displayMetrics.scaledDensity }
+        val widths = options.map { maxOf(minW, measure.measureText(it).toInt() + KeyLook.dp(this, 16)) }
+        var used = 0
+        val shown = options.withIndex().takeWhile { (i, _) -> used += widths[i]; used <= frame.width || i == 0 }.map { it.value }
         for ((i, o) in shown.withIndex()) bar.addView(TextView(this).apply {
-            text = o; gravity = Gravity.CENTER; textSize = 22f; setTextColor(p.text)
+            text = o; gravity = Gravity.CENTER; textSize = 22f; setTextColor(p.text); maxLines = 1
             // Tapped-open lists (✦) take a tap on a choice; held-open lists are driven by the finger still on the key.
             setOnClickListener { if (altTapMode) { altPicked = i; commitAlternate() } }
-        }, LinearLayout.LayoutParams(cellW, ViewGroup.LayoutParams.MATCH_PARENT))
-        val w = cellW * shown.size
+        }, LinearLayout.LayoutParams(widths[i], ViewGroup.LayoutParams.MATCH_PARENT))
+        val w = widths.take(shown.size).sum()
         val h = (key.height * 1.25f).toInt()
         val k = IntArray(2); key.getLocationInWindow(k)
         val f = IntArray(2); frame.getLocationInWindow(f)
@@ -831,8 +833,10 @@ class HelperBoardIme : InputMethodService() {
     private fun pickAlternate(rawX: Float) {
         val bar = altBar ?: return
         val loc = IntArray(2); bar.getLocationOnScreen(loc)
-        val cell = if (altOptions.isEmpty()) return else bar.width / altOptions.size
-        val i = ((rawX - loc[0]) / cell).toInt().coerceIn(0, altOptions.size - 1)
+        if (altOptions.isEmpty() || bar.childCount == 0) return
+        val x = rawX - loc[0]
+        var i = 0
+        while (i < bar.childCount - 1 && x >= bar.getChildAt(i).right) i++
         if (i != altPicked) { altPicked = i; highlightAlternate(KeyLook.palette(this, prefs)) }
     }
 
