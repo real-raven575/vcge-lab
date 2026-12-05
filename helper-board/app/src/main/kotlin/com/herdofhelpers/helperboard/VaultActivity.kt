@@ -301,11 +301,10 @@ class VaultActivity : Activity() {
         runCatching { vib.vibrate(effect) }
     }
 
-    /** The ✦ multi-key: tap types the first item, hold shows them all. Items are separated by spaces. */
     /** The ✦ multi-key's items, one per line, so an item can hold spaces (a word or short phrase). */
     private fun multiKeyEditor() {
         page.addView(TextView(this).apply {
-            text = "✦ multi-key (top letter row). One item per line: tap types the first line, hold shows them all in this order. " +
+            text = "✦ multi-key (top letter row). One item per line. Tap ✦ to open the list and tap a choice, or hold ✦, slide to a choice and lift. " +
                 "Up to 12 items, 12 characters each. For more control, use the Layout Lab page."
             textSize = 15f; setTextColor(pal.text); setPadding(0, dp(8), 0, 0)
         })

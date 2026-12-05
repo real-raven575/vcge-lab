@@ -479,7 +479,7 @@ class HelperBoardIme : InputMethodService() {
         KeyKind.SHIFT -> when (shift.state) { Shift.OFF -> "⇧"; Shift.ONCE -> "⬆"; Shift.LOCKED -> "⇪" }
         KeyKind.MIC -> if (recorder != null) "⏹ " + (recorder?.dataBytes?.let { it / 32_000 } ?: 0) + "s" else "🎙"
         KeyKind.CAPS_LOCK -> if (shift.state == Shift.LOCKED) "⇪ ON" else k.label
-        KeyKind.MULTI -> "✦" // its first item shows as the small corner mark, so the narrow key never clips
+        KeyKind.MULTI -> "✦" // only opens its list (raven575, 12-05): it never types on its own
         else -> k.label
     }
 
@@ -545,7 +545,6 @@ class HelperBoardIme : InputMethodService() {
         if (prefs.holdHints && (k.kind == KeyKind.CHAR) && emojiQuery == null) {
             tv.holdMark = Alternates.hint(k.label); tv.hintColor = p.muted
         }
-        if (k.kind == KeyKind.MULTI) { tv.holdMark = k.output.take(3); tv.hintColor = p.softInk }
         tv.background = KeyLook.keyBackground(this, keyColors(k, p).first, prefs.bubble, gradient = prefs.keyGradient, edge = p.border)
         tv.contentDescription = when (k.kind) {
             KeyKind.SPACE -> "space"; KeyKind.BACKSPACE -> "delete"; KeyKind.ENTER -> "enter"
@@ -559,6 +558,11 @@ class HelperBoardIme : InputMethodService() {
             !(policy.isPrivate && !prefs.allowPrivateSaving)
         tv.setOnTouchListener { v, e ->
             // After a hold, the choices bar is open: slide along it, lift to type the one under your finger.
+            // A tap on ✦ opened the list: tap a choice in it, or touch any key to close it without typing.
+            if (altOptions.isNotEmpty() && altTapMode) {
+                if (e.actionMasked == MotionEvent.ACTION_DOWN) hideAlternates()
+                return@setOnTouchListener true
+            }
             if (altOptions.isNotEmpty()) {
                 when (e.actionMasked) {
                     MotionEvent.ACTION_MOVE -> pickAlternate(e.rawX)
@@ -601,7 +605,7 @@ class HelperBoardIme : InputMethodService() {
                         val at = inFrame(v)
                         TypingTest.log.down(if (k.kind == KeyKind.SPACE) "space" else k.output, e.eventTime, at[0] + e.x, at[1] + e.y)
                     }
-                    if ((k.kind == KeyKind.CHAR || k.kind == KeyKind.MULTI) && prefs.keyPreview) showPreview(v, if (k.kind == KeyKind.MULTI) k.output else labelFor(k), p)
+                    if (k.kind == KeyKind.CHAR && prefs.keyPreview) showPreview(v, labelFor(k), p)
                     if (repeats) startRepeat(k)
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
@@ -612,7 +616,12 @@ class HelperBoardIme : InputMethodService() {
             }
             repeats // repeating keys handle the whole press here; the rest go on to click and long-press
         }
-        tv.setOnClickListener { onKey(k) }
+        tv.setOnClickListener {
+            if (k.kind == KeyKind.MULTI) {
+                val options = k.items ?: prefs.multiKeyItems
+                if (options.isNotEmpty()) { showAlternates(tv, options, p); altTapMode = true; altPicked = -1; highlightAlternate(p) }
+            } else onKey(k)
+        }
         tv.setOnLongClickListener {
             when (k.kind) {
                 KeyKind.SHIFT -> { shift.lock(); refresh(); true }
@@ -789,6 +798,9 @@ class HelperBoardIme : InputMethodService() {
 
     // ---------- Hold a key for more: capitals, accents, symbols, punctuation ----------
 
+    /** True when ✦ was tapped (list stays open for a tap), false when a key is held (slide and lift). */
+    private var altTapMode = false
+
     private fun showAlternates(key: View, options: List<String>, p: com.herdofhelpers.helperboard.core.HerdPalette) {
         val bar = altBar ?: return
         val frame = bar.parent as? View ?: return
@@ -797,8 +809,10 @@ class HelperBoardIme : InputMethodService() {
         // Long lists wrap to fit the keyboard's width.
         val perRow = maxOf(1, frame.width / cellW)
         val shown = options.take(perRow)
-        for (o in shown) bar.addView(TextView(this).apply {
+        for ((i, o) in shown.withIndex()) bar.addView(TextView(this).apply {
             text = o; gravity = Gravity.CENTER; textSize = 22f; setTextColor(p.text)
+            // Tapped-open lists (✦) take a tap on a choice; held-open lists are driven by the finger still on the key.
+            setOnClickListener { if (altTapMode) { altPicked = i; commitAlternate() } }
         }, LinearLayout.LayoutParams(cellW, ViewGroup.LayoutParams.MATCH_PARENT))
         val w = cellW * shown.size
         val h = (key.height * 1.25f).toInt()
@@ -840,7 +854,7 @@ class HelperBoardIme : InputMethodService() {
         main.post { rerenderKeysIfShiftChanged() }
     }
 
-    private fun hideAlternates() { altOptions = emptyList(); altBar?.visibility = View.GONE }
+    private fun hideAlternates() { altOptions = emptyList(); altTapMode = false; altBar?.visibility = View.GONE }
 
     // ---------- Key buzz, strength set by the user ----------
 
