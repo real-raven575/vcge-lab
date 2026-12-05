@@ -26,8 +26,10 @@ class WordList(words: List<String>) {
 
     companion object {
         /** "canción" -> "cancion": the key a letter lives on. */
+        private val MARKS = Regex("\\p{M}+")  // compiled once: compiling it per call froze typing (12-05 freeze log)
         fun plain(word: String): String =
-            Normalizer.normalize(word.lowercase(), Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "")
+            if (word.all { it.code < 128 }) word.lowercase()
+            else Normalizer.normalize(word.lowercase(), Normalizer.Form.NFD).replace(MARKS, "")
 
         /** Give [word] the same capitals as what the user typed: "Teh" -> "The", "TEH" -> "THE". */
         fun matchCase(typed: String, word: String): String = when {

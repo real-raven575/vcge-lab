@@ -247,6 +247,14 @@ class WordsTest {
         assertNull(Autocorrect.fix("x7", en), "codes with numbers are left alone")
     }
 
+    @Test fun autocorrectOnAnUnknownNameIsQuick() {
+        Autocorrect.fix("warmup", en)
+        val t = System.nanoTime()
+        repeat(5) { Autocorrect.fix("Zyxqvane", en) }
+        val ms = (System.nanoTime() - t) / 5_000_000
+        assertTrue(ms < 150, "one unknown word took $ms ms (the 12-05 freeze was a regex compiled per letter)")
+    }
+
     @Test fun missedSpaceSplitsIntoTwoCommonWords() {
         assertEquals("for a", Autocorrect.fix("fora", en))
         assertEquals("see you", Autocorrect.fix("seeyou", en))

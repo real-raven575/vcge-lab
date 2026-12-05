@@ -30,9 +30,14 @@ object Autocorrect {
         return dx * dx + dy * dy < 1.6
     }
 
+    private val bases = java.util.concurrent.ConcurrentHashMap<Char, Char>()
+    private fun baseOf(c: Char): Char = if (c.code <= 127) c.lowercaseChar()
+        else bases.getOrPut(c) { WordList.plain(c.toString()).firstOrNull() ?: c }
+
     private fun subCost(a: Char, b: Char): Double = when {
         a == b -> 0.0
-        WordList.plain(a.toString()) == WordList.plain(b.toString()) -> 0.2 // e vs é
+        // Only accented letters need the slow check (it froze the keyboard for 10 s when run on every letter, 12-05).
+        (a.code > 127 || b.code > 127) && baseOf(a) == baseOf(b) -> 0.2 // e vs é
         neighbours(a, b) -> 0.6
         else -> 1.0
     }
