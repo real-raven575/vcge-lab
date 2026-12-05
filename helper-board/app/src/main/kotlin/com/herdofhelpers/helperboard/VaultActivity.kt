@@ -39,7 +39,17 @@ import java.util.Date
 class VaultActivity : Activity() {
     private lateinit var prefs: Prefs
     private lateinit var takes: TakeStore
+    /** Where the helpers (text, button, toggle...) add things: the open card's body, or the page top. */
     private lateinit var page: LinearLayout
+    /** The scrolling page itself: title on top, then the cards in one column (phone) or two (wide screens). */
+    private lateinit var root: LinearLayout
+    private var columns: List<LinearLayout> = emptyList()
+    private var cardCount = 0
+    /** While only the Take Vault is redrawn, its cards go here instead of into a column. */
+    private var cardTarget: LinearLayout? = null
+    /** The emulator robot test opens every card it draws, so its box is on screen. */
+    private var openAll = false
+    private val opened by lazy { getSharedPreferences("settings_ui", MODE_PRIVATE) }
     private var player: MediaPlayer? = null
     private var tryBox: EditText? = null
 
@@ -47,15 +57,16 @@ class VaultActivity : Activity() {
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
         takes = TakeStore(this)
-        page = LinearLayout(this).apply {
+        root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             val p = dp(16); setPadding(p, p, p, p)
         }
+        page = root
         // Android 15 draws apps edge to edge, so adjustResize no longer shrinks the page for the keyboard
         // (raven575 11-23 phone shots: the test box sat under the keyboard). Pad the page by the keyboard
         // and system bars ourselves; the focused box then scrolls into view above the keys.
         setContentView(ScrollView(this).apply {
-            addView(page)
+            addView(root)
             if (android.os.Build.VERSION.SDK_INT >= 30) setOnApplyWindowInsetsListener { v, insets ->
                 val t = android.view.WindowInsets.Type.ime() or android.view.WindowInsets.Type.systemBars()
                 val i = insets.getInsets(t)
@@ -102,8 +113,8 @@ class VaultActivity : Activity() {
     private fun refreshTakes() {
         val box = takesBox ?: return
         val real = page
-        box.removeAllViews(); page = box
-        try { takesSection() } finally { page = real }
+        box.removeAllViews(); cardTarget = box
+        try { takesSection() } finally { page = real; cardTarget = null }
         takesSeen = takesSignature()
     }
 
@@ -114,9 +125,17 @@ class VaultActivity : Activity() {
         window.decorView.setBackgroundColor(pal.bg)
         window.statusBarColor = pal.bg
         window.navigationBarColor = pal.bg
-        page.removeAllViews()
+        root.removeAllViews(); page = root; cardCount = 0
         title("Helper Board")
         text("Types what you meant. Keeps what you said. Never goes online. (Prototype ${versionName()})")
+        text("Tap a heading to open or close it.")
+        // One column on a phone; two side by side when the screen is wide (the inner screen of a fold, a tablet).
+        val wide = resources.configuration.screenWidthDp >= 600
+        val grid = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        columns = List(if (wide) 2 else 1) { LinearLayout(this).apply { orientation = LinearLayout.VERTICAL } }
+        columns.forEach { grid.addView(it, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)) }
+        root.addView(grid)
+        openAll = intent.hasExtra(EXTRA_ROBOT)
         // The emulator test opens straight to the keyboard test, so the box is on screen.
         intent.getStringExtra(EXTRA_ROBOT)?.let { sentence ->
             intent.removeExtra(EXTRA_ROBOT)
@@ -156,7 +175,7 @@ class VaultActivity : Activity() {
         )
 
         takesBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        page.addView(takesBox)
+        nextColumn().addView(takesBox)
         refreshTakes()
         keyboardSection()
         themeSection()
@@ -164,6 +183,7 @@ class VaultActivity : Activity() {
         privacySection()
         cleanupSection()
         testSection()
+        page = root
         text("© 2026 raven575, Herd of Helpers (claude) & gemini. No internet permission. Nothing leaves your phone.")
     }
 
@@ -543,7 +563,7 @@ class VaultActivity : Activity() {
         page.addView(box)
         // The emulator test: put the box on screen and type into it, so the robot can start.
         if (TypingTest.robotRequest != null) box.post {
-            (page.parent as? ScrollView)?.scrollTo(0, 0)
+            (root.parent as? ScrollView)?.scrollTo(0, 0)
             window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE or
                 android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
             box.requestFocus()
@@ -600,9 +620,39 @@ class VaultActivity : Activity() {
     private fun title(s: String) = page.addView(TextView(this).apply {
         text = s; textSize = 28f; setTypeface(typeface, Typeface.BOLD); setTextColor(pal.text)
     })
-    private fun section(s: String) = page.addView(TextView(this).apply {
-        text = s; textSize = 20f; setTypeface(typeface, Typeface.BOLD); setPadding(0, dp(20), 0, dp(6)); setTextColor(pal.accentText())
-    })
+    /** Cards fill the columns in turn, so two columns stay about even. */
+    private fun nextColumn(): LinearLayout = columns[cardCount++ % columns.size]
+
+    /**
+     * Starts a new card: a rounded box with a heading you tap to open or close (remembered), like vCGE's Settings.
+     * Everything added after this goes inside the card. Only "1. Set up" starts open.
+     */
+    private fun section(s: String) {
+        val key = s.substringBefore(" (").trim()
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = KeyLook.keyBackground(this@VaultActivity, pal.surface, 0, edge = pal.border)
+            val p = dp(14); setPadding(p, dp(4), p, dp(10))
+        }
+        val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val isOpen = openAll || opened.getBoolean(key, key.startsWith("1."))
+        body.visibility = if (isOpen) View.VISIBLE else View.GONE
+        val head = TextView(this).apply {
+            text = (if (isOpen) "▾  " else "▸  ") + s
+            textSize = 19f; setTypeface(typeface, Typeface.BOLD); setTextColor(pal.accentText())
+            setPadding(0, dp(10), 0, dp(6)); minHeight = dp(48); gravity = android.view.Gravity.CENTER_VERTICAL
+            setOnClickListener {
+                val now = body.visibility != View.VISIBLE
+                body.visibility = if (now) View.VISIBLE else View.GONE
+                text = (if (now) "▾  " else "▸  ") + s
+                opened.edit().putBoolean(key, now).apply()
+            }
+        }
+        card.addView(head); card.addView(body)
+        (cardTarget ?: nextColumn()).addView(card, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(dp(4), dp(6), dp(4), dp(6)) })
+        page = body
+    }
     private fun text(s: String) = page.addView(TextView(this).apply {
         text = s; textSize = 15f; setPadding(0, dp(4), 0, dp(4)); setTextColor(pal.text)
     })

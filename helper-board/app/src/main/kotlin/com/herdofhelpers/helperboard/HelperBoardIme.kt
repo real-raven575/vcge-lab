@@ -809,14 +809,19 @@ class HelperBoardIme : InputMethodService() {
         val minW = maxOf(key.width, KeyLook.dp(this, 40))
         val measure = android.graphics.Paint().apply { textSize = 22f * resources.displayMetrics.scaledDensity }
         val widths = options.map { maxOf(minW, measure.measureText(it).toInt() + KeyLook.dp(this, 16)) }
-        var used = 0
+        var used = KeyLook.dp(this, 8)
         val shown = options.withIndex().takeWhile { (i, _) -> used += widths[i]; used <= frame.width || i == 0 }.map { it.value }
         for ((i, o) in shown.withIndex()) bar.addView(TextView(this).apply {
             text = o; gravity = Gravity.CENTER; textSize = 22f; setTextColor(p.text); maxLines = 1
             // Tapped-open lists (✦) take a tap on a choice; held-open lists are driven by the finger still on the key.
             setOnClickListener { if (altTapMode) { altPicked = i; commitAlternate() } }
-        }, LinearLayout.LayoutParams(widths[i], ViewGroup.LayoutParams.MATCH_PARENT))
-        val w = widths.take(shown.size).sum()
+        }, LinearLayout.LayoutParams(widths[i], ViewGroup.LayoutParams.MATCH_PARENT).apply {
+            val g = KeyLook.dp(this@HelperBoardIme, 2); setMargins(g, g, g, g)
+        })
+        // Breathing room: a small gap between choices and inside the bar's edge (raven575, 12-05: pop-up spacing).
+        val pad = KeyLook.dp(this, 4)
+        bar.setPadding(pad, pad, pad, pad)
+        val w = widths.take(shown.size).sum() + shown.size * KeyLook.dp(this, 4) + pad * 2
         val h = (key.height * 1.25f).toInt()
         val k = IntArray(2); key.getLocationInWindow(k)
         val f = IntArray(2); frame.getLocationInWindow(f)
