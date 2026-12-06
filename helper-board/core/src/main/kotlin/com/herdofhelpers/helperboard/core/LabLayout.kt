@@ -7,6 +7,11 @@ package com.herdofhelpers.helperboard.core
  * m = a ✦ multi-key's items (tap types the first, hold shows all).
  * Optional "face":{"lx","ly","hx","hy"} places the letter and the hold mark on every key (see [KeyFace]).
  * A row shorter than the widest gets the rest as empty space at its end, the same as the Lab draws it.
+ *
+ * Arc and Split (raven575 02:26 UTC 12-06): optional "style" is "plain", "arc" or "split"; left out, the board follows
+ * the style picked in Settings. "bend" = how far Arc lifts the ends of the letter rows (dp, 0..40, standard 14).
+ * "tilt" = how far each Split half turns (degrees, 0..15, standard 8). On Split, a row's "c" is the key where the
+ * right half starts (left out: the key nearest the middle), and a key with "b":true shows on both halves.
  */
 /**
  * Where the writing sits on every key, as parts of the key's width and height.
@@ -24,11 +29,41 @@ data class KeyFace(val lx: Float = 0f, val ly: Float = 0f, val hx: Float = 0.8f,
 
 data class LabLayout(
     val name: String, val rows: List<List<Key>>, val heightsDp: List<Int>, val face: KeyFace = KeyFace(),
+    /** null = follow the style picked in Settings; COMPACT = always plain; ARC or SPLIT = always that. */
+    val style: LayoutStyle? = null,
+    val bendDp: Int = BEND, val tiltDeg: Float = TILT,
+    /** Per row: the index of the first key on the right half (null = nearest the middle). */
+    val cuts: List<Int?> = emptyList(),
+    /** Keys (row, index) that show on both halves. */
+    val both: Set<Pair<Int, Int>> = emptySet(),
 ) {
     val widest: Float get() = rows.maxOf { units(it) }
 
+    /** Where the right half starts in row [r]: the saved cut, else the first key whose middle is past half the row. */
+    fun cut(r: Int): Int {
+        val keys = rows[r]
+        cuts.getOrNull(r)?.let { return it.coerceIn(0, keys.size) }
+        val half = units(keys) / 2
+        var run = 0f
+        keys.forEachIndexed { i, k -> if (run + k.gap + k.weight / 2 > half) return i; run += k.gap + k.weight }
+        return keys.size
+    }
+
+    /** The two halves for Split: each row cut in two, with "both" keys on each side. */
+    fun halves(): Pair<List<List<Key>>, List<List<Key>>> {
+        val l = ArrayList<List<Key>>(); val r = ArrayList<List<Key>>()
+        rows.forEachIndexed { n, keys ->
+            val c = cut(n)
+            l += keys.filterIndexed { i, _ -> i < c || (n to i) in both }
+            r += keys.filterIndexed { i, _ -> i >= c || (n to i) in both }.mapIndexed { i, k -> if (i == 0) k.copy(gap = 0f) else k }
+        }
+        return l to r
+    }
+
     companion object {
         const val FORMAT = "helper-board-layout"
+        const val BEND = 14
+        const val TILT = 8f
         private val ALLOWED = setOf(
             KeyKind.CHAR, KeyKind.MULTI, KeyKind.SHIFT, KeyKind.BACKSPACE, KeyKind.ENTER, KeyKind.SPACE, KeyKind.MIC,
             KeyKind.LEFT, KeyKind.RIGHT, KeyKind.UNDO, KeyKind.CAPS_LOCK, KeyKind.MODE_NUMBERS, KeyKind.MODE_SYMBOLS,
@@ -44,13 +79,17 @@ data class LabLayout(
             val rowsIn = top["rows"] as? List<*> ?: fail("The code has no rows.")
             if (rowsIn.isEmpty() || rowsIn.size > 10) fail("A layout needs 1 to 10 rows.")
             val heights = mutableListOf<Int>()
+            val cuts = mutableListOf<Int?>()
+            val both = mutableSetOf<Pair<Int, Int>>()
             val rows = rowsIn.mapIndexed { r, rowAny ->
                 val row = rowAny as? Map<*, *> ?: fail("Row ${r + 1} is broken.")
                 heights += ((row["h"] as? Double) ?: 48.0).toInt().coerceIn(28, 80)
+                cuts += (row["c"] as? Double)?.toInt()
                 val keys = row["keys"] as? List<*> ?: fail("Row ${r + 1} has no keys.")
                 if (keys.isEmpty() || keys.size > 20) fail("Row ${r + 1} needs 1 to 20 keys.")
-                keys.map { kAny ->
+                keys.mapIndexed { i, kAny ->
                     val k = kAny as? Map<*, *> ?: fail("A key in row ${r + 1} is broken.")
+                    if (k["b"] == true) both += r to i
                     val kind = runCatching { KeyKind.valueOf(k["k"] as String) }.getOrNull()
                         ?.takeIf { it in ALLOWED } ?: fail("Row ${r + 1} has a key kind Helper Board doesn't know.")
                     val label = (k["l"] as? String)?.take(12) ?: ""
@@ -69,7 +108,16 @@ data class LabLayout(
             val all = rows.flatten().map { it.kind }.toSet()
             for ((need, words) in listOf(KeyKind.BACKSPACE to "⌫", KeyKind.ENTER to "⏎", KeyKind.SPACE to "space"))
                 if (need !in all) fail("The layout needs a $words key.")
-            LabLayout((top["name"] as? String)?.take(40) ?: "My layout", rows, heights, KeyFace.of(top["face"] as? Map<*, *>))
+            val style = when (top["style"]) {
+                null -> null
+                "plain" -> LayoutStyle.COMPACT
+                "arc" -> LayoutStyle.ARC
+                "split" -> LayoutStyle.SPLIT
+                else -> fail("The style must be plain, arc or split.")
+            }
+            LabLayout((top["name"] as? String)?.take(40) ?: "My layout", rows, heights, KeyFace.of(top["face"] as? Map<*, *>),
+                style, ((top["bend"] as? Double) ?: BEND.toDouble()).toInt().coerceIn(0, 40),
+                ((top["tilt"] as? Double)?.toFloat() ?: TILT).coerceIn(0f, 15f), cuts, both)
         }
 
         private fun fail(why: String): Nothing = throw IllegalArgumentException(why)

@@ -47,4 +47,31 @@ class LabLayoutTest {
         assertEquals(listOf("lol", "🙂"), multi.items)
         assertEquals("lol", multi.output)
     }
+
+    @Test fun followsSettingsUnlessTheCodeNamesAStyle() {
+        val lab = LabLayout.parse(standard).getOrThrow()
+        assertEquals(null, lab.style)
+        assertEquals(14, lab.bendDp)
+        val arc = LabLayout.parse(standard.replaceFirst("{", "{\"style\":\"arc\",\"bend\":99,")).getOrThrow()
+        assertEquals(LayoutStyle.ARC, arc.style)
+        assertEquals(40, arc.bendDp)
+        assertEquals(LayoutStyle.COMPACT, LabLayout.parse(standard.replaceFirst("{", "{\"style\":\"plain\",")).getOrThrow().style)
+        assertTrue(LabLayout.parse(standard.replaceFirst("{", "{\"style\":\"wobbly\",")).isFailure)
+    }
+
+    @Test fun splitCutsEachRowNearTheMiddleOrWhereTold() {
+        val t = """{"format":"helper-board-layout","version":1,"style":"split","tilt":5,"rows":[
+            {"keys":[{"l":"q","o":"q","k":"CHAR"},{"l":"w","o":"w","k":"CHAR"},{"l":"e","o":"e","k":"CHAR","b":true},
+              {"l":"r","o":"r","k":"CHAR"},{"l":"t","o":"t","k":"CHAR"}]},
+            {"c":1,"keys":[{"l":"⌫","k":"BACKSPACE"},{"l":"⏎","k":"ENTER","g":1},{"l":"space","k":"SPACE","w":3}]}]}"""
+        val lab = LabLayout.parse(t).getOrThrow()
+        assertEquals(LayoutStyle.SPLIT, lab.style)
+        assertEquals(5f, lab.tiltDeg)
+        val (l, r) = lab.halves()
+        assertEquals(listOf("q", "w", "e"), l[0].map { it.label })
+        assertEquals(listOf("e", "r", "t"), r[0].map { it.label })
+        assertEquals(listOf("⌫"), l[1].map { it.label })
+        assertEquals(listOf("⏎", "space"), r[1].map { it.label })
+        assertEquals(0f, r[1][0].gap)
+    }
 }

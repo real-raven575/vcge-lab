@@ -182,17 +182,26 @@ class HelperBoardIme : InputMethodService() {
         face = com.herdofhelpers.helperboard.core.KeyFace()
         val lab = if (emojiQuery == null && mode == Mode.ABC && prefs.labLayout.isNotBlank())
             com.herdofhelpers.helperboard.core.LabLayout.parse(prefs.labLayout).getOrNull() else null
+        arcViews.clear(); arcPadded = false; arcDp = com.herdofhelpers.helperboard.core.LabLayout.BEND
         if (lab != null) {
+            // A Lab layout can name its own style (plain, Arc, Split); otherwise it follows the one picked in Settings.
             face = lab.face
+            val labStyle = lab.style ?: prefs.layoutStyle
+            if (labStyle == com.herdofhelpers.helperboard.core.LayoutStyle.SPLIT && prefs.wideScreen) {
+                val (lRows, rRows) = lab.halves()
+                r.addView(splitBoard(lRows to rRows, lab.tiltDeg, lab.heightsDp)); refreshSuggestions(); return
+            }
+            arcing = labStyle == com.herdofhelpers.helperboard.core.LayoutStyle.ARC && lab.bendDp > 0
+            arcDp = lab.bendDp
             lab.rows.forEachIndexed { n, keys -> r.addView(keyRow(keys, lab.heightsDp[n], lab.widest)) }
+            if (arcing) r.post { applyArc(r) }
             refreshSuggestions(); return
         }
         val style = prefs.layoutStyle
         val letters = emojiQuery == null && (mode == Mode.ABC || mode == Mode.TAKES)
         if (letters && style == com.herdofhelpers.helperboard.core.LayoutStyle.SPLIT && prefs.wideScreen) {
-            r.addView(splitBoard()); refreshSuggestions(); return
+            r.addView(splitBoard(Layouts.split(prefs.numberStyle, prefs.multiKeyItems, prefs.language.startsWith("es")))); refreshSuggestions(); return
         }
-        arcViews.clear(); arcPadded = false
         arcing = letters && style == com.herdofhelpers.helperboard.core.LayoutStyle.ARC
         var i = 0
         while (i < rows.size) {
@@ -212,7 +221,8 @@ class HelperBoardIme : InputMethodService() {
     private val arcViews = ArrayList<View>()
     private var arcing = false
     private var arcPadded = false
-    private val arcDp = 14
+    /** How far Arc lifts the row ends: 14 dp, or a Lab layout's own "bend". */
+    private var arcDp = 14
 
     /**
      * Each letter key's centre rises by 14 dp × n², where n is how far it sits from the middle (−1 to 1), and the key
@@ -235,16 +245,17 @@ class HelperBoardIme : InputMethodService() {
      * Split, for wide screens: two halves, each 42% of the width, pinned at their outer bottom corners and tilted 8°
      * with the inner ends lower. The middle keys are on both halves. Room is left underneath for the tilt.
      */
-    private fun splitBoard(): View {
-        val (lRows, rRows) = Layouts.split(prefs.numberStyle, prefs.multiKeyItems, prefs.language.startsWith("es"))
-        val tilt = 8f
+    private fun splitBoard(halves: Pair<List<List<Key>>, List<List<Key>>>, tilt: Float = 8f, heightsDp: List<Int>? = null): View {
+        val (lRows, rRows) = halves
         val width = (root?.width?.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels) - KeyLook.dp(this, 8)
         val halfW = (width * 0.42f).toInt()
         val drop = (halfW * Math.sin(Math.toRadians(tilt.toDouble()))).toInt()
         val box = FrameLayout(this).apply { setPadding(0, 0, 0, drop) }
         fun half(rows: List<List<Key>>, gravity: Int, angle: Float, pivotAtRight: Boolean) {
             val h = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            rows.forEach { h.addView(keyRow(it)) }
+            // Lab halves keep the Lab's row heights, and one key size per unit across the half.
+            val full = if (heightsDp != null) rows.maxOf { com.herdofhelpers.helperboard.core.LabLayout.units(it) } else null
+            rows.forEachIndexed { n, it -> h.addView(keyRow(it, heightsDp?.getOrNull(n), full)) }
             box.addView(h, FrameLayout.LayoutParams(halfW, ViewGroup.LayoutParams.WRAP_CONTENT, gravity or Gravity.BOTTOM))
             h.post { h.pivotX = if (pivotAtRight) h.width.toFloat() else 0f; h.pivotY = h.height.toFloat(); h.rotation = angle }
         }

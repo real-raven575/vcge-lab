@@ -100,6 +100,13 @@ textarea { width: 100%; min-height: 9rem; padding: .6rem; font: 12px/1.4 var(--m
 .dock .try { min-height: 2.6rem; font-size: 16px; }
 .dock.trying .quick { display: none; }
 .dock:not(.trying) .try { display: none; }
+/* Arc and Split preview (raven575 12-06): the same shapes the keyboard draws. */
+.kb.split { display: flex; justify-content: space-between; align-items: flex-end; }
+.half { width: 42%; }
+.half.l { transform-origin: 0 100%; } .half.r { transform-origin: 100% 100%; }
+.key.both::after { content: "⇆"; position: absolute; left: 3px; bottom: 1px; font-size: 10px; color: var(--accent); }
+.chips { display: flex; flex-wrap: wrap; gap: .4rem; }
+.chips button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 700; }
 @media (max-width: 560px) { h1 { font-size: 1.2rem; } header .sub { display: none; } .grid { grid-template-columns: 1fr; } }
 </style>
 
@@ -156,6 +163,26 @@ textarea { width: 100%; min-height: 9rem; padding: .6rem; font: 12px/1.4 var(--m
     <label for="fHy">Hold mark up / down <span class="v" id="fHyv"></span><input id="fHy" type="range" min="0.1" max="0.9" step="0.01"></label>
     <div class="bar"><button type="button" id="fReset">Put them back</button></div>
     <p class="note">The hold mark is the small sign that shows what holding a key types, like ! over 1.</p>
+  </section>
+
+  <section class="panel" aria-labelledby="shapeH">
+    <h2 id="shapeH">Shape <span class="pill" id="shapeName">follows Settings</span></h2>
+    <div class="chips" role="group" aria-label="Board shape">
+      <button type="button" data-style="" aria-pressed="true">Follow Settings</button>
+      <button type="button" data-style="plain" aria-pressed="false">Plain</button>
+      <button type="button" data-style="arc" aria-pressed="false">🌈 Arc</button>
+      <button type="button" data-style="split" aria-pressed="false">🪽 Split</button>
+    </div>
+    <div class="steps" id="shapeSteps">
+      <span class="step" id="bendStep"><span>Arc lift (dp)</span><button type="button" id="sBm" aria-label="Less lift">−</button><output id="sBv">14</output><button type="button" id="sBp" aria-label="More lift">+</button></span>
+      <span class="step" id="tiltStep"><span>Split tilt (°)</span><button type="button" id="sTm" aria-label="Less tilt">−</button><output id="sTv">8</output><button type="button" id="sTp" aria-label="More tilt">+</button></span>
+    </div>
+    <div class="bar" id="splitTools">
+      <button type="button" id="sCut">Right half starts at this key</button>
+      <button type="button" id="sBoth" aria-pressed="false">Show on both halves</button>
+      <button type="button" id="sAuto">Cut this row in the middle</button>
+    </div>
+    <p class="note" id="shapeNote">Follow Settings: the keyboard uses the style picked in Helper Board (Compact, Arc or Split). The preview shows it plain.</p>
   </section>
 
   <section class="panel" aria-labelledby="rowH">
@@ -267,19 +294,89 @@ textarea { width: 100%; min-height: 9rem; padding: .6rem; font: 12px/1.4 var(--m
     return +v;
   }
 
+  // Split: where the right half starts in a row (saved "c", else the key nearest the middle), same rule as the app.
+  function cutOf(row) {
+    if (Number.isInteger(row.c)) return Math.min(Math.max(row.c, 0), row.keys.length);
+    const half = units(row) / 2; let run = 0;
+    for (let i = 0; i < row.keys.length; i++) { const x = row.keys[i]; if (run + (x.g || 0) + x.w / 2 > half) return i; run += (x.g || 0) + x.w; }
+    return row.keys.length;
+  }
+  function halves() {
+    const L = [], R = [];
+    layout.rows.forEach((row, r) => {
+      const c = cutOf(row);
+      L.push(row.keys.map((key, i) => ({ key, i })).filter(x => x.i < c || x.key.b));
+      R.push(row.keys.map((key, i) => ({ key, i })).filter(x => x.i >= c || x.key.b));
+    });
+    return [L, R];
+  }
+  const uOf = list => list.reduce((s, x, n) => s + x.key.w + (n ? (x.key.g || 0) : 0), 0);
+
   function render(push) {
     const kb = $("kb");
     kb.style.width = kbWidth() + "px";
     kb.textContent = "";
-    const full = widest();
-    layout.rows.forEach((row, r) => {
+    kb.className = "kb";
+    kb.style.paddingBottom = "";
+    const style = layout.style || "";
+    if (style === "split") {
+      kb.classList.add("split");
+      const [L, R] = halves(), tilt = layout.tilt ?? 8;
+      const halfW = kbWidth() * 0.42;
+      kb.style.paddingBottom = Math.round(halfW * Math.sin(tilt * Math.PI / 180)) + 4 + "px";
+      [[L, "l", tilt], [R, "r", -tilt]].forEach(([rows, side, angle]) => {
+        const h = document.createElement("div"); h.className = "half " + side; h.style.transform = `rotate(${angle}deg)`;
+        const full = Math.max(...rows.map(uOf), 0.5);
+        rows.forEach((list, r) => h.appendChild(rowEl(r, list, full, side === "r")));
+        kb.appendChild(h);
+      });
+    } else {
+      const full = widest();
+      layout.rows.forEach((row, r) => kb.appendChild(rowEl(r, row.keys.map((key, i) => ({ key, i })), full)));
+      if (style === "arc") bendArc(kb);
+    }
+    panels();
+    shapePanel();
+    facePanel();
+    multiPanel();
+    $("json").value = JSON.stringify(layout, null, 1);
+    store.set("hb-lab-current", layout);
+    if (push !== false) saveWorking();
+  }
+
+  /** Arc: each letter-row key rises by lift × n² (n = −1 at the left edge to 1 at the right) and turns along the curve. */
+  function bendArc(kb) {
+    const lift = layout.bend ?? 14, box = kb.getBoundingClientRect(), w = box.width;
+    if (!w) return;
+    let padded = false;
+    kb.querySelectorAll(".row").forEach(rowEl => {
+      const r = +rowEl.dataset.r, keys = layout.rows[r].keys;
+      if (!keys.some(x => x.k === "CHAR" && x.l.length === 1 && /\p{L}/u.test(x.l))) return;
+      if (!padded) { padded = true; rowEl.style.paddingTop = lift + "px"; }
+      rowEl.querySelectorAll(".key").forEach(b => {
+        const key = keys[+b.dataset.i];
+        if (!["CHAR", "MULTI", "CAPS_LOCK", "SHIFT"].includes(key.k)) return;
+        const kb2 = b.getBoundingClientRect();
+        const n = Math.max(-1, Math.min(1, (kb2.left + kb2.width / 2 - box.left - w / 2) / (w / 2)));
+        const deg = Math.atan((-2 * lift * n) / (w / 2)) * 180 / Math.PI;
+        b.style.transform = `translateY(${-lift * n * n}px) rotate(${deg}deg)`;
+      });
+    });
+  }
+
+  /** One row of keys. [list] holds {key, i} so a key in a Split half still points at its place in the layout. */
+  function rowEl(r, list, full, rightHalf) {
+      const row = layout.rows[r];
       const el = document.createElement("div");
       el.className = "row" + (r === sel.r ? " sel" : "");
+      el.dataset.r = r;
       // A row shorter than the widest gets the leftover as space at its end, so keys keep one size per unit.
-      row.keys.forEach((key, i) => {
-        if (key.g) { const g = document.createElement("div"); g.className = "gap"; g.style.flex = key.g + " 0 0"; el.appendChild(g); }
+      list.forEach(({ key, i }, n) => {
+        if (key.g && !(rightHalf && n === 0)) { const g = document.createElement("div"); g.className = "gap"; g.style.flex = key.g + " 0 0"; el.appendChild(g); }
         const b = document.createElement("div");
-        b.className = "key" + (FN.has(key.k) ? " fn" : "") + (key.k === "MIC" ? " accent" : "") + (r === sel.r && i === sel.i ? " sel" : "");
+        b.className = "key" + (FN.has(key.k) ? " fn" : "") + (key.k === "MIC" ? " accent" : "") + (r === sel.r && i === sel.i ? " sel" : "")
+          + (key.b && layout.style === "split" ? " both" : "");
+        b.dataset.i = i;
         b.style.flex = key.w + " 0 0";
         b.style.height = (row.h - 6) + "px";
         b.tabIndex = 0;
@@ -299,17 +396,41 @@ textarea { width: 100%; min-height: 9rem; padding: .6rem; font: 12px/1.4 var(--m
         b.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(r, i); } });
         el.appendChild(b);
       });
-      const left = full - units(row);
+      const left = full - (list.length === row.keys.length ? units(row) : uOf(list));
       if (left > 0.01) { const g = document.createElement("div"); g.className = "gap"; g.style.flex = left + " 0 0"; el.appendChild(g); }
-      kb.appendChild(el);
-    });
-    panels();
-    facePanel();
-    multiPanel();
-    $("json").value = JSON.stringify(layout, null, 1);
-    store.set("hb-lab-current", layout);
-    if (push !== false) saveWorking();
+      if (!list.length) el.style.minHeight = (row.h || 48) + "px";
+      return el;
   }
+
+  // Shape: Follow Settings, Plain, Arc or Split, saved in the code as "style" (left out = follow Settings).
+  const SHAPE_NOTE = {
+    "": "Follow Settings: the keyboard uses the style picked in Helper Board (Compact, Arc or Split). The preview shows it plain.",
+    plain: "Plain: always flat rows, whatever Settings says.",
+    arc: "Arc: the letter rows bend so the ends sit closer to your thumbs. Number, space and ⌫ ⏎ rows stay straight.",
+    split: "Split: two tilted halves, one for each thumb. Helper Board shows it on screens 600 dp and wider (a fold, open); on a phone it shows the plain board. Pick a key, then choose where the right half starts.",
+  };
+  function shapePanel() {
+    const st = layout.style || "";
+    document.querySelectorAll("[data-style]").forEach(b => b.setAttribute("aria-pressed", b.dataset.style === st));
+    $("shapeName").textContent = { "": "follows Settings", plain: "plain", arc: "Arc", split: "Split" }[st];
+    $("shapeNote").textContent = SHAPE_NOTE[st];
+    $("bendStep").hidden = st !== "arc"; $("tiltStep").hidden = st !== "split"; $("splitTools").hidden = st !== "split";
+    $("shapeSteps").hidden = st !== "arc" && st !== "split";
+    $("sBv").textContent = layout.bend ?? 14; $("sTv").textContent = layout.tilt ?? 8;
+    const key = cur();
+    $("sBoth").setAttribute("aria-pressed", !!(key && key.b));
+    $("sBoth").textContent = key && key.b ? "✓ On both halves" : "Show on both halves";
+  }
+  document.querySelectorAll("[data-style]").forEach(b => b.onclick = () => {
+    if (b.dataset.style) layout.style = b.dataset.style; else delete layout.style;
+    render();
+  });
+  const stepShape = (f, d, lo, hi, def) => { layout[f] = Math.min(hi, Math.max(lo, (layout[f] ?? def) + d)); render(); };
+  $("sBm").onclick = () => stepShape("bend", -2, 0, 40, 14); $("sBp").onclick = () => stepShape("bend", 2, 0, 40, 14);
+  $("sTm").onclick = () => stepShape("tilt", -1, 0, 15, 8); $("sTp").onclick = () => stepShape("tilt", 1, 0, 15, 8);
+  $("sCut").onclick = () => { const row = layout.rows[sel.r]; if (row) { row.c = sel.i; render(); } };
+  $("sAuto").onclick = () => { const row = layout.rows[sel.r]; if (row) { delete row.c; render(); } };
+  $("sBoth").onclick = () => { const key = cur(); if (key) { if (key.b) delete key.b; else key.b = true; render(); } };
 
   function press(e, r, i, el) {
     if (!trying) { pick(r, i); return; }
@@ -544,6 +665,7 @@ textarea { width: 100%; min-height: 9rem; padding: .6rem; font: 12px/1.4 var(--m
       if (l.format !== "helper-board-layout" || !Array.isArray(l.rows) || !l.rows.length) throw new Error("This isn't Helper Board layout code.");
       const all = l.rows.flatMap(r => r.keys || []);
       for (const need of ["BACKSPACE", "ENTER", "SPACE"]) if (!all.some(x => x.k === need)) throw new Error(`It needs a ${KINDS[need]} key.`);
+      if (l.style !== undefined && !["plain", "arc", "split"].includes(l.style)) throw new Error("The style must be plain, arc or split.");
       layout = l; sel = { r: 0, i: 0 }; render(); $("jsonNote").textContent = "Loaded.";
     } catch (e) { $("jsonNote").textContent = "Couldn't load: " + e.message; }
   };
