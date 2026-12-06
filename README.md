@@ -1,7 +1,7 @@
 # vCGE Lab
 
 The test lab for **vCGE** (vCard Generator Engine), the app that turns a photo of a business card into a phone
-contact, entirely on the device. *Operation: Never Lose Contact.*
+contact, entirely on the device. *Scan a card once. Keep the person for good.*
 
 Created by raven575 and the Herd of Helpers: Team vCGE (Claude) and Gemini.
 
