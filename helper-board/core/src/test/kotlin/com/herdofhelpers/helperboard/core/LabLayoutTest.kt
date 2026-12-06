@@ -80,7 +80,7 @@ class LabLayoutTest {
             {"keys":[{"l":"a","o":"a","k":"CHAR"},{"l":"⏎","k":"ENTER","w":1.5,"s":2,"t":-10},{"l":"b","o":"b","k":"CHAR","t":99}]},
             {"keys":[{"l":"c","o":"c","k":"CHAR"},{"l":"d","o":"d","k":"CHAR"},{"l":"⌫","k":"BACKSPACE"},{"l":"space","k":"SPACE","w":3}]}]}"""
         val lab = LabLayout.parse(t).getOrThrow()
-        assertEquals(2, lab.rows[0][1].rows)
+        assertEquals(2f, lab.rows[0][1].tall)
         assertEquals(-10f, lab.rows[0][1].turn)
         assertEquals(45f, lab.rows[0][2].turn)
         val placed = LabLayout.place(lab.rows)
@@ -90,5 +90,30 @@ class LabLayoutTest {
         assertEquals(0 to 1, placed[0][1].owner)
         assertEquals(1.5f, placed[1][1].weight)
         assertEquals(7.5f, lab.widest, 0.01f)
+    }
+
+    @Test fun aTabKeyLoadsEvenFromOlderCode() {
+        val t = """{"format":"helper-board-layout","version":1,"rows":[{"keys":[{"l":"TAB","o":"","k":"CHAR","w":1.4},
+            {"l":"⇥","k":"TAB"},{"l":"⌫","k":"BACKSPACE"},{"l":"⏎","k":"ENTER"},{"l":"space","o":" ","k":"SPACE","w":3}]}]}"""
+        val lab = LabLayout.parse(t).getOrThrow()
+        assertEquals(KeyKind.TAB, lab.rows[0][0].kind)
+        assertEquals(KeyKind.TAB, lab.rows[0][1].kind)
+    }
+
+    @Test fun anLShapedEnterLeavesRoomOnlyWhereItReaches() {
+        // ⏎ 2.5 wide, a row and a half tall, bottom-left corner cut 1 wide: the row below keeps a 1.5-wide hole
+        // that starts 1 letter in, so "c" can sit under the cut.
+        val t = """{"format":"helper-board-layout","version":1,"rows":[
+            {"keys":[{"l":"a","o":"a","k":"CHAR"},{"l":"⏎","k":"ENTER","w":2.5,"s":1.5,"n":{"c":"bl","w":1},"x":0.3,"y":-0.2}]},
+            {"keys":[{"l":"b","o":"b","k":"CHAR"},{"l":"c","o":"c","k":"CHAR"},{"l":"d","o":"d","k":"CHAR"},
+              {"l":"⌫","k":"BACKSPACE"},{"l":"space","o":" ","k":"SPACE","w":3}]}]}"""
+        val lab = LabLayout.parse(t).getOrThrow()
+        val enter = lab.rows[0][1]
+        assertEquals(1.5f, enter.tall); assertEquals("bl", enter.notchAt); assertEquals(1f, enter.notchW)
+        assertEquals(0.3f, enter.dx); assertEquals(-0.2f, enter.dy)
+        val placed = LabLayout.place(lab.rows)
+        assertEquals(listOf("b", "c", null, "d", "⌫", "space"), placed[1].map { it.key?.label })
+        assertEquals(1.5f, placed[1][2].weight)
+        assertEquals(2.5f, placed[0][1].weight)
     }
 }

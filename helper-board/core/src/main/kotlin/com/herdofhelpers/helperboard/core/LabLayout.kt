@@ -14,8 +14,10 @@ package com.herdofhelpers.helperboard.core
  * right half starts (left out: the key nearest the middle), and a key with "b":true shows on both halves.
  *
  * Turn and tall keys (raven575 16:29 UTC 12-06): a key's "t" turns it (degrees, -45..45, clockwise is +), and its "s"
- * makes it 1 to 3 rows tall. A tall key hangs down into the rows below at the same place across; those rows make
- * room for it, so their keys move along to the right of it (see [place]).
+ * makes it 1 to 3 rows tall, in tenths (1.5 = a row and a half). A tall key hangs down into the rows below at the
+ * same place across; those rows make room for it, so their keys move along to the right of it (see [place]).
+ * Shapes and nudges (raven575 19:54 UTC 12-06): "n":{"c":"bl|br|tl|tr","w":1.2} cuts a corner away for an L-shaped
+ * key (like a big ⏎ or ⌫); "x" and "y" nudge a key off its place, in letter widths and row heights (-2..2).
  */
 /**
  * Where the writing sits on every key, as parts of the key's width and height.
@@ -74,7 +76,7 @@ data class LabLayout(
         private val ALLOWED = setOf(
             KeyKind.CHAR, KeyKind.MULTI, KeyKind.SHIFT, KeyKind.BACKSPACE, KeyKind.ENTER, KeyKind.SPACE, KeyKind.MIC,
             KeyKind.LEFT, KeyKind.RIGHT, KeyKind.UNDO, KeyKind.CAPS_LOCK, KeyKind.MODE_NUMBERS, KeyKind.MODE_SYMBOLS,
-            KeyKind.MODE_EMOJI, KeyKind.MODE_TAKES, KeyKind.SETTINGS,
+            KeyKind.MODE_EMOJI, KeyKind.MODE_TAKES, KeyKind.SETTINGS, KeyKind.TAB,
         )
 
         fun units(row: List<Key>): Float = row.sumOf { (it.weight + it.gap).toDouble() }.toFloat()
@@ -97,9 +99,18 @@ data class LabLayout(
                 keys.forEachIndexed { i, k ->
                     while (waiting.isNotEmpty() && waiting[0].start <= x + k.gap + 0.01f) hole(waiting.removeAt(0))
                     val start = x + k.gap
-                    out += Slot(k, k.gap, k.weight, if (k.rows > 1) r to i else null)
-                    for (n in 1 until k.rows) if (r + n < rows.size) holes[r + n] += Hole(start, k.weight, r to i)
-                    x = start + k.weight
+                    val span = kotlin.math.ceil(k.tall - 0.05f).toInt().coerceIn(1, 3)
+                    val tall = span > 1
+                    // An L key: a top cut narrows its own row; a bottom cut narrows the holes below. "l" cuts sit on the left.
+                    val cut = if (tall && k.notchAt != null) k.notchW.coerceIn(0f, k.weight - 0.3f) else 0f
+                    val top = k.notchAt?.startsWith("t") == true; val left = k.notchAt?.endsWith("l") == true
+                    val own = if (top) k.weight - cut else k.weight
+                    out += Slot(k, k.gap, own, if (tall) r to i else null)
+                    val full0 = if (top && left) start - cut else start          // where the full width starts
+                    val lowStart = if (!top && left) full0 + cut else full0
+                    val lowW = if (top) k.weight else k.weight - cut
+                    for (n in 1 until span) if (r + n < rows.size) holes[r + n] += Hole(lowStart, lowW, r to i)
+                    x = start + own
                 }
                 waiting.forEach { hole(it) }
                 out
@@ -124,10 +135,12 @@ data class LabLayout(
                 keys.mapIndexed { i, kAny ->
                     val k = kAny as? Map<*, *> ?: fail("A key in row ${r + 1} is broken.")
                     if (k["b"] == true) both += r to i
-                    val kind = runCatching { KeyKind.valueOf(k["k"] as String) }.getOrNull()
+                    var kind = runCatching { KeyKind.valueOf(k["k"] as String) }.getOrNull()
                         ?.takeIf { it in ALLOWED } ?: fail("Row ${r + 1} has a key kind Helper Board doesn't know.")
                     val label = (k["l"] as? String)?.take(12) ?: ""
                     val out = (k["o"] as? String)?.take(24) ?: ""
+                    // A letter key named Tab that types nothing (made before the Lab had a Tab kind) is a Tab key.
+                    if (kind == KeyKind.CHAR && out.isEmpty() && label.trim().lowercase() in setOf("tab", "⇥", "⇥ tab")) kind = KeyKind.TAB
                     if (kind == KeyKind.CHAR && out.isEmpty()) fail("A letter key in row ${r + 1} types nothing.")
                     val items = (k["m"] as? List<*>)?.filterIsInstance<String>()?.map { it.take(12) }?.filter { it.isNotEmpty() }
                         ?.take(12)?.takeIf { kind == KeyKind.MULTI && it.isNotEmpty() }
@@ -136,8 +149,12 @@ data class LabLayout(
                         items = items,
                         weight = ((k["w"] as? Double) ?: 1.0).toFloat().coerceIn(0.5f, 6f), kind = kind,
                         gap = ((k["g"] as? Double) ?: 0.0).toFloat().coerceIn(0f, 3f),
-                        rows = ((k["s"] as? Double) ?: 1.0).toInt().coerceIn(1, 3),
+                        tall = Math.round(((k["s"] as? Double) ?: 1.0).toFloat().coerceIn(1f, 3f) * 10) / 10f,
                         turn = ((k["t"] as? Double) ?: 0.0).toFloat().coerceIn(-45f, 45f),
+                        notchAt = ((k["n"] as? Map<*, *>)?.get("c") as? String)?.takeIf { it in setOf("bl", "br", "tl", "tr") },
+                        notchW = (((k["n"] as? Map<*, *>)?.get("w") as? Double) ?: 0.0).toFloat().coerceIn(0f, 5f),
+                        dx = ((k["x"] as? Double) ?: 0.0).toFloat().coerceIn(-2f, 2f),
+                        dy = ((k["y"] as? Double) ?: 0.0).toFloat().coerceIn(-2f, 2f),
                     )
                 }
             }

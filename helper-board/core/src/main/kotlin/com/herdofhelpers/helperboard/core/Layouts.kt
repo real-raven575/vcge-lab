@@ -23,6 +23,8 @@ enum class LayoutStyle(val label: String) {
 enum class KeyKind {
     CHAR, MULTI, SHIFT, BACKSPACE, ENTER, SPACE, MIC, LEFT, RIGHT, UNDO, CAPS_LOCK,
     MODE_ABC, MODE_NUMBERS, MODE_SYMBOLS, MODE_TAKES, MODE_EMOJI, SETTINGS, SWITCH_KEYBOARD, HIDE,
+    /** ⇥ Tab (Layout Lab, raven575 12-06): sends the Tab key, so the app moves to the next box or types a tab. */
+    TAB,
 }
 
 /** [rows] = 2 makes a tall key: it ends its row and also covers the end of the row below (the big ⏎). */
@@ -39,6 +41,16 @@ data class Key(
     val below: Key? = null,
     /** Layout Lab: how far the key is turned, in degrees (clockwise is +). */
     val turn: Float = 0f,
+    /** Layout Lab: how many rows tall, in tenths (1.0 to 3.0). The key hangs into the rows below. */
+    val tall: Float = 1f,
+    /**
+     * Layout Lab: an L shape (raven575 12-06, for ⌫ and ⏎). [notchAt] is the corner cut away ("bl", "br", "tl", "tr")
+     * and [notchW] how wide the cut is, in letter widths. A bottom cut takes the rows below the first; a top cut takes
+     * the first row.
+     */
+    val notchAt: String? = null, val notchW: Float = 0f,
+    /** Layout Lab: a nudge off the key's place, in letter widths ([dx]) and row heights ([dy]). */
+    val dx: Float = 0f, val dy: Float = 0f,
 )
 
 /**

@@ -153,6 +153,8 @@ class HelperBoardIme : InputMethodService() {
         hidePreview(); hideAlternates()
         letterViews.clear(); spaceView = null; keyViews.clear()
         r.removeAllViews()
+        // Arc, turned, tall and L-shaped keys reach past their row: no row or frame may cut them off (raven575 12-06).
+        r.post { unclip(r); (r.parent as? ViewGroup)?.let { it.clipChildren = false; it.clipToPadding = false } }
         fanFrame = null; fanSlots.clear(); fanEcho = null
         val sidewaysNow = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
         val fanStyle = prefs.layoutStyle
@@ -182,7 +184,7 @@ class HelperBoardIme : InputMethodService() {
         face = com.herdofhelpers.helperboard.core.KeyFace()
         val lab = if (emojiQuery == null && mode == Mode.ABC && prefs.labLayout.isNotBlank())
             com.herdofhelpers.helperboard.core.LabLayout.parse(prefs.labLayout).getOrNull() else null
-        arcViews.clear(); baseTurn.clear(); arcPadded = false; arcDp = com.herdofhelpers.helperboard.core.LabLayout.BEND
+        arcViews.clear(); baseTurn.clear(); baseShiftY.clear(); arcPadded = false; arcDp = com.herdofhelpers.helperboard.core.LabLayout.BEND
         if (lab != null) {
             // A Lab layout can name its own style (plain, Arc, Split); otherwise it follows the one picked in Settings.
             face = lab.face
@@ -215,12 +217,19 @@ class HelperBoardIme : InputMethodService() {
         refreshSuggestions()
     }
 
+    private fun unclip(v: View) {
+        if (v !is ViewGroup) return
+        v.clipChildren = false; v.clipToPadding = false
+        for (i in 0 until v.childCount) unclip(v.getChildAt(i))
+    }
+
     // ---------- Arc and Split (Creative v2.2, CRTV-0118) ----------
 
     /** Arc: the letter rows' keys, bent onto a curve after layout. The number row, space row and ⌫ ⏎ stay straight. */
     private val arcViews = ArrayList<View>()
-    /** Lab keys' own turn, so Arc adds its bend on top instead of replacing it. */
+    /** Lab keys' own turn and nudge, so Arc adds its bend on top instead of replacing them. */
     private val baseTurn = HashMap<View, Float>()
+    private val baseShiftY = HashMap<View, Float>()
     private var arcing = false
     private var arcPadded = false
     /** How far Arc lifts the row ends: 14 dp, or a Lab layout's own "bend". */
@@ -238,7 +247,7 @@ class HelperBoardIme : InputMethodService() {
         for (v in arcViews) {
             v.getLocationInWindow(at)
             val n = ((at[0] - b[0] + v.width / 2f - w / 2f) / (w / 2f)).coerceIn(-1f, 1f)
-            v.translationY = -k * n * n
+            v.translationY = (baseShiftY[v] ?: 0f) - k * n * n
             v.rotation = (baseTurn[v] ?: 0f) + Math.toDegrees(Math.atan((-2.0 * k * n) / (w / 2.0))).toFloat()
         }
     }
@@ -725,8 +734,10 @@ class HelperBoardIme : InputMethodService() {
         frame.addView(col, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         val gap = KeyLook.dp(this, prefs.rowGapDp)
         val side = KeyLook.dp(this, 2)
-        val stands = HashMap<Pair<Int, Int>, MutableList<Pair<View, View>>>()   // tall key -> (stand-in, its row)
-        val tall = LinkedHashMap<Pair<Int, Int>, View>()
+        val rowViews = ArrayList<LinearLayout>()
+        class Tall(val r: Int, val key: Key, val view: KeyText, val own: View, val ownWeight: Float)
+        val talls = ArrayList<Tall>()
+        val nudged = ArrayList<Pair<View, Key>>()
         com.herdofhelpers.helperboard.core.LabLayout.place(rows).forEachIndexed { r, slots ->
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             val h = KeyLook.dp(this, heightsDp.getOrElse(r) { 48 }) - gap
@@ -738,25 +749,55 @@ class HelperBoardIme : InputMethodService() {
                 val k = sl.key
                 val v: View = if (k != null && sl.owner == null) keyView(k).also {
                     if (bend && (k.kind == KeyKind.CHAR || k.kind == KeyKind.MULTI || k.kind == KeyKind.CAPS_LOCK || k.kind == KeyKind.SHIFT)) arcViews += it
+                    if (k.dx != 0f || k.dy != 0f) nudged += it to k
                 } else View(this).also { stand ->
-                    stands.getOrPut(sl.owner!!) { ArrayList() } += stand to row
-                    if (k != null) tall[sl.owner!!] = keyView(k)
+                    if (k != null) talls += Tall(r, k, keyView(k) as KeyText, stand, sl.weight)
                 }
                 row.addView(v, LinearLayout.LayoutParams(0, h, sl.weight).apply { setMargins(side, gap / 2, side, gap / 2) })
             }
             val left = fullUnits - com.herdofhelpers.helperboard.core.LabLayout.slots(slots)
             if (left > 0.01f) space(left)
-            col.addView(row)
+            col.addView(row); rowViews += row
         }
-        for ((owner, v) in tall) frame.addView(v, FrameLayout.LayoutParams(0, 0))
-        if (tall.isNotEmpty()) col.post {
-            for ((owner, v) in tall) {
-                val list = stands[owner] ?: continue
-                val (first, firstRow) = list.first(); val (last, lastRow) = list.last()
-                v.layoutParams = FrameLayout.LayoutParams(first.width, lastRow.top + last.bottom - (firstRow.top + first.top)).apply {
-                    leftMargin = firstRow.left + first.left; topMargin = firstRow.top + first.top
-                }
+        for (t in talls) frame.addView(t.view, FrameLayout.LayoutParams(0, 0))
+        if (talls.isNotEmpty() || nudged.isNotEmpty()) col.post {
+            for ((v, k) in nudged) {
+                val unit = (v.width + 2 * side) / k.weight
+                v.translationX = k.dx * unit
+                val dy = k.dy * ((v.parent as View).height); v.translationY = dy; baseShiftY[v] = dy
             }
+            for (t in talls) {
+                // The key's box: from its own stand-in across its full width, down through the rows it reaches.
+                val k = t.key
+                val ownRow = rowViews[t.r]
+                val unit = (t.own.width + 2 * side) / t.ownWeight
+                val span = kotlin.math.ceil(k.tall - 0.05f).toInt().coerceIn(1, 3)
+                val cut = if (span > 1 && k.notchAt != null) k.notchW.coerceIn(0f, k.weight - 0.3f) else 0f
+                val topCut = k.notchAt?.startsWith("t") == true; val leftCut = k.notchAt?.endsWith("l") == true
+                val left = ownRow.left + t.own.left - (if (topCut && leftCut) cut * unit else 0f)
+                val top = ownRow.top + t.own.top
+                val lastI = (t.r + span - 1).coerceAtMost(rowViews.size - 1)
+                val last = rowViews[lastI]
+                val frac = (k.tall - (span - 1)).coerceIn(0.1f, 1f)
+                val bottom = last.top + gap / 2 + if (lastI == t.r) t.own.height.toFloat() else frac * (last.height - gap)
+                val w = (k.weight * unit - 2 * side).toInt(); val hgt = (bottom - top).toInt()
+                t.view.layoutParams = FrameLayout.LayoutParams(w, hgt).apply { leftMargin = left.toInt(); topMargin = top }
+                if (cut > 0f && lastI > t.r) {
+                    // L shape: cut a corner away. A bottom cut runs under the first row; a top cut beside it.
+                    val cw = cut * unit
+                    val below = (rowViews[t.r + 1].top + gap / 2 - top).toFloat()
+                    val x0 = if (leftCut) 0f else w - cw
+                    val n = if (topCut) android.graphics.RectF(x0, 0f, x0 + cw, below) else android.graphics.RectF(x0, t.own.height.toFloat(), x0 + cw, hgt.toFloat())
+                    val r = KeyLook.dp(this, 8).toFloat()
+                    t.view.notch = n
+                    t.view.shape = android.graphics.Path().apply {
+                        addRoundRect(android.graphics.RectF(0f, 0f, w.toFloat(), hgt.toFloat()), r, r, android.graphics.Path.Direction.CW)
+                        op(android.graphics.Path().apply { addRect(n, android.graphics.Path.Direction.CW) }, android.graphics.Path.Op.DIFFERENCE)
+                    }
+                }
+                if (k.dx != 0f || k.dy != 0f) { t.view.translationX = k.dx * unit; t.view.translationY = k.dy * ownRow.height }
+            }
+            if (arcing) root?.let { applyArc(it) }
         }
         return frame
     }
@@ -1008,6 +1049,7 @@ class HelperBoardIme : InputMethodService() {
             KeyKind.CAPS_LOCK -> { if (shift.state == Shift.LOCKED) shift.tap(0) else shift.lock(); refresh() }
             KeyKind.LEFT -> sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_LEFT)
             KeyKind.RIGHT -> sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_RIGHT)
+            KeyKind.TAB -> sendDownUpKeyEvents(KeyEvent.KEYCODE_TAB)
             KeyKind.UNDO -> {
                 val t = SystemClock.uptimeMillis()
                 ic.sendKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_Z, 0, KeyEvent.META_CTRL_ON))

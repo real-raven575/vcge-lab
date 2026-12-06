@@ -6,6 +6,8 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Rect
+import android.graphics.RectF
+import android.view.MotionEvent
 import android.widget.TextView
 import com.herdofhelpers.helperboard.core.KeyFace
 
@@ -26,8 +28,17 @@ class KeyText(context: Context) : TextView(context) {
     /** One-thumb fan: the key's wedge shape. Background, press look and writing are all cut to it. */
     var wedge: Path? = null
 
+    /** Layout Lab L-shaped key: its outline, and the cut-away corner, where touches go to the key underneath. */
+    var shape: Path? = null
+    var notch: RectF? = null
+
+    override fun dispatchTouchEvent(e: MotionEvent): Boolean {
+        if (e.actionMasked == MotionEvent.ACTION_DOWN && notch?.contains(e.x, e.y) == true) return false
+        return super.dispatchTouchEvent(e)
+    }
+
     override fun draw(canvas: Canvas) {
-        val w = wedge ?: return super.draw(canvas)
+        val w = wedge ?: shape ?: return super.draw(canvas)
         canvas.save(); canvas.clipPath(w); super.draw(canvas); canvas.restore()
     }
 
