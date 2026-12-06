@@ -182,7 +182,7 @@ class HelperBoardIme : InputMethodService() {
         face = com.herdofhelpers.helperboard.core.KeyFace()
         val lab = if (emojiQuery == null && mode == Mode.ABC && prefs.labLayout.isNotBlank())
             com.herdofhelpers.helperboard.core.LabLayout.parse(prefs.labLayout).getOrNull() else null
-        arcViews.clear(); arcPadded = false; arcDp = com.herdofhelpers.helperboard.core.LabLayout.BEND
+        arcViews.clear(); baseTurn.clear(); arcPadded = false; arcDp = com.herdofhelpers.helperboard.core.LabLayout.BEND
         if (lab != null) {
             // A Lab layout can name its own style (plain, Arc, Split); otherwise it follows the one picked in Settings.
             face = lab.face
@@ -193,7 +193,7 @@ class HelperBoardIme : InputMethodService() {
             }
             arcing = labStyle == com.herdofhelpers.helperboard.core.LayoutStyle.ARC && lab.bendDp > 0
             arcDp = lab.bendDp
-            lab.rows.forEachIndexed { n, keys -> r.addView(keyRow(keys, lab.heightsDp[n], lab.widest)) }
+            r.addView(labBoard(lab.rows, lab.heightsDp, lab.widest))
             if (arcing) r.post { applyArc(r) }
             refreshSuggestions(); return
         }
@@ -219,6 +219,8 @@ class HelperBoardIme : InputMethodService() {
 
     /** Arc: the letter rows' keys, bent onto a curve after layout. The number row, space row and ⌫ ⏎ stay straight. */
     private val arcViews = ArrayList<View>()
+    /** Lab keys' own turn, so Arc adds its bend on top instead of replacing it. */
+    private val baseTurn = HashMap<View, Float>()
     private var arcing = false
     private var arcPadded = false
     /** How far Arc lifts the row ends: 14 dp, or a Lab layout's own "bend". */
@@ -237,7 +239,7 @@ class HelperBoardIme : InputMethodService() {
             v.getLocationInWindow(at)
             val n = ((at[0] - b[0] + v.width / 2f - w / 2f) / (w / 2f)).coerceIn(-1f, 1f)
             v.translationY = -k * n * n
-            v.rotation = Math.toDegrees(Math.atan((-2.0 * k * n) / (w / 2.0))).toFloat()
+            v.rotation = (baseTurn[v] ?: 0f) + Math.toDegrees(Math.atan((-2.0 * k * n) / (w / 2.0))).toFloat()
         }
     }
 
@@ -254,8 +256,10 @@ class HelperBoardIme : InputMethodService() {
         fun half(rows: List<List<Key>>, gravity: Int, angle: Float, pivotAtRight: Boolean) {
             val h = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
             // Lab halves keep the Lab's row heights, and one key size per unit across the half.
-            val full = if (heightsDp != null) rows.maxOf { com.herdofhelpers.helperboard.core.LabLayout.units(it) } else null
-            rows.forEachIndexed { n, it -> h.addView(keyRow(it, heightsDp?.getOrNull(n), full)) }
+            if (heightsDp != null) {
+                val full = com.herdofhelpers.helperboard.core.LabLayout.place(rows).maxOf { com.herdofhelpers.helperboard.core.LabLayout.slots(it) }
+                h.addView(labBoard(rows, heightsDp, full))
+            } else rows.forEach { h.addView(keyRow(it)) }
             box.addView(h, FrameLayout.LayoutParams(halfW, ViewGroup.LayoutParams.WRAP_CONTENT, gravity or Gravity.BOTTOM))
             h.post { h.pivotX = if (pivotAtRight) h.width.toFloat() else 0f; h.pivotY = h.height.toFloat(); h.rotation = angle }
         }
@@ -709,6 +713,54 @@ class HelperBoardIme : InputMethodService() {
         return row
     }
 
+    /**
+     * A Layout Lab board (raven575 16:29 UTC 12-06: keys can turn and be up to 3 rows tall). Rows are laid out by
+     * [com.herdofhelpers.helperboard.core.LabLayout.place]: a tall key leaves an empty stand-in in its own row and a hole
+     * in each row below, and once the rows are measured the real key is laid over them, from the top of the first to the
+     * bottom of the last.
+     */
+    private fun labBoard(rows: List<List<Key>>, heightsDp: List<Int>, fullUnits: Float): View {
+        val frame = FrameLayout(this)
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        frame.addView(col, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        val gap = KeyLook.dp(this, prefs.rowGapDp)
+        val side = KeyLook.dp(this, 2)
+        val stands = HashMap<Pair<Int, Int>, MutableList<Pair<View, View>>>()   // tall key -> (stand-in, its row)
+        val tall = LinkedHashMap<Pair<Int, Int>, View>()
+        com.herdofhelpers.helperboard.core.LabLayout.place(rows).forEachIndexed { r, slots ->
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            val h = KeyLook.dp(this, heightsDp.getOrElse(r) { 48 }) - gap
+            fun space(w: Float) = row.addView(View(this), LinearLayout.LayoutParams(0, h, w))
+            val bend = arcing && rows[r].any { it.kind == KeyKind.CHAR && it.label.length == 1 && it.label[0].isLetter() }
+            if (bend && !arcPadded) { arcPadded = true; row.setPadding(0, KeyLook.dp(this, arcDp), 0, 0) }
+            for (sl in slots) {
+                if (sl.space > 0f) space(sl.space)
+                val k = sl.key
+                val v: View = if (k != null && sl.owner == null) keyView(k).also {
+                    if (bend && (k.kind == KeyKind.CHAR || k.kind == KeyKind.MULTI || k.kind == KeyKind.CAPS_LOCK || k.kind == KeyKind.SHIFT)) arcViews += it
+                } else View(this).also { stand ->
+                    stands.getOrPut(sl.owner!!) { ArrayList() } += stand to row
+                    if (k != null) tall[sl.owner!!] = keyView(k)
+                }
+                row.addView(v, LinearLayout.LayoutParams(0, h, sl.weight).apply { setMargins(side, gap / 2, side, gap / 2) })
+            }
+            val left = fullUnits - com.herdofhelpers.helperboard.core.LabLayout.slots(slots)
+            if (left > 0.01f) space(left)
+            col.addView(row)
+        }
+        for ((owner, v) in tall) frame.addView(v, FrameLayout.LayoutParams(0, 0))
+        if (tall.isNotEmpty()) col.post {
+            for ((owner, v) in tall) {
+                val list = stands[owner] ?: continue
+                val (first, firstRow) = list.first(); val (last, lastRow) = list.last()
+                v.layoutParams = FrameLayout.LayoutParams(first.width, lastRow.top + last.bottom - (firstRow.top + first.top)).apply {
+                    leftMargin = firstRow.left + first.left; topMargin = firstRow.top + first.top
+                }
+            }
+        }
+        return frame
+    }
+
     private fun labelFor(k: Key): String = when (k.kind) {
         KeyKind.CHAR -> shift.apply(k.label)
         KeyKind.SHIFT -> when (shift.state) { Shift.OFF -> "⇧"; Shift.ONCE -> "⬆"; Shift.LOCKED -> "⇪" }
@@ -772,6 +824,7 @@ class HelperBoardIme : InputMethodService() {
         tv.gravity = Gravity.CENTER
         tv.textSize = if (k.label.length > 2) 14f else 20f
         tv.typeface = KeyLook.typeface(prefs)
+        if (k.turn != 0f) { tv.rotation = k.turn; baseTurn[tv] = k.turn }
         val p = KeyLook.palette(this, prefs)
         val (_, ink) = keyColors(k, p)
         keyViews += k to tv

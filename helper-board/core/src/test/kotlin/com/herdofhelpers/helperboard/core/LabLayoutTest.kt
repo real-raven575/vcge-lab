@@ -74,4 +74,21 @@ class LabLayoutTest {
         assertEquals(listOf("⏎", "space"), r[1].map { it.label })
         assertEquals(0f, r[1][0].gap)
     }
+
+    @Test fun keysCanTurnAndStandTwoRowsTall() {
+        val t = """{"format":"helper-board-layout","version":1,"rows":[
+            {"keys":[{"l":"a","o":"a","k":"CHAR"},{"l":"⏎","k":"ENTER","w":1.5,"s":2,"t":-10},{"l":"b","o":"b","k":"CHAR","t":99}]},
+            {"keys":[{"l":"c","o":"c","k":"CHAR"},{"l":"d","o":"d","k":"CHAR"},{"l":"⌫","k":"BACKSPACE"},{"l":"space","k":"SPACE","w":3}]}]}"""
+        val lab = LabLayout.parse(t).getOrThrow()
+        assertEquals(2, lab.rows[0][1].rows)
+        assertEquals(-10f, lab.rows[0][1].turn)
+        assertEquals(45f, lab.rows[0][2].turn)
+        val placed = LabLayout.place(lab.rows)
+        // Row 2 makes room for the tall ⏎ at 1..2.5 letters: c, then the hole, then d ⌫ space.
+        assertEquals(listOf("c", null, "d", "⌫", "space"), placed[1].map { it.key?.label })
+        assertEquals(0 to 1, placed[1][1].owner)
+        assertEquals(0 to 1, placed[0][1].owner)
+        assertEquals(1.5f, placed[1][1].weight)
+        assertEquals(7.5f, lab.widest, 0.01f)
+    }
 }

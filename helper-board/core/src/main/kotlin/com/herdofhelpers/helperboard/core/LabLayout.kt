@@ -12,6 +12,10 @@ package com.herdofhelpers.helperboard.core
  * the style picked in Settings. "bend" = how far Arc lifts the ends of the letter rows (dp, 0..40, standard 14).
  * "tilt" = how far each Split half turns (degrees, 0..15, standard 8). On Split, a row's "c" is the key where the
  * right half starts (left out: the key nearest the middle), and a key with "b":true shows on both halves.
+ *
+ * Turn and tall keys (raven575 16:29 UTC 12-06): a key's "t" turns it (degrees, -45..45, clockwise is +), and its "s"
+ * makes it 1 to 3 rows tall. A tall key hangs down into the rows below at the same place across; those rows make
+ * room for it, so their keys move along to the right of it (see [place]).
  */
 /**
  * Where the writing sits on every key, as parts of the key's width and height.
@@ -27,6 +31,9 @@ data class KeyFace(val lx: Float = 0f, val ly: Float = 0f, val hx: Float = 0.8f,
     }
 }
 
+/** One place in a laid-out Lab row: a key, or a hole for a tall key from above (key = null). See [LabLayout.place]. */
+data class Slot(val key: Key?, val space: Float, val weight: Float, val owner: Pair<Int, Int>? = null)
+
 data class LabLayout(
     val name: String, val rows: List<List<Key>>, val heightsDp: List<Int>, val face: KeyFace = KeyFace(),
     /** null = follow the style picked in Settings; COMPACT = always plain; ARC or SPLIT = always that. */
@@ -37,7 +44,7 @@ data class LabLayout(
     /** Keys (row, index) that show on both halves. */
     val both: Set<Pair<Int, Int>> = emptySet(),
 ) {
-    val widest: Float get() = rows.maxOf { units(it) }
+    val widest: Float get() = place(rows).maxOf { slots(it) }
 
     /** Where the right half starts in row [r]: the saved cut, else the first key whose middle is past half the row. */
     fun cut(r: Int): Int {
@@ -71,6 +78,33 @@ data class LabLayout(
         )
 
         fun units(row: List<Key>): Float = row.sumOf { (it.weight + it.gap).toDouble() }.toFloat()
+        fun slots(row: List<Slot>): Float = row.sumOf { (it.space + it.weight).toDouble() }.toFloat()
+
+        /**
+         * Lays out rows that may hold tall keys. Each row becomes slots: a key with [Slot.space] before it, or a hole
+         * (key = null) kept free for a tall key from a row above. A hole sits at the same place across as its key; when
+         * a key of the lower row is already there, the hole goes right after it. [Slot.owner] = (row, index) of the tall
+         * key, on its own slot and on each of its holes, so the drawing can stretch it from the first to the last.
+         */
+        fun place(rows: List<List<Key>>): List<List<Slot>> {
+            class Hole(val start: Float, val w: Float, val owner: Pair<Int, Int>)
+            val holes = List(rows.size) { ArrayList<Hole>() }
+            return rows.mapIndexed { r, keys ->
+                val out = ArrayList<Slot>()
+                var x = 0f
+                val waiting = holes[r].sortedBy { it.start }.toMutableList()
+                fun hole(h: Hole) { val at = maxOf(x, h.start); out += Slot(null, at - x, h.w, h.owner); x = at + h.w }
+                keys.forEachIndexed { i, k ->
+                    while (waiting.isNotEmpty() && waiting[0].start <= x + k.gap + 0.01f) hole(waiting.removeAt(0))
+                    val start = x + k.gap
+                    out += Slot(k, k.gap, k.weight, if (k.rows > 1) r to i else null)
+                    for (n in 1 until k.rows) if (r + n < rows.size) holes[r + n] += Hole(start, k.weight, r to i)
+                    x = start + k.weight
+                }
+                waiting.forEach { hole(it) }
+                out
+            }
+        }
 
         /** Reads Lab code. Returns the layout, or a plain-words reason it can't be used. */
         fun parse(text: String): Result<LabLayout> = runCatching {
@@ -102,6 +136,8 @@ data class LabLayout(
                         items = items,
                         weight = ((k["w"] as? Double) ?: 1.0).toFloat().coerceIn(0.5f, 6f), kind = kind,
                         gap = ((k["g"] as? Double) ?: 0.0).toFloat().coerceIn(0f, 3f),
+                        rows = ((k["s"] as? Double) ?: 1.0).toInt().coerceIn(1, 3),
+                        turn = ((k["t"] as? Double) ?: 0.0).toFloat().coerceIn(-45f, 45f),
                     )
                 }
             }

@@ -101,6 +101,8 @@ textarea { width: 100%; min-height: 9rem; padding: .6rem; font: 12px/1.4 var(--m
 .dock.trying .quick { display: none; }
 .dock:not(.trying) .try { display: none; }
 /* Arc and Split preview (raven575 12-06): the same shapes the keyboard draws. */
+.kb, .half { position: relative; }
+.key.stand { visibility: hidden; }
 .kb.split { display: flex; justify-content: space-between; align-items: flex-end; }
 .half { width: 42%; }
 .half.l { transform-origin: 0 100%; } .half.r { transform-origin: 100% 100%; }
@@ -233,6 +235,8 @@ textarea { width: 100%; min-height: 9rem; padding: .6rem; font: 12px/1.4 var(--m
     <div class="steps">
       <span class="step"><span>Key width</span><button type="button" id="qWm" aria-label="Narrower">−</button><output id="qWv">–</output><button type="button" id="qWp" aria-label="Wider">+</button></span>
       <span class="step"><span>Space before</span><button type="button" id="qGm" aria-label="Less space before">−</button><output id="qGv">–</output><button type="button" id="qGp" aria-label="More space before">+</button></span>
+      <span class="step"><span>Turn (°)</span><button type="button" id="qTm" aria-label="Turn left">↺</button><output id="qTv">–</output><button type="button" id="qTp" aria-label="Turn right">↻</button></span>
+      <span class="step"><span>Rows tall</span><button type="button" id="qSm" aria-label="Fewer rows tall">−</button><output id="qSv">–</output><button type="button" id="qSp" aria-label="More rows tall">+</button></span>
       <span class="step"><span>Row height</span><button type="button" id="qHm" aria-label="Shorter row">−</button><output id="qHv">–</output><button type="button" id="qHp" aria-label="Taller row">+</button></span>
     </div>
   </div>
@@ -286,7 +290,7 @@ textarea { width: 100%; min-height: 9rem; padding: .6rem; font: 12px/1.4 var(--m
   for (const [v, t] of Object.entries(KINDS)) $("kKind").add(new Option(t, v));
 
   const units = row => row.keys.reduce((s, x) => s + x.w + (x.g || 0), 0);
-  const widest = () => Math.max(...layout.rows.map(units));
+  const widest = () => Math.max(...place(allLists()).map(sOf));
 
   function kbWidth() {
     const v = $("width").value;
@@ -310,7 +314,6 @@ textarea { width: 100%; min-height: 9rem; padding: .6rem; font: 12px/1.4 var(--m
     });
     return [L, R];
   }
-  const uOf = list => list.reduce((s, x, n) => s + x.key.w + (n ? (x.key.g || 0) : 0), 0);
 
   function render(push) {
     const kb = $("kb");
@@ -326,13 +329,12 @@ textarea { width: 100%; min-height: 9rem; padding: .6rem; font: 12px/1.4 var(--m
       kb.style.paddingBottom = Math.round(halfW * Math.sin(tilt * Math.PI / 180)) + 4 + "px";
       [[L, "l", tilt], [R, "r", -tilt]].forEach(([rows, side, angle]) => {
         const h = document.createElement("div"); h.className = "half " + side; h.style.transform = `rotate(${angle}deg)`;
-        const full = Math.max(...rows.map(uOf), 0.5);
-        rows.forEach((list, r) => h.appendChild(rowEl(r, list, full, side === "r")));
         kb.appendChild(h);
+        drawRows(h, rows, Math.max(...place(rows, side === "r").map(sOf), 0.5), side === "r");
       });
     } else {
       const full = widest();
-      layout.rows.forEach((row, r) => kb.appendChild(rowEl(r, row.keys.map((key, i) => ({ key, i })), full)));
+      drawRows(kb, allLists(), full);
       if (style === "arc") bendArc(kb);
     }
     panels();
@@ -349,57 +351,106 @@ textarea { width: 100%; min-height: 9rem; padding: .6rem; font: 12px/1.4 var(--m
     const lift = layout.bend ?? 14, box = kb.getBoundingClientRect(), w = box.width;
     if (!w) return;
     let padded = false;
-    kb.querySelectorAll(".row").forEach(rowEl => {
+    kb.querySelectorAll(":scope > .row").forEach(rowEl => {
       const r = +rowEl.dataset.r, keys = layout.rows[r].keys;
       if (!keys.some(x => x.k === "CHAR" && x.l.length === 1 && /\p{L}/u.test(x.l))) return;
       if (!padded) { padded = true; rowEl.style.paddingTop = lift + "px"; }
-      rowEl.querySelectorAll(".key").forEach(b => {
+      rowEl.querySelectorAll(".key:not(.stand)").forEach(b => {
         const key = keys[+b.dataset.i];
         if (!["CHAR", "MULTI", "CAPS_LOCK", "SHIFT"].includes(key.k)) return;
         const kb2 = b.getBoundingClientRect();
         const n = Math.max(-1, Math.min(1, (kb2.left + kb2.width / 2 - box.left - w / 2) / (w / 2)));
         const deg = Math.atan((-2 * lift * n) / (w / 2)) * 180 / Math.PI;
-        b.style.transform = `translateY(${-lift * n * n}px) rotate(${deg}deg)`;
+        b.style.transform = `translateY(${-lift * n * n}px) rotate(${deg + (key.t || 0)}deg)`;
       });
     });
   }
 
-  /** One row of keys. [list] holds {key, i} so a key in a Split half still points at its place in the layout. */
-  function rowEl(r, list, full, rightHalf) {
+  /**
+   * Tall keys (raven575 12-06): the same rule as the app's LabLayout.place. A key with "s" 2 or 3 hangs into the rows
+   * below at the same place across; each lower row keeps a hole for it, and its own keys move along past the hole.
+   * [lists] holds, per row, {key, i} so a key in a Split half still points at its place in the layout.
+   */
+  function place(lists, rightHalf) {
+    const holes = lists.map(() => []);
+    return lists.map((list, r) => {
+      const out = []; let x = 0;
+      const waiting = holes[r].sort((a, b) => a.start - b.start);
+      const hole = h => { const at = Math.max(x, h.start); out.push({ hole: h, space: at - x, w: h.w }); x = at + h.w; };
+      list.forEach((it, n) => {
+        const g = rightHalf && n === 0 ? 0 : (it.key.g || 0);
+        while (waiting.length && waiting[0].start <= x + g + 0.01) hole(waiting.shift());
+        const start = x + g, tall = Math.min(3, Math.max(1, it.key.s || 1));
+        out.push({ it, space: g, w: it.key.w, tall: tall > 1 });
+        for (let d = 1; d < tall; d++) if (r + d < lists.length) holes[r + d].push({ start, w: it.key.w, owner: it });
+        x = start + it.key.w;
+      });
+      waiting.forEach(hole);
+      return out;
+    });
+  }
+  const sOf = slots => slots.reduce((s, x) => s + x.space + x.w, 0);
+  const allLists = () => layout.rows.map(row => row.keys.map((key, i) => ({ key, i })));
+
+  function keyEl(r, i, key) {
+    const row = layout.rows[r];
+    const b = document.createElement("div");
+    b.className = "key" + (FN.has(key.k) ? " fn" : "") + (key.k === "MIC" ? " accent" : "") + (r === sel.r && i === sel.i ? " sel" : "")
+      + (key.b && layout.style === "split" ? " both" : "");
+    b.dataset.i = i;
+    b.style.flex = key.w + " 0 0";
+    b.style.height = (row.h - 6) + "px";
+    if (key.t) b.style.transform = `rotate(${key.t}deg)`;
+    b.tabIndex = 0;
+    b.setAttribute("role", "button");
+    b.setAttribute("aria-label", (KINDS[key.k] || "") + " " + key.l);
+    const f = face();
+    const lbl = document.createElement("span"); lbl.className = "lbl";
+    lbl.textContent = key.k === "CHAR" && shift && trying ? key.l.toUpperCase() : key.l;
+    lbl.style.left = (50 + f.lx * 100) + "%"; lbl.style.top = (50 + f.ly * 100) + "%"; b.appendChild(lbl);
+    if (HINT[key.l]) { const h = document.createElement("span"); h.className = "hint"; h.textContent = HINT[key.l];
+      h.style.left = f.hx * 100 + "%"; h.style.top = f.hy * 100 + "%"; b.appendChild(h); }
+    (hits[r + ":" + i] || []).slice(-12).forEach(p => {
+      const d = document.createElement("span"); d.className = "dot";
+      d.style.left = (50 + p.dx * 100) + "%"; d.style.top = (50 + p.dy * 100) + "%"; b.appendChild(d);
+    });
+    b.addEventListener("pointerdown", e => press(e, r, i, b));
+    b.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(r, i); } });
+    return b;
+  }
+
+  /** Draws [lists] into [box] (already on the page). A short row gets the leftover as space at its end. */
+  function drawRows(box, lists, full, rightHalf) {
+    const stands = new Map(), tall = [];
+    place(lists, rightHalf).forEach((slots, r) => {
       const row = layout.rows[r];
       const el = document.createElement("div");
       el.className = "row" + (r === sel.r ? " sel" : "");
       el.dataset.r = r;
-      // A row shorter than the widest gets the leftover as space at its end, so keys keep one size per unit.
-      list.forEach(({ key, i }, n) => {
-        if (key.g && !(rightHalf && n === 0)) { const g = document.createElement("div"); g.className = "gap"; g.style.flex = key.g + " 0 0"; el.appendChild(g); }
-        const b = document.createElement("div");
-        b.className = "key" + (FN.has(key.k) ? " fn" : "") + (key.k === "MIC" ? " accent" : "") + (r === sel.r && i === sel.i ? " sel" : "")
-          + (key.b && layout.style === "split" ? " both" : "");
-        b.dataset.i = i;
-        b.style.flex = key.w + " 0 0";
-        b.style.height = (row.h - 6) + "px";
-        b.tabIndex = 0;
-        b.setAttribute("role", "button");
-        b.setAttribute("aria-label", (KINDS[key.k] || "") + " " + key.l);
-        const f = face();
-        const lbl = document.createElement("span"); lbl.className = "lbl";
-        lbl.textContent = key.k === "CHAR" && shift && trying ? key.l.toUpperCase() : key.l;
-        lbl.style.left = (50 + f.lx * 100) + "%"; lbl.style.top = (50 + f.ly * 100) + "%"; b.appendChild(lbl);
-        if (HINT[key.l]) { const h = document.createElement("span"); h.className = "hint"; h.textContent = HINT[key.l];
-          h.style.left = f.hx * 100 + "%"; h.style.top = f.hy * 100 + "%"; b.appendChild(h); }
-        (hits[r + ":" + i] || []).slice(-12).forEach(p => {
-          const d = document.createElement("span"); d.className = "dot";
-          d.style.left = (50 + p.dx * 100) + "%"; d.style.top = (50 + p.dy * 100) + "%"; b.appendChild(d);
-        });
-        b.addEventListener("pointerdown", e => press(e, r, i, b));
-        b.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(r, i); } });
-        el.appendChild(b);
-      });
-      const left = full - (list.length === row.keys.length ? units(row) : uOf(list));
-      if (left > 0.01) { const g = document.createElement("div"); g.className = "gap"; g.style.flex = left + " 0 0"; el.appendChild(g); }
-      if (!list.length) el.style.minHeight = (row.h || 48) + "px";
-      return el;
+      const gap = w => { const g = document.createElement("div"); g.className = "gap"; g.style.flex = w + " 0 0"; el.appendChild(g); };
+      for (const sl of slots) {
+        if (sl.space > 0.001) gap(sl.space);
+        if (sl.it && !sl.tall) { el.appendChild(keyEl(r, sl.it.i, sl.it.key)); continue; }
+        const owner = sl.hole ? sl.hole.owner : sl.it;
+        const st = document.createElement("div"); st.className = "key stand"; st.setAttribute("aria-hidden", "true");
+        st.style.flex = sl.w + " 0 0"; st.style.height = (row.h - 6) + "px"; el.appendChild(st);
+        if (!stands.has(owner)) stands.set(owner, []);
+        stands.get(owner).push({ st, el });
+        if (sl.it) tall.push({ r, it: sl.it });
+      }
+      const left = full - sOf(slots);
+      if (left > 0.01) gap(left);
+      if (!slots.length) el.style.minHeight = (row.h || 48) + "px";
+      box.appendChild(el);
+    });
+    for (const { r, it } of tall) {
+      const list = stands.get(it), a = list[0], z = list[list.length - 1];
+      const b = keyEl(r, it.i, it.key);
+      const top = a.el.offsetTop + a.st.offsetTop;
+      Object.assign(b.style, { position: "absolute", margin: "0", left: a.el.offsetLeft + a.st.offsetLeft + "px", top: top + "px",
+        width: a.st.offsetWidth + "px", height: z.el.offsetTop + z.st.offsetTop + z.st.offsetHeight - top + "px" });
+      box.appendChild(b);
+    }
   }
 
   // Shape: Follow Settings, Plain, Arc or Split, saved in the code as "style" (left out = follow Settings).
@@ -456,7 +507,8 @@ textarea { width: 100%; min-height: 9rem; padding: .6rem; font: 12px/1.4 var(--m
     const row = layout.rows[sel.r], key = row && row.keys[sel.i];
     const on = !!key;
     ["kLabel","kOut","kKind","kW","kG","kLeft","kRight","kAdd","kDel"].forEach(id => $(id).disabled = !on);
-    ["qWm","qWp","qGm","qGp","qLeft","qRight","qUp","qDown"].forEach(id => $(id).disabled = !on);
+    ["qWm","qWp","qGm","qGp","qTm","qTp","qSm","qSp","qLeft","qRight","qUp","qDown"].forEach(id => $(id).disabled = !on);
+    $("qTv").textContent = on ? (key.t || 0) : "–"; $("qSv").textContent = on ? (key.s || 1) : "–";
     $("qName").textContent = on ? `“${key.l}” · row ${sel.r + 1}` : "Tap a key";
     $("qWv").textContent = on ? key.w.toFixed(1) : "–"; $("qGv").textContent = on ? (key.g || 0).toFixed(1) : "–";
     $("qHv").textContent = row ? row.h : "–";
@@ -476,7 +528,7 @@ textarea { width: 100%; min-height: 9rem; padding: .6rem; font: 12px/1.4 var(--m
     if (row) {
       $("rowName").textContent = "row " + (sel.r + 1);
       $("rH").value = row.h; $("rHv").textContent = row.h + " dp";
-      const u = units(row), full = widest();
+      const u = sOf(place(allLists())[sel.r]), full = widest();
       $("rowUnits").innerHTML = Math.abs(u - full) < 0.05
         ? `This row is ${u.toFixed(1)} letters wide, the same as the widest row.`
         : `<span class="warn">This row is ${u.toFixed(1)} letters wide; the widest is ${full.toFixed(1)}.</span> The rest shows as empty space at the end.`;
@@ -523,6 +575,11 @@ textarea { width: 100%; min-height: 9rem; padding: .6rem; font: 12px/1.4 var(--m
   const stepKey = (f, d, lo, hi) => { const x = cur(); if (x) { x[f] = Math.min(hi, Math.max(lo, round((x[f] || 0) + d))); render(); } };
   $("qWm").onclick = () => stepKey("w", -0.1, 0.5, 6); $("qWp").onclick = () => stepKey("w", 0.1, 0.5, 6);
   $("qGm").onclick = () => stepKey("g", -0.1, 0, 3); $("qGp").onclick = () => stepKey("g", 0.1, 0, 3);
+  // Turn and rows tall (raven575 12-06). Saved as "t" (degrees, clockwise +) and "s" (1 to 3); plain keys leave them out.
+  const stepWhole = (f, d, lo, hi, plain) => { const x = cur(); if (!x) return;
+    const v = Math.min(hi, Math.max(lo, (x[f] ?? plain) + d)); if (v === plain) delete x[f]; else x[f] = v; render(); };
+  $("qTm").onclick = () => stepWhole("t", -5, -45, 45, 0); $("qTp").onclick = () => stepWhole("t", 5, -45, 45, 0);
+  $("qSm").onclick = () => stepWhole("s", -1, 1, 3, 1); $("qSp").onclick = () => stepWhole("s", 1, 1, 3, 1);
   $("qLeft").onclick = () => move(-1); $("qRight").onclick = () => move(1);
   const stepRow = d => { const row = layout.rows[sel.r]; if (row) { row.h = Math.min(80, Math.max(28, row.h + d)); render(); } };
   $("qHm").onclick = () => stepRow(-2); $("qHp").onclick = () => stepRow(2);

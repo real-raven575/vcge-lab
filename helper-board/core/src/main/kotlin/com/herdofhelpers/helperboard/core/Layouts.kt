@@ -37,6 +37,8 @@ data class Key(
      * one column, split between this key on top and [below] under it (tall ⌫ over tall ⏎, about 1.5 rows each).
      */
     val below: Key? = null,
+    /** Layout Lab: how far the key is turned, in degrees (clockwise is +). */
+    val turn: Float = 0f,
 )
 
 /**
