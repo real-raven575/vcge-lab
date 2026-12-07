@@ -1,0 +1,47 @@
+# 🔔 Ring a team's doorbell: posts a COMMENT review on that team's bell PR,
+# which wakes the team's 🔔 Doorbell thread. Run it from the Actions tab.
+# It can only post reviews; it never merges, closes or changes code.
+name: Ring a bell
+on:
+  workflow_dispatch:
+    inputs:
+      team:
+        description: Which team's doorbell?
+        type: choice
+        required: true
+        options:
+          - "🐘 vCGE (76)"
+          - "🐼 Creative (77)"
+          - "🦚 Marketing (78)"
+          - "🐝 eMail (79)"
+          - "🐧 HomeLab (80)"
+          - "🐿 History (81)"
+          - "🐜 Finance (82)"
+          - "🦏 Vault (83)"
+          - "🐒 Auto-Fixer (84)"
+          - "🤖 9to5 (85)"
+          - "🦒 Never Forget (86)"
+      note:
+        description: Short note (optional)
+        type: string
+        required: false
+        default: "check the Mailbox"
+permissions:
+  pull-requests: write
+jobs:
+  ring:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Ring
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TEAM: ${{ inputs.team }}
+          NOTE: ${{ inputs.note }}
+        run: |
+          set -euo pipefail
+          pr="$(printf '%s' "$TEAM" | sed -n 's/.*(\([0-9][0-9]*\))$/\1/p')"
+          if [ -z "$pr" ] || [ "$pr" -lt 76 ] || [ "$pr" -gt 86 ]; then echo "Not a bell PR: $TEAM"; exit 1; fi
+          note="$(printf '%s' "$NOTE" | tr -d '\r' | head -c 200)"
+          id="$(gh api -X POST "repos/${GITHUB_REPOSITORY}/pulls/${pr}/reviews" -f event=COMMENT -f body="🔔 Ring from raven575 (Actions): ${note:-check the Mailbox}" --jq .id)"
+          echo "Rang bell #${pr} at $(date -u '+%Y-%m-%d %H:%M:%S UTC'), review ${id}" | tee -a "$GITHUB_STEP_SUMMARY"
