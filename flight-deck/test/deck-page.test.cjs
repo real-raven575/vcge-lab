@@ -228,3 +228,12 @@ test('doorbell page: front page links it, one bell per team (PRs 76-86), ring wo
   const opts = [...wf.matchAll(/\((\d+)\)"/g)].map((m) => Number(m[1]));
   assert.deepEqual(opts, prs);
 });
+
+test('installer ships and checks every www folder the front page links to (no 404 links, 2026-12-07)', () => {
+  const inst = fs.readFileSync(path.join(__dirname, '..', 'install', 'deck-pages-update.sh'), 'utf8');
+  const dirs = fs.readdirSync(www, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name);
+  const linked = dirs.filter((d) => new RegExp(`href="${d}/`).test(page));
+  assert.ok(linked.includes('doorbell'));
+  for (const d of linked) assert.ok(inst.includes(`"$W/${d}`), `installer never copies www/${d}/`);
+  assert.match(inst, /for p in [^\n]* \/doorbell\/ /);
+});

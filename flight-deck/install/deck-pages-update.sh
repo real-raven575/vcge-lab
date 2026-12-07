@@ -25,7 +25,7 @@ CHECK_URL=${CHECK_URL:-http://127.0.0.1:8080}
 W=$PORTAL/www
 [ "$(id -u)" = 0 ] || [ -n "${DECK_TEST:-}" ] || { echo "Run through the sudo gate: sudo /usr/local/sbin/vcge-lab-run flight-deck/install/deck-pages-update.sh" >&2; exit 1; }
 for f in www/index.html www/menu/index.html www/desk/index.html www/teams/team.css www/teams/never-forget/index.html \
-         www/deckbar.css www/pm-links.js www/pm-links.css www/deck-art.css www/portal.js www/elephant.svg www/hero.svg install/put_deckbar.py install/deckbar-pages.json; do
+         www/deckbar.css www/pm-links.js www/pm-links.css www/deck-art.css www/portal.js www/elephant.svg www/hero.svg www/doorbell/index.html www/doorbell/doorbell.css install/put_deckbar.py install/deckbar-pages.json; do
     [ -f "$HERE/$f" ] || { echo "  STOP missing $HERE/$f. Nothing changed." >&2; exit 1; }
 done
 [ -f "$W/index.html" ] && [ -d "$W/desk" ] || { echo "  STOP $W is not the live deck (no index.html or desk/). Nothing changed." >&2; exit 1; }
@@ -47,6 +47,8 @@ install -m 644 "$HERE/www/portal.js" "$W/portal.js"   # the tower radio; install
 install -m 644 "$HERE/www/pm-links.js" "$W/pm-links.js"      # every team's PM chat link (hangars + Test Bench)
 install -m 644 "$HERE/www/pm-links.css" "$W/pm-links.css"
 install -m 644 "$HERE/www/desk/index.html" "$W/desk/index.html"
+install -d -m 755 "$W/doorbell"   # 🔔 Doorbells page (PR #88, 2026-12-07)
+install -m 644 "$HERE/www/doorbell/index.html" "$HERE/www/doorbell/doorbell.css" "$W/doorbell/"
 install -d -m 755 "$W/menu" "$W/teams"
 install -m 644 "$HERE/www/menu/index.html" "$W/menu/index.html"
 install -m 644 "$HERE/www/teams/team.css" "$W/teams/team.css"
@@ -107,7 +109,7 @@ fi
 
 echo "[5/5] check"
 if [ -z "${DECK_TEST:-}" ]; then
-    for p in / /menu/ /desk/ /deckbar.css /pm-links.js /pm-links.css /deck-art.css /portal.js /hero.svg /bee.svg /rhino.svg /monkey.svg /robot.svg /giraffe.svg /teams/vcge/ /teams/never-forget/ /teams/history/stash/ /vcge/ /vcge/bench/ /vcge/bench/handwriting.html /vcge/shelf/ \
+    for p in / /menu/ /desk/ /doorbell/ /doorbell/doorbell.css /deckbar.css /pm-links.js /pm-links.css /deck-art.css /portal.js /hero.svg /bee.svg /rhino.svg /monkey.svg /robot.svg /giraffe.svg /teams/vcge/ /teams/never-forget/ /teams/history/stash/ /vcge/ /vcge/bench/ /vcge/bench/handwriting.html /vcge/shelf/ \
              /vcge/logo-bench/ /vcge/testing/ /vcge/edge-bench/ /vcge/funhouse/; do
         c=$(curl -s -o /dev/null -w '%{http_code}' "$CHECK_URL$p" || true)
         [ "$c" = 200 ] && echo "  OK   $p 200" || echo "  WARN $p answered $c"
