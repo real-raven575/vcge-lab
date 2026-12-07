@@ -893,7 +893,15 @@ textarea { width: 100%; min-height: 9rem; padding: .6rem; font: 12px/1.4 var(--m
   // Files (raven575 12-07): save, share (email, Drive, anything the device offers) and open, as well as copy-paste.
   const fileName = () => ((layout.name || "my-layout").replace(/[^A-Za-z0-9 _-]/g, "").trim() || "my-layout") + ".hblayout.json";
   const layoutFile = () => new File([JSON.stringify(layout)], fileName(), { type: "application/json" });
-  $("saveFile").onclick = () => {
+  // Inside the Claude preview, files go through its download prompt; on a plain website, a normal download.
+  const dlReady = window.claude && window.claude.use ? window.claude.use("downloads").catch(() => null) : Promise.resolve(null);
+  $("saveFile").onclick = async () => {
+    const dl = await dlReady;
+    if (dl) {
+      try { await dl.save({ filename: fileName(), data: JSON.stringify(layout) }); $("jsonNote").textContent = "Saved " + fileName() + "."; }
+      catch (e) { $("jsonNote").textContent = e && e.code === "declined" ? "Not saved." : "Couldn't save here. Use Copy code instead."; }
+      return;
+    }
     const a = document.createElement("a"), url = URL.createObjectURL(layoutFile());
     a.href = url; a.download = fileName(); document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 2000);
