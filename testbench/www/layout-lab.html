@@ -232,6 +232,13 @@ textarea { width: 100%; min-height: 9rem; padding: .6rem; font: 12px/1.4 var(--m
       <button type="button" id="copy">Copy code</button>
       <button type="button" id="load">Load code from the box</button>
     </div>
+    <div class="bar">
+      <button type="button" id="saveFile">💾 Save as a file</button>
+      <button type="button" id="shareFile">📤 Share</button>
+      <button type="button" id="openFile">📂 Open a file</button>
+      <input type="file" id="fileIn" accept=".json,.hblayout,application/json,text/plain" hidden>
+    </div>
+    <p class="note">On the phone: Helper Board Settings → Keys → “📂 Open a layout file”, or paste the code.</p>
     <p class="note" id="jsonNote"></p>
   </section>
 </div>
@@ -883,6 +890,27 @@ textarea { width: 100%; min-height: 9rem; padding: .6rem; font: 12px/1.4 var(--m
     try { await navigator.clipboard.writeText(t.value); $("jsonNote").textContent = "Copied. Paste it into Helper Board."; }
     catch { t.focus(); t.select(); $("jsonNote").textContent = "Copy didn't work here. The code is selected: copy it from the box."; }
   };
+  // Files (raven575 12-07): save, share (email, Drive, anything the device offers) and open, as well as copy-paste.
+  const fileName = () => ((layout.name || "my-layout").replace(/[^A-Za-z0-9 _-]/g, "").trim() || "my-layout") + ".hblayout.json";
+  const layoutFile = () => new File([JSON.stringify(layout)], fileName(), { type: "application/json" });
+  $("saveFile").onclick = () => {
+    const a = document.createElement("a"), url = URL.createObjectURL(layoutFile());
+    a.href = url; a.download = fileName(); document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+    $("jsonNote").textContent = "Saved " + fileName() + " to your downloads.";
+  };
+  $("shareFile").onclick = async () => {
+    const f = layoutFile();
+    try {
+      if (navigator.canShare && navigator.canShare({ files: [f] })) await navigator.share({ files: [f], title: "Helper Board layout: " + (layout.name || "") });
+      else if (navigator.share) await navigator.share({ title: "Helper Board layout", text: JSON.stringify(layout) });
+      else { $("jsonNote").textContent = "This browser can't share. Use 💾 Save as a file, then attach it to an email or upload it to Drive."; return; }
+      $("jsonNote").textContent = "Shared.";
+    } catch (e) { if (e.name !== "AbortError") $("jsonNote").textContent = "Couldn't share: " + e.message; }
+  };
+  $("openFile").onclick = () => $("fileIn").click();
+  $("fileIn").onchange = async e => { const f = e.target.files[0]; if (!f) return;
+    $("json").value = await f.text(); e.target.value = ""; $("load").click(); };
   $("load").onclick = () => {
     try {
       const l = JSON.parse($("json").value);

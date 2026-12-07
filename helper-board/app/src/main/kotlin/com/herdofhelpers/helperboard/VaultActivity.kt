@@ -489,6 +489,27 @@ class VaultActivity : Activity() {
         })
         if (now != null) row.addView(smallButton("Back to standard") { prefs.labLayout = ""; toast("Standard keys"); build() })
         page.addView(row)
+        // Layout files (raven575, 12-07): copy-paste, or a file saved from the Layout Lab website. Opening one only
+        // reads the file you pick; nothing goes online.
+        val files = FlowRow(this)
+        files.addView(smallButton("📂 Open a layout file") {
+            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); type = "*/*" }, LOAD_LAYOUT)
+        })
+        if (now != null) {
+            files.addView(smallButton("💾 Save as a file") {
+                startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE); type = "application/json"
+                    putExtra(Intent.EXTRA_TITLE, now.name.replace(Regex("[^A-Za-z0-9 _-]"), "").trim().ifEmpty { "my-layout" } + ".hblayout.json")
+                }, SAVE_LAYOUT)
+            })
+            files.addView(smallButton("📤 Share") {
+                startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"; putExtra(Intent.EXTRA_SUBJECT, "Helper Board layout: " + now.name)
+                    putExtra(Intent.EXTRA_TEXT, prefs.labLayout)
+                }, "Share this layout"))
+            })
+        }
+        page.addView(files)
     }
 
     /** "My colours": hue, strength and brightness sliders with a live sample. Text colours stay readable by design. */
@@ -619,6 +640,18 @@ class VaultActivity : Activity() {
             val text = CrashLog.history(this).asReversed().joinToString("\n\n=====\n\n")
             runCatching { contentResolver.openOutputStream(uri, "wt")!!.use { it.write(text.toByteArray()) } }
                 .onSuccess { toast("Crash log saved") }.onFailure { toast("Couldn't save: ${it.message}") }
+        }
+        if (requestCode == LOAD_LAYOUT && resultCode == RESULT_OK) data?.data?.let { uri ->
+            val code = runCatching { contentResolver.openInputStream(uri)!!.use { it.readBytes().decodeToString() } }.getOrNull()
+            if (code == null) toast("Couldn't read that file")
+            else com.herdofhelpers.helperboard.core.LabLayout.parse(code)
+                .onSuccess { prefs.labLayout = code.trim(); toast("Using " + it.name + " on the " + prefs.screenName.substringBefore(",")) }
+                .onFailure { toast(it.message ?: "That file can't be used.") }
+            build()
+        }
+        if (requestCode == SAVE_LAYOUT && resultCode == RESULT_OK) data?.data?.let { uri ->
+            runCatching { contentResolver.openOutputStream(uri, "wt")!!.use { it.write(prefs.labLayout.toByteArray()) } }
+                .onSuccess { toast("Layout saved") }.onFailure { toast("Couldn't save: ${it.message}") }
         }
         if (requestCode == PICK_PHOTO && resultCode == RESULT_OK) data?.data?.let { uri ->
             runCatching {
@@ -1015,6 +1048,8 @@ class VaultActivity : Activity() {
         private const val SAVE_SWIPES = 10
         private const val SAVE_CRASHES = 11
         private const val LOAD_SETTINGS = 9
+        private const val LOAD_LAYOUT = 12
+        private const val SAVE_LAYOUT = 13
         /** Used by the emulator smoke test: open with the try-it box focused so the keyboard appears. */
         const val EXTRA_FOCUS_TRY = "focusTry"
         /** Used by the emulator test: open on the keyboard test and have the robot type this sentence. */
