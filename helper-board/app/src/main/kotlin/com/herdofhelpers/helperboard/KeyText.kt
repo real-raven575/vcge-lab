@@ -54,26 +54,44 @@ class KeyText(context: Context) : TextView(context) {
         p.textAlign = Paint.Align.CENTER
         val w = width.toFloat(); val h = height.toFloat()
         val label = text.toString()
-        val lx = w / 2 + face.lx * w; val ly = h / 2 + face.ly * h - (p.descent() + p.ascent()) / 2
-        if (label in ICONS) drawIcon(canvas, label, w / 2 + face.lx * w, h / 2 + face.ly * h, minOf(w, h) * 0.24f)
-        else canvas.drawText(label, lx, ly, p)
+        var lx = w / 2 + face.lx * w; var ly = h / 2 + face.ly * h - (p.descent() + p.ascent()) / 2
+        var cx = w / 2 + face.lx * w; var cy = h / 2 + face.ly * h
         // Where the letter's ink sits, so the hold mark can stay clear of it on narrow keys (cover screen, 12-07).
-        val letter = if (label in ICONS) { val r = minOf(w, h) * 0.24f * 1.3f; RectF(w / 2 + face.lx * w - r, h / 2 + face.ly * h - r, w / 2 + face.lx * w + r, h / 2 + face.ly * h + r) }
+        val letter = if (label in ICONS) { val r = minOf(w, h) * 0.24f * 1.3f; RectF(cx - r, cy - r, cx + r, cy + r) }
         else { p.getTextBounds(label, 0, label.length, ink); val half = p.measureText(label) / 2
             RectF(lx - half + ink.left, ly + ink.top, lx - half + ink.right, ly + ink.bottom) }
-        holdMark?.let { mark ->
+        // The mark is placed by its own ink with left-aligned text, so its box is exactly where it is drawn.
+        var mx = 0f; var my = 0f
+        val mark = holdMark
+        if (mark != null) {
             hintPaint.typeface = p.typeface
+            hintPaint.textAlign = Paint.Align.LEFT
             hintPaint.textSize = p.textSize * 0.5f
-            hintPaint.getTextBounds(mark, 0, mark.length, ink)
-            var x = face.hx * w - ink.exactCenterX()
-            var y = face.hy * h - ink.exactCenterY()
-            // On a narrow key the mark can land on the letter: then it moves to the key's top right corner.
             val gap = resources.displayMetrics.density * 4
-            val mark0 = RectF(x + ink.left - gap, y + ink.top - gap, x + ink.right + gap, y + ink.bottom + gap)
-            if (RectF.intersects(mark0, letter)) {
-                x = w - gap * 2 - ink.right
-                y = gap * 2 - ink.top
+            hintPaint.getTextBounds(mark, 0, mark.length, ink)
+            // A long mark (".com") shrinks until it fits inside the key.
+            val room = w - gap * 3
+            if (ink.width() > room && ink.width() > 0) { hintPaint.textSize *= room / ink.width(); hintPaint.getTextBounds(mark, 0, mark.length, ink) }
+            mx = face.hx * w - ink.exactCenterX()
+            my = face.hy * h - ink.exactCenterY()
+            fun box() = RectF(mx + ink.left - gap, my + ink.top - gap, mx + ink.right + gap, my + ink.bottom + gap)
+            if (RectF.intersects(box(), letter)) {
+                // Too close: the mark goes to the top right corner, kept inside the key.
+                mx = (w - gap * 1.5f - ink.right).coerceAtLeast(gap - ink.left)
+                my = gap * 1.5f - ink.top
+                // Still touching (narrow cover-screen keys): the letter steps down and left, up to a fifth of the key.
+                val b = box()
+                if (RectF.intersects(b, letter)) {
+                    val down = minOf(b.bottom - letter.top, h * 0.2f).coerceAtLeast(0f)
+                    val left = minOf(letter.right - b.left, w * 0.12f).coerceAtLeast(0f)
+                    ly += down; cy += down; lx -= left; cx -= left
+                }
             }
+        }
+        if (label in ICONS) drawIcon(canvas, label, cx, cy, minOf(w, h) * 0.24f)
+        else canvas.drawText(label, lx, ly, p)
+        if (mark != null) {
+            val x = mx; val y = my
             val darkKey = luminance(currentTextColor) > 0.5 // light writing = dark key
             val line = maxOf(1f, resources.displayMetrics.density * 0.75f)
             // The edge line first, nudged down (dark key) or up (light key), then the fill on top.
