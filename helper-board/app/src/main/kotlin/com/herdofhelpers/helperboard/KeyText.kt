@@ -54,38 +54,33 @@ class KeyText(context: Context) : TextView(context) {
         p.textAlign = Paint.Align.CENTER
         val w = width.toFloat(); val h = height.toFloat()
         val label = text.toString()
-        var lx = w / 2 + face.lx * w; var ly = h / 2 + face.ly * h - (p.descent() + p.ascent()) / 2
-        var cx = w / 2 + face.lx * w; var cy = h / 2 + face.ly * h
-        // Where the letter's ink sits, so the hold mark can stay clear of it on narrow keys (cover screen, 12-07).
+        // The letter always sits in the same spot on every key, never moved for its hold mark (raven575 16:22 UTC 12-07:
+        // letters stepping aside looked off centre and uneven).
+        val lx = w / 2 + face.lx * w; val ly = h / 2 + face.ly * h - (p.descent() + p.ascent()) / 2
+        val cx = w / 2 + face.lx * w; val cy = h / 2 + face.ly * h
         val letter = if (label in ICONS) { val r = minOf(w, h) * 0.24f * 1.3f; RectF(cx - r, cy - r, cx + r, cy + r) }
         else { p.getTextBounds(label, 0, label.length, ink); val half = p.measureText(label) / 2
             RectF(lx - half + ink.left, ly + ink.top, lx - half + ink.right, ly + ink.bottom) }
-        // The mark is placed by its own ink with left-aligned text, so its box is exactly where it is drawn.
+        // The hold mark always sits in the top right corner, the same on every key, placed by its own ink.
         var mx = 0f; var my = 0f
         val mark = holdMark
         if (mark != null) {
             hintPaint.typeface = p.typeface
             hintPaint.textAlign = Paint.Align.LEFT
-            hintPaint.textSize = p.textSize * 0.5f
-            val gap = resources.displayMetrics.density * 7 // raven575 12-07: thin characters (1 ! , ;) still looked tight at 4 dp
-            hintPaint.getTextBounds(mark, 0, mark.length, ink)
-            // A long mark (".com") shrinks until it fits inside the key.
-            val room = w - gap * 3
-            if (ink.width() > room && ink.width() > 0) { hintPaint.textSize *= room / ink.width(); hintPaint.getTextBounds(mark, 0, mark.length, ink) }
-            mx = face.hx * w - ink.exactCenterX()
-            my = face.hy * h - ink.exactCenterY()
-            fun box() = RectF(mx + ink.left - gap, my + ink.top - gap, mx + ink.right + gap, my + ink.bottom + gap)
-            if (RectF.intersects(box(), letter)) {
-                // Too close: the mark goes to the top right corner, kept inside the key.
-                mx = (w - gap * 1.5f - ink.right).coerceAtLeast(gap - ink.left)
-                my = gap * 1.5f - ink.top
-                // Still touching (narrow cover-screen keys): the letter steps down and left, up to a fifth of the key.
-                val b = box()
-                if (RectF.intersects(b, letter)) {
-                    val down = minOf(b.bottom - letter.top, h * 0.2f).coerceAtLeast(0f)
-                    val left = minOf(letter.right - b.left, w * 0.12f).coerceAtLeast(0f)
-                    ly += down; cy += down; lx -= left; cx -= left
-                }
+            val d = resources.displayMetrics.density
+            val inset = d * 5; val gap = d * 3
+            var size = p.textSize * 0.5f
+            val smallest = p.textSize * 0.3f
+            while (true) {
+                hintPaint.textSize = size
+                hintPaint.getTextBounds(mark, 0, mark.length, ink)
+                mx = (w - inset - ink.right).coerceAtLeast(inset - ink.left)
+                my = inset - ink.top
+                val box = RectF(mx + ink.left - gap, my + ink.top - gap, mx + ink.right + gap, my + ink.bottom + gap)
+                // Too wide for the key, or touching the letter (narrow cover-screen keys): a smaller mark, not a moved letter.
+                val fits = ink.width() <= w - inset * 2 && !RectF.intersects(box, letter)
+                if (fits || size <= smallest) break
+                size = maxOf(smallest, size * 0.9f)
             }
         }
         if (label in ICONS) drawIcon(canvas, label, cx, cy, minOf(w, h) * 0.24f)
