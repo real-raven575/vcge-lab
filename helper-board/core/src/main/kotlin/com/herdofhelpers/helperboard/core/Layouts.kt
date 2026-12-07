@@ -25,6 +25,8 @@ enum class KeyKind {
     MODE_ABC, MODE_NUMBERS, MODE_SYMBOLS, MODE_TAKES, MODE_EMOJI, SETTINGS, SWITCH_KEYBOARD, HIDE,
     /** ⇥ Tab (Layout Lab, raven575 12-06): sends the Tab key, so the app moves to the next box or types a tab. */
     TAB,
+    /** ▲ ▼ cursor up and down (the 123 page's arrow cross, raven575 12-07). */
+    UP, DOWN,
 }
 
 /** [rows] = 2 makes a tall key: it ends its row and also covers the end of the row below (the big ⏎). */
@@ -214,6 +216,29 @@ object Layouts {
         listOf(Key(","), Key("0"), Key("."), Key("="), Key(":"), Key(")", weight = BACKSPACE_WEIGHT)),
         bottomRow(Key("ABC", kind = KeyKind.MODE_ABC, weight = 1.2f)),
     )
+
+    /** Items on the 123 page's ⊕ key (raven575's drawing, 17:19 UTC 12-07): tap types +, hold lists the rest. */
+    val CALC_ITEMS = listOf("+", "−", "×", "÷", "(", ")", "<", ">", "[", "]", "tan(", "sin(", "cos(")
+
+    /**
+     * The 123 page from raven575's drawing (17:19 UTC 12-07): ⇥ over an arrow cross on the left, a 10-key pad on the
+     * right (7 8 9 ⌫ / 4 5 6 ⊕ / 1 2 3 tall ⏎ / space 0 .), ↶ off to the top right. ABC and 🎙 sit beside ▼.
+     * Built with gaps and a tall key, so the keyboard draws it the way it draws a Layout Lab board.
+     */
+    fun calcPad(): List<List<Key>> {
+        val p = 1.3f; val g = 0.6f
+        fun n(c: String, gap: Float = 0f) = Key(c, weight = p, gap = gap)
+        return listOf(
+            listOf(Key("⇥", kind = KeyKind.TAB, weight = 3f), n("7", g), n("8"), n("9"), Key("⌫", kind = KeyKind.BACKSPACE, weight = p),
+                Key("↶", kind = KeyKind.UNDO, weight = p, gap = g)),
+            listOf(Key("▲", kind = KeyKind.UP, gap = 1f), n("4", 1f + g), n("5"), n("6"),
+                Key("+", kind = KeyKind.MULTI, weight = p, items = CALC_ITEMS)),
+            listOf(Key("◀", kind = KeyKind.LEFT), Key("▶", kind = KeyKind.RIGHT, gap = 1f), n("1", g), n("2"), n("3"),
+                Key("⏎", kind = KeyKind.ENTER, weight = p, tall = 2f)),
+            listOf(Key("ABC", kind = KeyKind.MODE_ABC), Key("▼", kind = KeyKind.DOWN), Key("🎙", kind = KeyKind.MIC),
+                Key("space", " ", kind = KeyKind.SPACE, weight = p, gap = g), n("0"), n(".")),
+        )
+    }
 
     fun symbols(): List<List<Key>> = listOf(
         chars("!@#$%^&*()") + backspace,

@@ -203,6 +203,12 @@ class HelperBoardIme : InputMethodService() {
             if (arcing) r.post { applyArc(r) }
             refreshSuggestions(); return
         }
+        // The 123 page is raven575's drawn calculator pad (12-07), drawn like a Lab board: gaps, a tall ⏎.
+        if (mode == Mode.NUMBERS && emojiQuery == null) {
+            val pad = Layouts.calcPad(); arcing = false
+            r.addView(labBoard(pad, List(pad.size) { 56 }, pad.maxOf { com.herdofhelpers.helperboard.core.LabLayout.units(it) }))
+            refreshSuggestions(); return
+        }
         val style = prefs.layoutStyle
         val letters = emojiQuery == null && (mode == Mode.ABC || mode == Mode.TAKES)
         if (letters && style == com.herdofhelpers.helperboard.core.LayoutStyle.SPLIT && prefs.wideScreen) {
@@ -933,9 +939,10 @@ class HelperBoardIme : InputMethodService() {
         tv.contentDescription = when (k.kind) {
             KeyKind.SPACE -> "space"; KeyKind.BACKSPACE -> "delete"; KeyKind.ENTER -> "enter"
             KeyKind.MIC -> "voice typing"; KeyKind.SHIFT -> "shift"; KeyKind.UNDO -> "undo"
-            KeyKind.LEFT -> "cursor left"; KeyKind.RIGHT -> "cursor right"; else -> k.label
+            KeyKind.LEFT -> "cursor left"; KeyKind.RIGHT -> "cursor right"
+            KeyKind.UP -> "cursor up"; KeyKind.DOWN -> "cursor down"; else -> k.label
         }
-        val repeats = k.kind == KeyKind.BACKSPACE || k.kind == KeyKind.LEFT || k.kind == KeyKind.RIGHT
+        val repeats = k.kind == KeyKind.BACKSPACE || k.kind == KeyKind.LEFT || k.kind == KeyKind.RIGHT || k.kind == KeyKind.UP || k.kind == KeyKind.DOWN
         if (k.kind == KeyKind.CHAR && k.label.length == 1 && k.label[0].isLetter()) letterViews[k.label[0].lowercaseChar()] = tv
         if (k.kind == KeyKind.SPACE) spaceView = tv
         val canSwipe = k.kind == KeyKind.CHAR && prefs.swipeTyping && emojiQuery == null && mode == Mode.ABC &&
@@ -1127,6 +1134,8 @@ class HelperBoardIme : InputMethodService() {
             KeyKind.CAPS_LOCK -> { if (shift.state == Shift.LOCKED) shift.tap(0) else shift.lock(); refresh() }
             KeyKind.LEFT -> sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_LEFT)
             KeyKind.RIGHT -> sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_RIGHT)
+            KeyKind.UP -> sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_UP)
+            KeyKind.DOWN -> sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_DOWN)
             KeyKind.TAB -> sendDownUpKeyEvents(KeyEvent.KEYCODE_TAB)
             KeyKind.UNDO -> {
                 val t = SystemClock.uptimeMillis()
@@ -1178,6 +1187,8 @@ class HelperBoardIme : InputMethodService() {
             }
             KeyKind.LEFT -> { forgetWord(); sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_LEFT) }
             KeyKind.RIGHT -> sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_RIGHT)
+            KeyKind.UP -> sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_UP)
+            KeyKind.DOWN -> sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_DOWN)
             else -> {}
         }
     }

@@ -224,3 +224,22 @@ class WavTest {
         assertEquals(1L, Wav.seconds(32_000))
     }
 }
+
+class CalcPadTest {
+    @org.junit.Test
+    fun padRowsLineUpAndEnterSpansTwoRows() {
+        val pad = Layouts.calcPad()
+        val slots = LabLayout.place(pad)
+        // 7, 4, 1 and space start at the same place across, so the pad is a straight grid.
+        fun startOf(r: Int, label: String): Float {
+            var x = 0f
+            for (s in slots[r]) { x += s.space; if (s.key?.label == label && s.owner?.first != r - 1) return x; x += s.weight }
+            error("no $label in row $r")
+        }
+        val x7 = startOf(0, "7")
+        for ((r, l) in listOf(1 to "4", 2 to "1", 3 to "space")) org.junit.Assert.assertEquals(x7, startOf(r, l), 0.01f)
+        org.junit.Assert.assertEquals(startOf(0, "⌫"), startOf(2, "⏎"), 0.01f)
+        org.junit.Assert.assertTrue(slots[3].any { it.key == null && it.owner == (2 to pad[2].indexOfFirst { k -> k.kind == KeyKind.ENTER }) })
+        org.junit.Assert.assertEquals("+", pad[1].last().items!!.first())
+    }
+}

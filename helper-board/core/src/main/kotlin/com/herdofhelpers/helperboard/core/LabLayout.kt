@@ -89,7 +89,7 @@ data class LabLayout(
         private val ALLOWED = setOf(
             KeyKind.CHAR, KeyKind.MULTI, KeyKind.SHIFT, KeyKind.BACKSPACE, KeyKind.ENTER, KeyKind.SPACE, KeyKind.MIC,
             KeyKind.LEFT, KeyKind.RIGHT, KeyKind.UNDO, KeyKind.CAPS_LOCK, KeyKind.MODE_NUMBERS, KeyKind.MODE_SYMBOLS,
-            KeyKind.MODE_EMOJI, KeyKind.MODE_TAKES, KeyKind.SETTINGS, KeyKind.TAB,
+            KeyKind.MODE_EMOJI, KeyKind.MODE_TAKES, KeyKind.SETTINGS, KeyKind.TAB, KeyKind.UP, KeyKind.DOWN, KeyKind.MODE_ABC,
         )
 
         fun units(row: List<Key>): Float = row.sumOf { (it.weight + it.gap).toDouble() }.toFloat()
