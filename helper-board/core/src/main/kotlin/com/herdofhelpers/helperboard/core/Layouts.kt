@@ -230,7 +230,7 @@ object Layouts {
     fun calcPad(): List<List<Key>> {
         val p = 1.3f; val g = 0.4f
         fun n(c: String, gap: Float = 0f) = Key(c, weight = p, gap = gap)
-        val math = Key("+−×÷", "+", kind = KeyKind.MULTI, weight = p, gap = 1f + g, items = CALC_ITEMS, tall = 2f)
+        val math = Key("+−\n×÷", "+", kind = KeyKind.MULTI, weight = p, gap = 1f + g, items = CALC_ITEMS, tall = 2f)
         return listOf(
             listOf(Key("⇥", kind = KeyKind.TAB, weight = 3f), n("7", g + p + g), n("8"), n("9"), Key("⌫", kind = KeyKind.BACKSPACE, weight = p),
                 Key("↶", kind = KeyKind.UNDO, weight = p, gap = g)),
@@ -238,7 +238,7 @@ object Layouts {
                 Key("⏎", kind = KeyKind.ENTER, weight = p, tall = 3f), Key("↷", kind = KeyKind.REDO, weight = p, gap = g)),
             listOf(Key("◀", kind = KeyKind.LEFT), Key("▶", kind = KeyKind.RIGHT, gap = 1f), n("1", g), n("2"), n("3"),
                 Key("🎙", kind = KeyKind.MIC, weight = p, gap = g)),
-            listOf(Key("▼", kind = KeyKind.DOWN, gap = 1f), Key("space", " ", kind = KeyKind.SPACE, weight = p, gap = 1f + g + p + g),
+            listOf(Key("▼", kind = KeyKind.DOWN, gap = 1f), Key("␣", " ", kind = KeyKind.SPACE, weight = p, gap = 1f + g + p + g),
                 n("0"), n("."), Key("ABC", kind = KeyKind.MODE_ABC, weight = p, gap = g)),
         )
     }

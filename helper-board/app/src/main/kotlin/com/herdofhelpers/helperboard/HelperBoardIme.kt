@@ -937,7 +937,7 @@ class HelperBoardIme : InputMethodService() {
         tv.face = face
         tv.text = labelFor(k)
         tv.gravity = Gravity.CENTER
-        tv.textSize = if (k.label.length > 2) 14f else 20f
+        tv.textSize = if (k.label.lines().maxOf { it.length } > 2) 14f else 20f
         tv.typeface = KeyLook.typeface(prefs)
         if (k.turn != 0f) { tv.rotation = k.turn; baseTurn[tv] = k.turn }
         val p = KeyLook.palette(this, prefs)

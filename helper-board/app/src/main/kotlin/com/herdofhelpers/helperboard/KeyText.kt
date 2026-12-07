@@ -93,6 +93,11 @@ class KeyText(context: Context) : TextView(context) {
         // An L key's icon is sized to the L's arms, not the whole box, so it fits in the corner.
         val iconR = notch?.let { minOf(w - it.width(), h - it.height()) * 0.24f } ?: (minOf(w, h) * 0.24f)
         if (label in ICONS) drawIcon(canvas, label, cx, cy, iconR)
+        else if ('\n' in label) {
+            // A two-line label (the 123 page's math key): lines stacked round the key's middle.
+            val lines = label.split('\n'); val step = p.fontSpacing
+            lines.forEachIndexed { i, t -> canvas.drawText(t, lx, ly + (i - (lines.size - 1) / 2f) * step, p) }
+        }
         else canvas.drawText(label, lx, ly, p)
         if (mark != null) {
             val x = mx; val y = my
