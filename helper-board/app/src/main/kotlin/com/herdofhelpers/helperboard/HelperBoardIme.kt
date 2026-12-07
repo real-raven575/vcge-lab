@@ -831,7 +831,12 @@ class HelperBoardIme : InputMethodService() {
                     // inside one too, so the cut looks made that way (raven575, 12-07).
                     val cw = cut * unit
                     val rowLine = if (topCut) (rowViews[t.r + 1].top + gap / 2 - top).toFloat() else hgt - t.own.height.toFloat()
-                    val dh = (if (k.notchH > 0f) k.notchH * ownRow.height else rowLine).coerceIn(1f, maxOf(1f, hgt - 1f))
+                    // A cut n.h rows deep ends on a real row line (gaps counted), so a reverse-L ⏎'s foot starts where
+                    // the space row starts and doesn't run up under the ⇧ (raven575 18:47 UTC 12-07).
+                    val whole = k.notchH.toInt(); val part = k.notchH - whole
+                    val deepLine = if (topCut && whole >= 1 && t.r + whole < rowViews.size)
+                        (rowViews[t.r + whole].top + gap / 2 - top) + part * rowViews[t.r + whole].height else null
+                    val dh = (deepLine ?: if (k.notchH > 0f) k.notchH * ownRow.height else rowLine).coerceIn(1f, maxOf(1f, hgt - 1f))
                     val wf = w.toFloat(); val hf = hgt.toFloat()
                     val pts = mutableListOf(0f to 0f, wf to 0f, wf to hf, 0f to hf)
                     val (ci, swap) = when (k.notchAt) {
@@ -844,6 +849,7 @@ class HelperBoardIme : InputMethodService() {
                     val x0 = if (leftCut) 0f else wf - cw
                     t.view.notch = if (topCut) android.graphics.RectF(x0, 0f, x0 + cw, dh) else android.graphics.RectF(x0, hf - dh, x0 + cw, hf)
                     t.view.shape = roundedShape(pts, minOf(KeyLook.dp(this, 8).toFloat(), cw / 2, dh / 2))
+                    t.view.invalidate() // redraw so the icon moves out of the cut into the L's corner
                 }
                 if (k.dx != 0f || k.dy != 0f) {
                     t.view.translationX = k.dx * unit

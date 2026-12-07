@@ -90,7 +90,9 @@ class KeyText(context: Context) : TextView(context) {
                 size = maxOf(smallest, size * 0.9f)
             }
         }
-        if (label in ICONS) drawIcon(canvas, label, cx, cy, minOf(w, h) * 0.24f)
+        // An L key's icon is sized to the L's arms, not the whole box, so it fits in the corner.
+        val iconR = notch?.let { minOf(w - it.width(), h - it.height()) * 0.24f } ?: (minOf(w, h) * 0.24f)
+        if (label in ICONS) drawIcon(canvas, label, cx, cy, iconR)
         else canvas.drawText(label, lx, ly, p)
         if (mark != null) {
             val x = mx; val y = my
