@@ -54,14 +54,26 @@ class KeyText(context: Context) : TextView(context) {
         p.textAlign = Paint.Align.CENTER
         val w = width.toFloat(); val h = height.toFloat()
         val label = text.toString()
+        val lx = w / 2 + face.lx * w; val ly = h / 2 + face.ly * h - (p.descent() + p.ascent()) / 2
         if (label in ICONS) drawIcon(canvas, label, w / 2 + face.lx * w, h / 2 + face.ly * h, minOf(w, h) * 0.24f)
-        else canvas.drawText(label, w / 2 + face.lx * w, h / 2 + face.ly * h - (p.descent() + p.ascent()) / 2, p)
+        else canvas.drawText(label, lx, ly, p)
+        // Where the letter's ink sits, so the hold mark can stay clear of it on narrow keys (cover screen, 12-07).
+        val letter = if (label in ICONS) { val r = minOf(w, h) * 0.24f * 1.3f; RectF(w / 2 + face.lx * w - r, h / 2 + face.ly * h - r, w / 2 + face.lx * w + r, h / 2 + face.ly * h + r) }
+        else { p.getTextBounds(label, 0, label.length, ink); val half = p.measureText(label) / 2
+            RectF(lx - half + ink.left, ly + ink.top, lx - half + ink.right, ly + ink.bottom) }
         holdMark?.let { mark ->
             hintPaint.typeface = p.typeface
             hintPaint.textSize = p.textSize * 0.5f
             hintPaint.getTextBounds(mark, 0, mark.length, ink)
-            val x = face.hx * w - ink.exactCenterX()
-            val y = face.hy * h - ink.exactCenterY()
+            var x = face.hx * w - ink.exactCenterX()
+            var y = face.hy * h - ink.exactCenterY()
+            // On a narrow key the mark can land on the letter: then it moves to the key's top right corner.
+            val gap = resources.displayMetrics.density * 2
+            val mark0 = RectF(x + ink.left - gap, y + ink.top - gap, x + ink.right + gap, y + ink.bottom + gap)
+            if (RectF.intersects(mark0, letter)) {
+                x = w - gap * 2 - ink.right
+                y = gap * 2 - ink.top
+            }
             val darkKey = luminance(currentTextColor) > 0.5 // light writing = dark key
             val line = maxOf(1f, resources.displayMetrics.density * 0.75f)
             // The edge line first, nudged down (dark key) or up (light key), then the fill on top.
