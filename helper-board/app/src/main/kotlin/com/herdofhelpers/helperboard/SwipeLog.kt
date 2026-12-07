@@ -18,12 +18,12 @@ class SwipeLog(context: Context) {
     var awaitingRetype = false; private set
 
     /** A new swipe: [path] in keyboard-relative points (0..1 across, 0..1 down), with the keyboard's size in px. */
-    fun swiped(path: List<Pt>, width: Int, height: Int, layout: String, guess: String, others: List<String>) {
+    fun swiped(path: List<Pt>, width: Int, height: Int, layout: String, guess: String, others: List<String>, ms: Long = -1) {
         flush()
         pending = JSONObject().apply {
             put("when", java.time.Instant.now().toString()); put("layout", layout); put("kbW", width); put("kbH", height)
             put("path", JSONArray().apply { path.forEach { put(JSONArray().put(round(it.x)).put(round(it.y))) } })
-            put("guess", guess); put("others", JSONArray(others))
+            put("guess", guess); put("others", JSONArray(others)); if (ms >= 0) put("ms", ms)
         }
     }
 

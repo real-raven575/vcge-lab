@@ -19,11 +19,14 @@ class SwipeDecoder(private val keys: Map<Char, Pt>, private val keyWidth: Float,
      * otherwise"). [taught] maps a first guess to the word you picked instead last time: when that word fits too,
      * it comes first.
      */
-    fun decode(path: List<Pt>, max: Int = 4, taught: Map<String, String> = emptyMap()): List<String> {
+    fun decode(path: List<Pt>, max: Int = 4, taught: Map<String, String> = emptyMap(), offset: Pt = Pt(0f, 0f)): List<String> {
         if (path.size < 2 || keyWidth <= 0f) return emptyList()
-        val user = resample(path)
-        val start = nearestKeys(path.first(), 3)
-        val end = nearestKeys(path.last(), 3)
+        // Thumbs land a little off the key's middle, the same way each time: [offset] (in key widths) is where this
+        // person's swipes start and end compared with the letters they meant, learned from swipes they kept.
+        val moved = if (offset.x == 0f && offset.y == 0f) path else path.map { Pt(it.x - offset.x * keyWidth, it.y - offset.y * keyWidth) }
+        val user = resample(moved)
+        val start = nearestKeys(moved.first(), 3)
+        val end = nearestKeys(moved.last(), 3)
         class Fit(val word: String, val rank: Int, val location: Double, val score: Double)
         val scored = ArrayList<Fit>()
         val plains = list.plainWords
@@ -43,13 +46,31 @@ class SwipeDecoder(private val keys: Map<Char, Pt>, private val keyWidth: Float,
         val bestFit = scored.minOf { it.location }
         val common = scored.filter { it.location <= bestFit + CLOSE }.minByOrNull { it.rank }!!
         val ordered = (listOf(common) + scored.sortedBy { it.score }.filter { it !== common }).map { it.word }
-        val pick = taught[ordered[0].lowercase()]?.let { t -> ordered.firstOrNull { it.equals(t, ignoreCase = true) } }
+        // A taught word only wins when it fits this swipe about as well as the best one. (raven575 12-07: "not" and
+        // "bit" each taught to the other kept swapping places, whichever key the swipe started on.)
+        val pick = taught[ordered[0].lowercase()]?.let { t -> scored.firstOrNull { it.word.equals(t, ignoreCase = true) && it.location <= bestFit + TAUGHT_CLOSE }?.word }
         return (if (pick != null) listOf(pick) + ordered.filter { it != pick } else ordered).take(max)
     }
 
     companion object {
         /** How much worse (in key widths, on average along the path) a common word's fit may be and still come first. */
         const val CLOSE = 0.3
+        /** How much worse a taught word's fit may be and still come first. */
+        const val TAUGHT_CLOSE = 0.12
+        /** The furthest a learned touch offset may move a swipe, in key widths. */
+        const val MAX_OFFSET = 0.4f
+    }
+
+    /**
+     * Where this swipe started and ended compared with the first and last letters of [word] (the word the person
+     * kept), in key widths, or null when [word] has a letter that isn't on the board.
+     */
+    fun touchOffset(path: List<Pt>, word: String): Pt? {
+        if (path.size < 2 || keyWidth <= 0f) return null
+        val letters = WordList.plain(word).replace("'", "")
+        if (letters.length < 2) return null
+        val a = keys[letters.first()] ?: return null; val b = keys[letters.last()] ?: return null
+        return Pt(((path.first().x - a.x) + (path.last().x - b.x)) / 2 / keyWidth, ((path.first().y - a.y) + (path.last().y - b.y)) / 2 / keyWidth)
     }
 
     /** The key-centre path for a word; double letters ("ll") draw one point. */

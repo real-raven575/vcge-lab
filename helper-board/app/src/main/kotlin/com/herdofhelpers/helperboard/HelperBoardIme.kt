@@ -993,7 +993,11 @@ class HelperBoardIme : InputMethodService() {
                     if (swiping && prefs.swipeTrail) trail?.add(sx, sy)
                     if (!swiping) {
                         val dx = sx - swipePath[0].x; val dy = sy - swipePath[0].y
-                        if (Math.hypot(dx.toDouble(), dy.toDouble()) > (if (fanFrame != null) minOf(v.width, v.height) else v.width) * 0.6) {
+                        val moved = Math.hypot(dx.toDouble(), dy.toDouble()); val unit = if (fanFrame != null) minOf(v.width, v.height) else v.width
+                        // A hold needs a still finger: once it starts to travel, the hold list can't open in the middle
+                        // of a swipe (raven575 12-07: swipes after a word were sometimes missed).
+                        if (moved > unit * 0.25) v.cancelLongPress()
+                        if (moved > unit * 0.45) {
                             swiping = true; v.cancelLongPress(); v.isPressed = false; hidePreview()
                             if (testing) TypingTest.log.becameSwipe()
                             if (prefs.swipeTrail) trail?.let { t -> t.color = p.accent; t.clear(); swipePath.forEach { pt -> t.add(pt.x, pt.y) } }
@@ -1443,6 +1447,7 @@ class HelperBoardIme : InputMethodService() {
 
     private fun autocorrectBeforeSpace(ic: android.view.inputmethod.InputConnection) {
         val word = typed.toString(); typed.clear(); lastFix = null
+        if (word.isEmpty()) confirmSwipe() else pendingSwipe = null
         if (logSwipes()) { if (swipeLog.awaitingRetype && word.isNotEmpty()) swipeLog.retyped(word) else if (!swipeLog.awaitingRetype) swipeLog.kept() }
         if (!prefs.autocorrect || !autocorrectAllowed() || word.isEmpty()) return
         val before = PersonalDictionary.currentWord(ic.getTextBeforeCursor(40, 0) ?: "")
@@ -1472,7 +1477,25 @@ class HelperBoardIme : InputMethodService() {
         return true
     }
 
+    /** The last swipe's path and keys, until we know which word it meant; teaches [Prefs.swipeOffset]. */
+    private var pendingSwipe: Pair<List<Pt>, SwipeDecoder>? = null
+
+    /** The last swipe's word stood (you went on typing): learn from it. */
+    private fun confirmSwipe() { lastSwiped?.let { learnSwipe(it) }; pendingSwipe = null }
+
+    /** Moves the learned touch offset a fifth of the way toward where this swipe landed. Never in private boxes. */
+    private fun learnSwipe(word: String) {
+        val (path, dec) = pendingSwipe ?: return
+        pendingSwipe = null
+        if (policy.isPrivate) return
+        val o = dec.touchOffset(path, word) ?: return
+        if (Math.abs(o.x) > 1f || Math.abs(o.y) > 1f) return // started or ended on another key on purpose: not a thumb habit
+        val m = SwipeDecoder.MAX_OFFSET; val old = prefs.swipeOffset
+        prefs.swipeOffset = Pt((old.x + (o.x - old.x) * 0.2f).coerceIn(-m, m), (old.y + (o.y - old.y) * 0.2f).coerceIn(-m, m))
+    }
+
     private fun finishSwipe() {
+        confirmSwipe()
         val list = words ?: return
         val path = ArrayList(swipePath)
         val centres = HashMap<Char, Pt>()
@@ -1483,8 +1506,12 @@ class HelperBoardIme : InputMethodService() {
         val keyWidth = widths / centres.size
         val caps = shift.state != com.herdofhelpers.helperboard.core.Shift.OFF
         val taught = prefs.swipeTaught
+        val offset = prefs.swipeOffset
         Thread {
-            val found = runCatching { SwipeDecoder(centres, keyWidth, list).decode(path, max = 6, taught = taught) }.getOrDefault(emptyList())  // best word + 5 others to pick from (raven575 11-23)
+            val began = SystemClock.uptimeMillis()
+            val dec = SwipeDecoder(centres, keyWidth, list)
+            val found = runCatching { dec.decode(path, max = 6, taught = taught, offset = offset) }.getOrDefault(emptyList())  // best word + 5 others to pick from (raven575 11-23)
+            val ms = SystemClock.uptimeMillis() - began
             main.post {
                 if (testing) TypingTest.log.swiped(found)
                 val ic = currentInputConnection ?: return@post
@@ -1496,12 +1523,13 @@ class HelperBoardIme : InputMethodService() {
                 ic.commitText(gap + word, 1)
                 typed.clear(); lastFix = null
                 lastSwiped = word
+                pendingSwipe = path to dec
                 if (logSwipes()) frameView?.let { f ->
                     val o = IntArray(2); f.getLocationOnScreen(o)
                     val w = f.width.coerceAtLeast(1); val h = f.height.coerceAtLeast(1)
                     val rel = path.map { Pt((it.x - o[0]) / w, (it.y - o[1]) / h) }
                     if (swipeLog.awaitingRetype) swipeLog.retyped(found[0])
-                    swipeLog.swiped(rel, w, h, prefs.layoutStyle.name, found[0], found.drop(1))
+                    swipeLog.swiped(rel, w, h, prefs.layoutStyle.name, found[0], found.drop(1), ms)
                 }
                 swipeAlternatives = found.drop(1).map { style(it) }
                 if (shift.state == com.herdofhelpers.helperboard.core.Shift.ONCE) shift.afterLetter()
@@ -1528,6 +1556,7 @@ class HelperBoardIme : InputMethodService() {
         if (!before.endsWith(swiped)) return false
         ic.deleteSurroundingText(swiped.length, 0)
         if (logSwipes()) swipeLog.deleted()
+        pendingSwipe = null
         lastSwiped = null; swipeAlternatives = emptyList(); typed.clear()
         main.post { updateAutoCap(); refresh() }
         return true
@@ -1538,6 +1567,7 @@ class HelperBoardIme : InputMethodService() {
         val before = ic.getTextBeforeCursor(swiped.length, 0)?.toString()
         if (before == swiped) {
             ic.deleteSurroundingText(swiped.length, 0); ic.commitText(with, 1); if (logSwipes()) swipeLog.picked(with)
+            learnSwipe(with)
             // Remember the pick, so the same swipe offers this word first next time (never in private boxes).
             if (!policy.isPrivate) prefs.swipeTaught = (prefs.swipeTaught - swiped.lowercase()) + (swiped.lowercase() to with.lowercase())
         }

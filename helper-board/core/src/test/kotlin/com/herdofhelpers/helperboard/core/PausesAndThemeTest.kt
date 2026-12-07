@@ -309,6 +309,33 @@ class WordsTest {
         assertTrue(dd.x > 0)
     }
 
+    @Test fun aTaughtWordOnlyWinsWhenTheSwipeFitsIt() {
+        val keys = HashMap<Char, Pt>()
+        listOf("qwertyuiop" to 0f, "asdfghjkl" to 25f, "zxcvbnm" to 75f).forEachIndexed { r, (row, off) ->
+            row.forEachIndexed { c, ch -> keys[ch] = Pt(off + c * 100f + 50f, r * 100f + 50f) }
+        }
+        val d = SwipeDecoder(keys, 100f, en)
+        // raven575 12-07: "not" taught as "bit" and "bit" taught as "not" kept swapping. A swipe from the middle of n
+        // is "not", whatever was taught.
+        val n = keys['n']!!; val o = keys['o']!!; val t = keys['t']!!
+        val path = listOf(n, Pt((n.x + o.x) / 2, (n.y + o.y) / 2), o, Pt((o.x + t.x) / 2, o.y), t)
+        assertEquals("not", d.decode(path, max = 6, taught = mapOf("not" to "bit")).first())
+    }
+
+    @Test fun aLearnedTouchOffsetMovesTheSwipeBackOntoItsKeys() {
+        val keys = HashMap<Char, Pt>()
+        listOf("qwertyuiop" to 0f, "asdfghjkl" to 25f, "zxcvbnm" to 75f).forEachIndexed { r, (row, off) ->
+            row.forEachIndexed { c, ch -> keys[ch] = Pt(off + c * 100f + 50f, r * 100f + 50f) }
+        }
+        val d = SwipeDecoder(keys, 100f, en)
+        // A thumb that lands 0.35 of a key low and right on every letter of "see".
+        val path = "see".map { keys[it]!! }.map { Pt(it.x + 35f, it.y + 35f) }
+        val off = d.touchOffset(path, "see")!!
+        assertEquals(0.35f, off.x, 0.01f); assertEquals(0.35f, off.y, 0.01f)
+        assertEquals("see", d.decode(path, max = 6, offset = off).first())
+        assertEquals(null, d.touchOffset(path, "é"))
+    }
+
     @Test fun wordListSuggestsCommonWordsFirst() {
         assertEquals("the", en.words.first())
         assertTrue(en.complete("hel").contains("help"))

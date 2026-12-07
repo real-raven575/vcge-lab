@@ -1,5 +1,6 @@
 package com.herdofhelpers.helperboard
 
+import com.herdofhelpers.helperboard.core.Pt
 import android.content.Context
 import com.herdofhelpers.helperboard.core.ColourVision
 import com.herdofhelpers.helperboard.core.HerdLook
@@ -91,6 +92,11 @@ class Prefs(context: Context) {
     var swipeTaught: Map<String, String>
         get() = (sp.getString("swipeTaught", "") ?: "").lines().mapNotNull { l -> l.split('=').takeIf { it.size == 2 && it[0].isNotBlank() }?.let { it[0] to it[1] } }.toMap()
         set(v) = sp.edit().putString("swipeTaught", v.entries.toList().takeLast(300).joinToString("\n") { "${it.key}=${it.value}" }).apply()
+
+    /** Where this person's thumb lands on a swipe compared with the letter's middle, in key widths (learned). */
+    var swipeOffset: Pt
+        get() = Pt(sp.getFloat("swipeOffX", 0f), sp.getFloat("swipeOffY", 0f))
+        set(v) = sp.edit().putFloat("swipeOffX", v.x).putFloat("swipeOffY", v.y).apply()
 
     /** The one-time "Sideways board: Normal / One thumb right / left" chip was shown. */
     var sidewaysAsked: Boolean
