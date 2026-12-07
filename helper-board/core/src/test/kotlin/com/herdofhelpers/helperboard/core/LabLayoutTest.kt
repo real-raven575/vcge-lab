@@ -116,4 +116,18 @@ class LabLayoutTest {
         assertEquals(1.5f, placed[1][2].weight)
         assertEquals(2.5f, placed[0][1].weight)
     }
+
+    @Test fun keysCarryTheirOwnHoldAndCutDepthAndBigSplitsGetAPad() {
+        // raven575, 12-07: set a key's hold in the Lab, a finer L cut depth, and a 10-key pad for very big Split.
+        val t = """{"format":"helper-board-layout","version":1,"pad":"ten","rows":[
+            {"keys":[{"l":"+","o":"+","k":"CHAR","h":"="},{"l":"⏎","k":"ENTER","w":2,"s":2,"n":{"c":"tl","w":0.5,"h":0.37}}]},
+            {"keys":[{"l":"b","o":"b","k":"CHAR"},{"l":"space","o":" ","k":"SPACE","w":3}]},
+            {"keys":[{"l":"⌫","k":"BACKSPACE"}]}]}"""
+        val lab = LabLayout.parse(t).getOrThrow()
+        assertEquals("=", lab.rows[0][0].hold); assertEquals(null, lab.rows[1][0].hold)
+        assertEquals(0.35f, lab.rows[0][1].notchH, 0.001f) // 0.05 steps
+        assertTrue(lab.pad)
+        assertEquals(listOf("4", "5", "6", "*"), lab.tenKeyPad().first().map { it.label })
+        assertEquals(3, lab.tenKeyPad().size)
+    }
 }

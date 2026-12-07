@@ -212,6 +212,18 @@ class Build15Test {
         assertTrue(Alternates.forKey("space").isEmpty())
     }
 
+    @Test fun holdOrderIsSecondaryThenCapitalThenAccents() {
+        // raven575, 12-07: secondary under the thumb, then the capital, then the accents.
+        assertEquals(listOf("!", "N", "ñ"), Alternates.forKey("n").take(3))
+        assertEquals(listOf("@", "A"), Alternates.forKey("a").take(2))
+        // A Layout Lab hold wins; "" = no secondary, so the capital comes first.
+        assertEquals(listOf("~", "N"), Alternates.forKey("n", hold = "~").take(2))
+        assertEquals("H", Alternates.forKey("h", hold = "").first())
+        assertEquals("~", Alternates.hint("n", "~")); assertEquals(null, Alternates.hint("n", ""))
+        // + holds = first.
+        assertEquals("=", Alternates.forKey("+").first()); assertEquals("=", Alternates.hint("+"))
+    }
+
     @Test fun numberPadCanBePhoneOrTenKey() {
         assertEquals(listOf("1", "2", "3"), Layouts.numbers(PadLayout.PHONE)[0].take(3).map { it.label })
         assertEquals(listOf("7", "8", "9"), Layouts.numbers(PadLayout.TEN_KEY)[0].take(3).map { it.label })

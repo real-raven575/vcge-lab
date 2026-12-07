@@ -45,8 +45,21 @@ data class LabLayout(
     val cuts: List<Int?> = emptyList(),
     /** Keys (row, index) that show on both halves. */
     val both: Set<Pair<Int, Int>> = emptySet(),
+    /** Split on a very big screen gets a 10-key number pad between the halves ("pad": "ten", raven575 12-07). */
+    val pad: Boolean = false,
 ) {
     val widest: Float get() = place(rows).maxOf { slots(it) }
+
+    /** The middle pad: 7 8 9 on top, like a calculator, with / * - + down the right. As many rows as fit, up to 4. */
+    fun tenKeyPad(): List<List<Key>> {
+        fun k(c: String, w: Float = 1f) = Key(c, c, w)
+        return listOf(
+            listOf(k("7"), k("8"), k("9"), k("/")),
+            listOf(k("4"), k("5"), k("6"), k("*")),
+            listOf(k("1"), k("2"), k("3"), k("-")),
+            listOf(k("0", 2f), k("."), k("+")),
+        ).takeLast(rows.size.coerceAtMost(4))
+    }
 
     /** Where the right half starts in row [r]: the saved cut, else the first key whose middle is past half the row. */
     fun cut(r: Int): Int {
@@ -153,6 +166,8 @@ data class LabLayout(
                         turn = ((k["t"] as? Double) ?: 0.0).toFloat().coerceIn(-45f, 45f),
                         notchAt = ((k["n"] as? Map<*, *>)?.get("c") as? String)?.takeIf { it in setOf("bl", "br", "tl", "tr") },
                         notchW = (((k["n"] as? Map<*, *>)?.get("w") as? Double) ?: 0.0).toFloat().coerceIn(0f, 5f),
+                        notchH = Math.round((((k["n"] as? Map<*, *>)?.get("h") as? Double) ?: 0.0).toFloat().coerceIn(0f, 3f) * 20) / 20f,
+                        hold = (k["h"] as? String)?.take(12),
                         dx = ((k["x"] as? Double) ?: 0.0).toFloat().coerceIn(-2f, 2f),
                         dy = ((k["y"] as? Double) ?: 0.0).toFloat().coerceIn(-2f, 2f),
                     )
@@ -170,7 +185,7 @@ data class LabLayout(
             }
             LabLayout((top["name"] as? String)?.take(40) ?: "My layout", rows, heights, KeyFace.of(top["face"] as? Map<*, *>),
                 style, ((top["bend"] as? Double) ?: BEND.toDouble()).toInt().coerceIn(0, 40),
-                ((top["tilt"] as? Double)?.toFloat() ?: TILT).coerceIn(0f, 15f), cuts, both)
+                ((top["tilt"] as? Double)?.toFloat() ?: TILT).coerceIn(0f, 15f), cuts, both, top["pad"] == "ten")
         }
 
         private fun fail(why: String): Nothing = throw IllegalArgumentException(why)

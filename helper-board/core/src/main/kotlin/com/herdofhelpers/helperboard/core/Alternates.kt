@@ -19,8 +19,6 @@ object Alternates {
         .associate { (k, v) -> k.toString() to v.toString() }
     private val v22Accents = mapOf("e" to "éèêë", "y" to "ý", "u" to "úüù", "i" to "íïì", "o" to "óöò",
         "a" to "áàâä", "s" to "ß", "d" to "€£", "c" to "©", "n" to "ñ", "m" to "¿")
-    private val rowNumbers = mapOf("q" to "1", "w" to "2", "e" to "3", "r" to "4", "t" to "5", "y" to "6",
-        "u" to "7", "i" to "8", "o" to "9", "p" to "0")
     private val punctuation = mapOf(
         "," to listOf(";", ":", "„", "‚"),
         // ? and ! stay apart (tester T9): "." holds ? … ! in that order, never ! first.
@@ -38,22 +36,30 @@ object Alternates {
         "4" to listOf("$", "€", "£", "¢"), "5" to listOf("%", "‰"), "6" to listOf("^"), "7" to listOf("&"),
         "8" to listOf("*", "•", "×"), "9" to listOf("(", "[", "{", "<"), "0" to listOf(")", "]", "}", ">", "°"),
         "$" to listOf("€", "£", "¥", "¢"), "%" to listOf("‰"),
-        "*" to listOf("×", "•"), "/" to listOf("\\", "|", "÷"), "+" to listOf("±"), "=" to listOf("≠", "≈"),
+        "*" to listOf("×", "•"), "/" to listOf("\\", "|", "÷"), "+" to listOf("=", "±"), "=" to listOf("≠", "≈"),
     )
 
-    /** The small mark shown in a key's corner: what holding it types first. Only for numbers and marks. */
-    fun hint(label: String): String? =
+    /**
+     * The small mark shown in a key's corner: what holding it types first. [hold] is the key's own secondary from the
+     * Layout Lab ("" = none), which wins over the built-in one.
+     */
+    fun hint(label: String, hold: String? = null): String? = hold?.ifEmpty { null } ?: if (hold != null) null else
         if (label.length == 1 && label[0].isLetter()) first[label.lowercase()] else punctuation[label]?.firstOrNull()
 
-    /** The choices for a key whose label is [label]. [upper]: the keyboard is showing capitals right now. */
-    fun forKey(label: String, upper: Boolean = false): List<String> {
-        punctuation[label]?.let { return it }
-        if (label.length != 1 || !label[0].isLetter()) return emptyList()
+    /**
+     * The choices for a key whose label is [label]. [upper]: the keyboard is showing capitals right now.
+     * Order (raven575, 12-07): the key's secondary first, under the thumb ([hold] from the Layout Lab, else the
+     * built-in one; "" = none), then the capital (or small letter while capitals show), then every accent.
+     */
+    fun forKey(label: String, upper: Boolean = false, hold: String? = null): List<String> {
+        val own = hold?.ifEmpty { null }
+        punctuation[label]?.let { return (listOfNotNull(own) + it).distinct() }
+        if (label.length != 1 || !label[0].isLetter()) return listOfNotNull(own)
         val lower = label.lowercase()
         val other = if (upper) lower else lower.uppercase()
-        val accents = (extra[lower] ?: "").map { it.toString() }
+        val secondary = if (hold != null) own else first[lower]
+        val accents = ((v22Accents[lower] ?: "") + (extra[lower] ?: "")).map { it.toString() }
             .map { if (upper && it[0].isLetter()) it.uppercase() else it }
-        val spec = (v22Accents[lower] ?: "").map { if (upper) it.uppercase() else it.toString() }
-        return (listOfNotNull(first[lower]) + spec + listOf(other) + listOfNotNull(rowNumbers[lower]) + accents).distinct()
+        return (listOfNotNull(secondary) + listOf(other) + accents).distinct()
     }
 }

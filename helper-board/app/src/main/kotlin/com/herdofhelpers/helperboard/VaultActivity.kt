@@ -466,7 +466,8 @@ class VaultActivity : Activity() {
         val now = prefs.labLayout.takeIf { it.isNotBlank() }?.let { com.herdofhelpers.helperboard.core.LabLayout.parse(it).getOrNull() }
         page.addView(TextView(this).apply {
             text = "Use my own key layout. Make one in the Layout Lab page, tap Copy code there, then paste it here. " +
-                "It changes the letters page only. Now using: " + (now?.name ?: "Helper Board standard")
+                "It changes the letters page only. The small and big screens each keep their own. " +
+                "Now using on the " + prefs.screenName.substringBefore(",") + ": " + (now?.name ?: "Helper Board standard")
             textSize = 15f; setTextColor(pal.text); setPadding(0, dp(8), 0, 0)
         })
         val box = android.widget.EditText(this).apply {
@@ -474,10 +475,16 @@ class VaultActivity : Activity() {
         }
         page.addView(box)
         val row = FlowRow(this)
-        row.addView(smallButton("Use this layout") {
+        row.addView(smallButton("Use on this screen") {
             val code = box.text.toString()
             com.herdofhelpers.helperboard.core.LabLayout.parse(code)
-                .onSuccess { prefs.labLayout = code; toast("Using " + it.name); build() }
+                .onSuccess { prefs.labLayout = code; toast("Using " + it.name + " on the " + prefs.screenName.substringBefore(",")); build() }
+                .onFailure { toast(it.message ?: "That code can't be used.") }
+        })
+        row.addView(smallButton("Use on both screens") {
+            val code = box.text.toString()
+            com.herdofhelpers.helperboard.core.LabLayout.parse(code)
+                .onSuccess { prefs.setLabLayoutEverywhere(code); toast("Using " + it.name + " on both screens"); build() }
                 .onFailure { toast(it.message ?: "That code can't be used.") }
         })
         if (now != null) row.addView(smallButton("Back to standard") { prefs.labLayout = ""; toast("Standard keys"); build() })

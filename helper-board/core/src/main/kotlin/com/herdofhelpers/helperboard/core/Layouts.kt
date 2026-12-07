@@ -51,6 +51,10 @@ data class Key(
     val notchAt: String? = null, val notchW: Float = 0f,
     /** Layout Lab: a nudge off the key's place, in letter widths ([dx]) and row heights ([dy]). */
     val dx: Float = 0f, val dy: Float = 0f,
+    /** Layout Lab: how deep an L cut goes, in rows, in 0.05 steps (0 = down to the row line, as before). */
+    val notchH: Float = 0f,
+    /** Layout Lab: what holding the key types first (its secondary); null = the built-in one, "" = none. */
+    val hold: String? = null,
 )
 
 /**
@@ -60,14 +64,14 @@ data class Key(
 object Layouts {
     const val SPACE_WEIGHT = 4f
 
-    /** Modes shown on the always-visible strip above the keys. */
+    /** Every page, plus ⚙ 🌐 ⌄: once a strip above the keys, now the pop-up from holding 123 / ABC (raven575, 12-07). */
     val MODE_STRIP = listOf(
         Key("ABC", kind = KeyKind.MODE_ABC),
         Key("123", kind = KeyKind.MODE_NUMBERS),
         Key("#+=", kind = KeyKind.MODE_SYMBOLS),
         // Emoji one tap away (raven575, 11-20); the user can hide this tab in settings.
         Key("😀", kind = KeyKind.MODE_EMOJI, weight = 0.7f),
-        Key("🎙 Takes", kind = KeyKind.MODE_TAKES),
+        Key("🗂 Takes", kind = KeyKind.MODE_TAKES),
         // One tap straight to Helper Board's own settings (first phone test: the phone's keyboard menu is a maze).
         Key("⚙", kind = KeyKind.SETTINGS, weight = 0.6f),
         // The phone's own switch and hide buttons, inside the keyboard, so the phone's bar under it can be turned off.
@@ -108,7 +112,7 @@ object Layouts {
         val first = items.firstOrNull() ?: "✦"
         return Key("✦$first", first, MULTI_WEIGHT, KeyKind.MULTI)
     }
-    val DEFAULT_MULTI = listOf("(", ")", ":", ";", ":)", "#", "&", "*", "…")
+    val DEFAULT_MULTI = listOf("(", ")", ":", ";", ":)", "#", "&", "*", "…", "~", "´", "`") // ~ and accents: raven575, 12-07
 
     /** Every letter row adds up to the same width, so letters are the same size in every row (raven575, 11-21). */
     const val LETTER_ROW_UNITS = 12.9f

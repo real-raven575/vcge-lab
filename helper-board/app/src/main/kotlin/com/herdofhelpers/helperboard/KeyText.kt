@@ -54,7 +54,8 @@ class KeyText(context: Context) : TextView(context) {
         p.textAlign = Paint.Align.CENTER
         val w = width.toFloat(); val h = height.toFloat()
         val label = text.toString()
-        canvas.drawText(label, w / 2 + face.lx * w, h / 2 + face.ly * h - (p.descent() + p.ascent()) / 2, p)
+        if (label in ICONS) drawIcon(canvas, label, w / 2 + face.lx * w, h / 2 + face.ly * h, minOf(w, h) * 0.24f)
+        else canvas.drawText(label, w / 2 + face.lx * w, h / 2 + face.ly * h - (p.descent() + p.ascent()) / 2, p)
         holdMark?.let { mark ->
             hintPaint.typeface = p.typeface
             hintPaint.textSize = p.textSize * 0.5f
@@ -70,6 +71,57 @@ class KeyText(context: Context) : TextView(context) {
             canvas.drawText(mark, x, y, hintPaint)
         }
     }
+
+    // Bold drawn icons for ⇧ ↶ ⌫ ⏎ ⇥ (raven575, 12-07: the font's thin arrows were hard to read).
+    private val iconPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
+    private val icon = Path()
+
+    private fun drawIcon(canvas: Canvas, label: String, cx: Float, cy: Float, r: Float) {
+        val ip = iconPaint
+        ip.color = currentTextColor; ip.strokeWidth = r * 0.24f; ip.style = Paint.Style.STROKE
+        val path = icon; path.reset()
+        fun m(x: Float, y: Float) = path.moveTo(cx + x * r, cy + y * r)
+        fun l(x: Float, y: Float) = path.lineTo(cx + x * r, cy + y * r)
+        fun c(x1: Float, y1: Float, x2: Float, y2: Float, x: Float, y: Float) =
+            path.cubicTo(cx + x1 * r, cy + y1 * r, cx + x2 * r, cy + y2 * r, cx + x * r, cy + y * r)
+        when (label) {
+            "⇧", "⬆", "⇪" -> {
+                val top = if (label == "⇪") -1.1f else -0.95f
+                val foot = if (label == "⇪") 0.45f else 0.85f
+                m(0f, top); l(0.95f, top + 1f); l(0.45f, top + 1f); l(0.45f, foot); l(-0.45f, foot); l(-0.45f, top + 1f); l(-0.95f, top + 1f); path.close()
+                if (label != "⇧") { ip.style = Paint.Style.FILL_AND_STROKE }
+                if (label == "⇪") { canvas.drawPath(path, ip); path.reset(); ip.style = Paint.Style.STROKE; m(-0.5f, 0.95f); l(0.5f, 0.95f) }
+            }
+            "↶", "↷" -> {
+                val f = if (label == "↶") 1f else -1f
+                m(-0.85f * f, -0.35f); l(0.15f * f, -0.35f); c(1f * f, -0.35f, 1f * f, 0.85f, 0.15f * f, 0.85f); l(-0.3f * f, 0.85f)
+                m(-0.4f * f, -0.8f); l(-0.85f * f, -0.35f); l(-0.4f * f, 0.1f)
+            }
+            "⌫" -> {
+                m(-1.1f, 0f); l(-0.5f, -0.75f); l(1.05f, -0.75f); l(1.05f, 0.75f); l(-0.5f, 0.75f); path.close()
+                m(-0.05f, -0.3f); l(0.55f, 0.3f); m(-0.05f, 0.3f); l(0.55f, -0.3f)
+            }
+            "⏎" -> {
+                m(0.85f, -0.8f); l(0.85f, 0.3f); l(-0.85f, 0.3f)
+                m(-0.4f, -0.15f); l(-0.85f, 0.3f); l(-0.4f, 0.75f)
+            }
+            "🎙" -> {
+                // A plain microphone: filled head, the cradle under it, a stand and a foot (raven575, 12-07).
+                ip.style = Paint.Style.FILL
+                canvas.drawRoundRect(cx - 0.38f * r, cy - 1.05f * r, cx + 0.38f * r, cy + 0.3f * r, 0.38f * r, 0.38f * r, ip)
+                ip.style = Paint.Style.STROKE
+                path.addArc(cx - 0.72f * r, cy - 0.75f * r, cx + 0.72f * r, cy + 0.65f * r, 0f, 180f)
+                m(0f, 0.65f); l(0f, 1f); m(-0.42f, 1f); l(0.42f, 1f)
+            }
+            "⇥" -> {
+                m(-0.95f, 0f); l(0.6f, 0f); m(0.15f, -0.45f); l(0.6f, 0f); l(0.15f, 0.45f)
+                m(0.95f, -0.65f); l(0.95f, 0.65f)
+            }
+        }
+        canvas.drawPath(path, ip)
+    }
+
+    private companion object { val ICONS = setOf("⇧", "⬆", "⇪", "↶", "↷", "⌫", "⏎", "⇥", "🎙") }
 
     private fun luminance(c: Int) = (0.299 * Color.red(c) + 0.587 * Color.green(c) + 0.114 * Color.blue(c)) / 255.0
     private fun withAlpha(c: Int, a: Float) = Color.argb((a * 255).toInt(), Color.red(c), Color.green(c), Color.blue(c))

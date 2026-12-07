@@ -170,7 +170,10 @@ class HelperBoardIme : InputMethodService() {
         val pad = KeyLook.dp(this, 4)
         r.setPadding(pad, pad, pad, pad)
 
-        r.addView(modeStrip())
+        // No mode strip any more (raven575, 12-07): hold 123 (or ABC) for numbers, symbols, letters, emoji, takes and ⚙.
+        // That leaves the whole top strip for the status and suggestions.
+        labNow = if (emojiQuery == null && mode == Mode.ABC && prefs.labLayout.isNotBlank())
+            com.herdofhelpers.helperboard.core.LabLayout.parse(prefs.labLayout).getOrNull() else null
         // The first time the phone turns sideways, offer the one-thumb board once. Ignoring it keeps the normal board.
         if (sidewaysNow && mode == Mode.ABC && !prefs.sidewaysAsked) { prefs.sidewaysAsked = true; sidewaysOffer = true }
         if (sidewaysOffer && sidewaysNow && mode == Mode.ABC) r.addView(sidewaysOfferRow())
@@ -182,8 +185,7 @@ class HelperBoardIme : InputMethodService() {
         else Layouts.forMode(mode, prefs.numberStyle, pad = prefs.padLayout, multi = prefs.multiKeyItems, coder = prefs.coderKeys,
             style = prefs.layoutStyle, spanish = prefs.language.startsWith("es"))
         face = com.herdofhelpers.helperboard.core.KeyFace()
-        val lab = if (emojiQuery == null && mode == Mode.ABC && prefs.labLayout.isNotBlank())
-            com.herdofhelpers.helperboard.core.LabLayout.parse(prefs.labLayout).getOrNull() else null
+        val lab = labNow
         arcViews.clear(); baseTurn.clear(); baseShiftY.clear(); arcPadded = false; arcDp = com.herdofhelpers.helperboard.core.LabLayout.BEND
         if (lab != null) {
             // A Lab layout can name its own style (plain, Arc, Split); otherwise it follows the one picked in Settings.
@@ -191,7 +193,9 @@ class HelperBoardIme : InputMethodService() {
             val labStyle = lab.style ?: prefs.layoutStyle
             if (labStyle == com.herdofhelpers.helperboard.core.LayoutStyle.SPLIT && prefs.wideScreen) {
                 val (lRows, rRows) = lab.halves()
-                r.addView(splitBoard(lRows to rRows, lab.tiltDeg, lab.heightsDp)); refreshSuggestions(); return
+                // A very big screen (840 dp and up: a tablet, or a big fold sideways) also gets the 10-key pad in the middle.
+                val pad = if (lab.pad && resources.configuration.screenWidthDp >= 840) lab.tenKeyPad() else null
+                r.addView(splitBoard(lRows to rRows, lab.tiltDeg, lab.heightsDp, pad)); refreshSuggestions(); return
             }
             arcing = labStyle == com.herdofhelpers.helperboard.core.LayoutStyle.ARC && lab.bendDp > 0
             arcDp = lab.bendDp
@@ -256,10 +260,12 @@ class HelperBoardIme : InputMethodService() {
      * Split, for wide screens: two halves, each 42% of the width, pinned at their outer bottom corners and tilted 8°
      * with the inner ends lower. The middle keys are on both halves. Room is left underneath for the tilt.
      */
-    private fun splitBoard(halves: Pair<List<List<Key>>, List<List<Key>>>, tilt: Float = 8f, heightsDp: List<Int>? = null): View {
+    private fun splitBoard(halves: Pair<List<List<Key>>, List<List<Key>>>, tilt: Float = 8f, heightsDp: List<Int>? = null,
+                           pad: List<List<Key>>? = null): View {
         val (lRows, rRows) = halves
         val width = (root?.width?.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels) - KeyLook.dp(this, 8)
-        val halfW = (width * 0.42f).toInt()
+        // With the 10-key pad: halves 36% each and the pad 24% in the middle, its rows lined up with the bottom rows.
+        val halfW = (width * (if (pad != null) 0.36f else 0.42f)).toInt()
         val drop = (halfW * Math.sin(Math.toRadians(tilt.toDouble()))).toInt()
         val box = FrameLayout(this).apply { setPadding(0, 0, 0, drop) }
         fun half(rows: List<List<Key>>, gravity: Int, angle: Float, pivotAtRight: Boolean) {
@@ -274,6 +280,11 @@ class HelperBoardIme : InputMethodService() {
         }
         half(lRows, Gravity.START, tilt, pivotAtRight = false)
         half(rRows, Gravity.END, -tilt, pivotAtRight = true)
+        if (pad != null) {
+            val heights = (heightsDp ?: List(pad.size) { prefs.keyHeightDp }).takeLast(pad.size)
+            box.addView(labBoard(pad, heights, 4f), FrameLayout.LayoutParams((width * 0.22f).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM).apply { bottomMargin = 0 })
+        }
         return box
     }
 
@@ -422,29 +433,21 @@ class HelperBoardIme : InputMethodService() {
         root?.post { render() }
     }
 
-    private fun modeStrip(): View {
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        for (k in Layouts.modeStrip(prefs.showEmoji, prefs.showSystemKeys)) {
-            val active = when (k.kind) {
-                KeyKind.MODE_ABC -> mode == Mode.ABC
-                KeyKind.MODE_NUMBERS -> mode == Mode.NUMBERS
-                KeyKind.MODE_SYMBOLS -> mode == Mode.SYMBOLS
-                KeyKind.MODE_TAKES -> mode == Mode.TAKES
-                KeyKind.MODE_EMOJI -> mode == Mode.EMOJI
-                else -> false
-            }
-            val c = chip(k.label, active) { onKey(k) }.apply {
-                setPadding(0, 0, 0, 0)
-                // One line that shrinks to fit, so "🎙 Takes" never wraps and gets cut off on a narrow phone.
-                maxLines = 1
-                setAutoSizeTextTypeUniformWithConfiguration(9, 14, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
-                if (k.kind == KeyKind.MODE_NUMBERS) setOnLongClickListener { openSettings(); true }
-            }
-            row.addView(c, LinearLayout.LayoutParams(0, KeyLook.dp(this, 32), k.weight).apply {
-                setMargins(KeyLook.dp(this@HelperBoardIme, 2), 0, KeyLook.dp(this@HelperBoardIme, 2), KeyLook.dp(this@HelperBoardIme, 4))
-            })
-        }
-        return row
+    /** The Layout Lab layout on screen now, if any (read once per render). */
+    private var labNow: com.herdofhelpers.helperboard.core.LabLayout? = null
+
+    /**
+     * Hold 123 / ABC / #+= (raven575, 12-07): one pop-up with every page and ⚙ Settings, which sits first, right under
+     * the thumb, so Settings is one hold-and-lift away. Slide to another choice and lift, as with any hold list.
+     */
+    private fun showModeMenu(tv: View, p: com.herdofhelpers.helperboard.core.HerdPalette) {
+        val here = when (mode) { Mode.ABC -> KeyKind.MODE_ABC; Mode.NUMBERS -> KeyKind.MODE_NUMBERS; Mode.SYMBOLS -> KeyKind.MODE_SYMBOLS
+            Mode.TAKES -> KeyKind.MODE_TAKES; Mode.EMOJI -> KeyKind.MODE_EMOJI }
+        val keys = Layouts.modeStrip(prefs.showEmoji, showSystemKeys = true).filter { it.kind != here }
+            .sortedBy { if (it.kind == KeyKind.SETTINGS) 0 else 1 }
+        val actions = LinkedHashMap<String, () -> Unit>()
+        for (k in keys) actions[k.label] = { onKey(k) }
+        hidePreview(); showAlternates(tv, actions.keys.toList(), p); altActions = actions; buzz(tv)
     }
 
     private fun suggestionBar(): View {
@@ -456,13 +459,16 @@ class HelperBoardIme : InputMethodService() {
         }
         val h = KeyLook.dp(this, 30)
         // v2.2 layouts have no ↶ or 🎙 in the bottom row: they sit at the right end of this strip instead.
-        if (prefs.layoutStyle == com.herdofhelpers.helperboard.core.LayoutStyle.CLASSIC || mode != Mode.ABC)
+        // A Lab layout with its own ↶ and 🎙 (raven575's, by the space bar) leaves the strip whole for suggestions.
+        val onBoard = labNow?.rows?.flatten()?.map { it.kind }?.toSet() ?: emptySet()
+        val extras = listOf(Key("↶", kind = KeyKind.UNDO) to 40, Key("🎙", kind = KeyKind.MIC) to 64).filter { it.first.kind !in onBoard }
+        if (prefs.layoutStyle == com.herdofhelpers.helperboard.core.LayoutStyle.CLASSIC || mode != Mode.ABC || extras.isEmpty())
             return scroll.apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, h) }
         return LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, h)
             addView(scroll, LinearLayout.LayoutParams(0, h, 1f))
-            for ((k, w) in listOf(Key("↶", kind = KeyKind.UNDO) to 40, Key("🎙", kind = KeyKind.MIC) to 64))
+            for ((k, w) in extras)
                 addView(keyView(k), LinearLayout.LayoutParams(KeyLook.dp(this@HelperBoardIme, w), h).apply {
                     setMargins(KeyLook.dp(this@HelperBoardIme, 2), 0, KeyLook.dp(this@HelperBoardIme, 2), 0)
                 })
@@ -700,6 +706,29 @@ class HelperBoardIme : InputMethodService() {
         }
     }
 
+    /** A closed outline through [pts] with each corner rounded by [r] (an L-shaped key). */
+    private val ARC_KINDS = setOf(KeyKind.CHAR, KeyKind.MULTI, KeyKind.CAPS_LOCK, KeyKind.SHIFT, KeyKind.BACKSPACE,
+        KeyKind.ENTER, KeyKind.TAB, KeyKind.UNDO)
+
+    private fun roundedShape(pts: List<Pair<Float, Float>>, r: Float): android.graphics.Path {
+        val path = android.graphics.Path()
+        val n = pts.size
+        fun toward(a: Pair<Float, Float>, b: Pair<Float, Float>): Pair<Float, Float> {
+            val dx = b.first - a.first; val dy = b.second - a.second
+            val len = Math.hypot(dx.toDouble(), dy.toDouble()).toFloat().coerceAtLeast(0.001f)
+            val d = minOf(r, len / 2)
+            return (a.first + dx / len * d) to (a.second + dy / len * d)
+        }
+        for (i in 0 until n) {
+            val prev = pts[(i + n - 1) % n]; val cur = pts[i]; val next = pts[(i + 1) % n]
+            val a = toward(cur, prev); val b = toward(cur, next)
+            if (i == 0) path.moveTo(a.first, a.second) else path.lineTo(a.first, a.second)
+            path.quadTo(cur.first, cur.second, b.first, b.second)
+        }
+        path.close()
+        return path
+    }
+
     /** [rowDp] and [fullUnits] come from a Layout Lab layout: its row height, and the widest row so short rows end in space. */
     private fun keyRow(keys: List<Key>, rowDp: Int? = null, fullUnits: Float? = null): View {
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -742,16 +771,17 @@ class HelperBoardIme : InputMethodService() {
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             val h = KeyLook.dp(this, heightsDp.getOrElse(r) { 48 }) - gap
             fun space(w: Float) = row.addView(View(this), LinearLayout.LayoutParams(0, h, w))
-            val bend = arcing && rows[r].any { it.kind == KeyKind.CHAR && it.label.length == 1 && it.label[0].isLetter() }
+            // Arc bends every Lab row but the space row: the number row and ⌫ ⏎ follow the curve too (raven575, 12-07).
+            val bend = arcing && rows[r].none { it.kind == KeyKind.SPACE }
             if (bend && !arcPadded) { arcPadded = true; row.setPadding(0, KeyLook.dp(this, arcDp), 0, 0) }
             for (sl in slots) {
                 if (sl.space > 0f) space(sl.space)
                 val k = sl.key
                 val v: View = if (k != null && sl.owner == null) keyView(k).also {
-                    if (bend && (k.kind == KeyKind.CHAR || k.kind == KeyKind.MULTI || k.kind == KeyKind.CAPS_LOCK || k.kind == KeyKind.SHIFT)) arcViews += it
+                    if (bend && k.kind in ARC_KINDS) arcViews += it
                     if (k.dx != 0f || k.dy != 0f) nudged += it to k
                 } else View(this).also { stand ->
-                    if (k != null) talls += Tall(r, k, keyView(k) as KeyText, stand, sl.weight)
+                    if (k != null) talls += Tall(r, k, (keyView(k) as KeyText).also { tv -> if (bend && k.kind in ARC_KINDS) arcViews += tv }, stand, sl.weight)
                 }
                 row.addView(v, LinearLayout.LayoutParams(0, h, sl.weight).apply { setMargins(side, gap / 2, side, gap / 2) })
             }
@@ -784,20 +814,31 @@ class HelperBoardIme : InputMethodService() {
                 t.view.layoutParams = FrameLayout.LayoutParams(w, hgt).apply { leftMargin = left.toInt(); topMargin = top }
                 if (cut > 0f && lastI > t.r) {
                     // L shape: cut a corner away. A bottom cut runs under the first row; a top cut beside it.
+                    // Depth: down to the row line unless the Lab sets one (n.h, rows). Every corner is rounded, the
+                    // inside one too, so the cut looks made that way (raven575, 12-07).
                     val cw = cut * unit
-                    val below = (rowViews[t.r + 1].top + gap / 2 - top).toFloat()
-                    val x0 = if (leftCut) 0f else w - cw
-                    val n = if (topCut) android.graphics.RectF(x0, 0f, x0 + cw, below) else android.graphics.RectF(x0, t.own.height.toFloat(), x0 + cw, hgt.toFloat())
-                    val r = KeyLook.dp(this, 8).toFloat()
-                    t.view.notch = n
-                    t.view.shape = android.graphics.Path().apply {
-                        addRoundRect(android.graphics.RectF(0f, 0f, w.toFloat(), hgt.toFloat()), r, r, android.graphics.Path.Direction.CW)
-                        op(android.graphics.Path().apply { addRect(n, android.graphics.Path.Direction.CW) }, android.graphics.Path.Op.DIFFERENCE)
+                    val rowLine = if (topCut) (rowViews[t.r + 1].top + gap / 2 - top).toFloat() else hgt - t.own.height.toFloat()
+                    val dh = (if (k.notchH > 0f) k.notchH * ownRow.height else rowLine).coerceIn(1f, hgt - 1f)
+                    val wf = w.toFloat(); val hf = hgt.toFloat()
+                    val pts = mutableListOf(0f to 0f, wf to 0f, wf to hf, 0f to hf)
+                    val (ci, swap) = when (k.notchAt) {
+                        "tl" -> 0 to listOf(0f to dh, cw to dh, cw to 0f)
+                        "tr" -> 1 to listOf(wf - cw to 0f, wf - cw to dh, wf to dh)
+                        "br" -> 2 to listOf(wf to hf - dh, wf - cw to hf - dh, wf - cw to hf)
+                        else -> 3 to listOf(cw to hf, cw to hf - dh, 0f to hf - dh)
                     }
+                    pts.removeAt(ci); pts.addAll(ci, swap)
+                    val x0 = if (leftCut) 0f else wf - cw
+                    t.view.notch = if (topCut) android.graphics.RectF(x0, 0f, x0 + cw, dh) else android.graphics.RectF(x0, hf - dh, x0 + cw, hf)
+                    t.view.shape = roundedShape(pts, minOf(KeyLook.dp(this, 8).toFloat(), cw / 2, dh / 2))
                 }
-                if (k.dx != 0f || k.dy != 0f) { t.view.translationX = k.dx * unit; t.view.translationY = k.dy * ownRow.height }
+                if (k.dx != 0f || k.dy != 0f) {
+                    t.view.translationX = k.dx * unit
+                    val dy = k.dy * ownRow.height; t.view.translationY = dy; baseShiftY[t.view] = dy
+                }
             }
-            if (arcing) root?.let { applyArc(it) }
+            // The tall keys were just placed: bend once they have been laid out where they now sit.
+            if (arcing) frame.post { root?.let { applyArc(it) } }
         }
         return frame
     }
@@ -807,6 +848,7 @@ class HelperBoardIme : InputMethodService() {
         KeyKind.SHIFT -> when (shift.state) { Shift.OFF -> "⇧"; Shift.ONCE -> "⬆"; Shift.LOCKED -> "⇪" }
         KeyKind.MIC -> if (recorder != null) "⏹ " + (recorder?.dataBytes?.let { it / 32_000 } ?: 0) + "s" else "🎙"
         KeyKind.CAPS_LOCK -> if (shift.state == Shift.LOCKED) "⇪ ON" else k.label
+        KeyKind.TAB -> "⇥"
         KeyKind.MULTI -> "✦" // only opens its list (raven575, 12-05): it never types on its own
         else -> k.label
     }
@@ -872,8 +914,9 @@ class HelperBoardIme : InputMethodService() {
         tv.setTextColor(ink)
         // A small mark in the corner shows what holding the key types (! over 1, ( over 9), so people know it's there.
         if (prefs.holdHints && (k.kind == KeyKind.CHAR) && emojiQuery == null) {
-            tv.holdMark = Alternates.hint(k.label); tv.hintColor = p.muted
+            tv.holdMark = Alternates.hint(k.label, k.hold); tv.hintColor = p.muted
         }
+        if (prefs.holdHints && k.kind == KeyKind.UNDO) { tv.holdMark = "↷"; tv.hintColor = p.muted }
         tv.background = KeyLook.keyBackground(this, keyColors(k, p).first, prefs.bubble, gradient = prefs.keyGradient, edge = p.border)
         tv.contentDescription = when (k.kind) {
             KeyKind.SPACE -> "space"; KeyKind.BACKSPACE -> "delete"; KeyKind.ENTER -> "enter"
@@ -938,11 +981,18 @@ class HelperBoardIme : InputMethodService() {
                     }
                     if (k.kind == KeyKind.CHAR && prefs.keyPreview) showPreview(v, labelFor(k), p)
                     if (repeats) startRepeat(k)
+                    // Hold ⇧ for 2 s to lock it (raven575, 12-07); a shorter press is just a tap.
+                    if (k.kind == KeyKind.SHIFT) {
+                        shiftHeld = false
+                        main.removeCallbacksAndMessages(shiftHoldToken)
+                        main.postAtTime({ shiftHeld = true; shift.lock(); buzz(v); refresh() }, shiftHoldToken, SystemClock.uptimeMillis() + 2000)
+                    }
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     v.background = KeyLook.keyBackground(this, keyColors(k, p).first, prefs.bubble, gradient = prefs.keyGradient, edge = p.border)
                     hidePreview()
                     if (repeats) stopRepeat()
+                    if (k.kind == KeyKind.SHIFT) main.removeCallbacksAndMessages(shiftHoldToken)
                 }
             }
             repeats // repeating keys handle the whole press here; the rest go on to click and long-press
@@ -951,17 +1001,21 @@ class HelperBoardIme : InputMethodService() {
             if (k.kind == KeyKind.MULTI) {
                 val options = k.items ?: prefs.multiKeyItems
                 if (options.isNotEmpty()) { showAlternates(tv, options, p); altTapMode = true; altPicked = -1; highlightAlternate(p) }
-            } else onKey(k)
+            } else if (k.kind == KeyKind.SHIFT && shiftHeld) shiftHeld = false // the 2 s hold already locked it
+            else onKey(k)
         }
         tv.setOnLongClickListener {
             when (k.kind) {
-                KeyKind.SHIFT -> { shift.lock(); refresh(); true }
-                KeyKind.MODE_NUMBERS, KeyKind.SETTINGS -> { openSettings(); true }
+                KeyKind.SHIFT -> false // the 2 s hold timer locks it; letting go sooner counts as a tap
+                // Hold ↶ to redo (raven575, 12-07).
+                KeyKind.UNDO -> { redo(); buzz(tv); true }
+                KeyKind.MODE_NUMBERS, KeyKind.MODE_ABC, KeyKind.MODE_SYMBOLS -> { showModeMenu(tv, p); true }
+                KeyKind.SETTINGS -> { openSettings(); true }
                 // Hold ⏎ for a new line without sending (v2.2).
                 KeyKind.ENTER -> { currentInputConnection?.commitText("\n", 1); buzz(tv); true }
                 KeyKind.CHAR, KeyKind.MULTI -> {
                     val upper = shift.state != Shift.OFF
-                    val options = if (k.kind == KeyKind.MULTI) k.items ?: prefs.multiKeyItems else Alternates.forKey(k.label, upper)
+                    val options = if (k.kind == KeyKind.MULTI) k.items ?: prefs.multiKeyItems else Alternates.forKey(k.label, upper, k.hold)
                     if (options.isEmpty() || emojiQuery != null) false
                     else { hidePreview(); showAlternates(tv, options, p); buzz(tv); true }
                 }
@@ -995,6 +1049,18 @@ class HelperBoardIme : InputMethodService() {
     }
 
     // ---------- Keys ----------
+
+    private val shiftHoldToken = Any()
+    private var shiftHeld = false
+
+    /** Ctrl+Shift+Z: what most apps take as redo. */
+    private fun redo() {
+        val ic = currentInputConnection ?: return
+        val t = SystemClock.uptimeMillis()
+        val meta = KeyEvent.META_CTRL_ON or KeyEvent.META_SHIFT_ON
+        ic.sendKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_Z, 0, meta))
+        ic.sendKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_Z, 0, meta))
+    }
 
     private fun onKey(k: Key) {
         val ic = currentInputConnection ?: return
@@ -1201,14 +1267,18 @@ class HelperBoardIme : InputMethodService() {
 
     private fun commitAlternate() {
         val pick = altOptions.getOrNull(altPicked)
+        val act = pick?.let { altActions?.get(it) }
         hideAlternates()
         if (pick == null) return
+        if (act != null) { act(); return }
         currentInputConnection?.commitText(pick, 1)
         if (pick.length == 1 && pick[0].isLetter()) shift.afterLetter()
         main.post { rerenderKeysIfShiftChanged() }
     }
 
-    private fun hideAlternates() { altOptions = emptyList(); altTapMode = false; altBar?.visibility = View.GONE }
+    private fun hideAlternates() { altOptions = emptyList(); altActions = null; altTapMode = false; altBar?.visibility = View.GONE }
+    /** When the open list is the page menu: what each choice does, instead of typing it. */
+    private var altActions: Map<String, () -> Unit>? = null
 
     // ---------- Key buzz, strength set by the user ----------
 

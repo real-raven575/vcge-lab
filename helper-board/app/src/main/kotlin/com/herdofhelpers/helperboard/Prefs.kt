@@ -252,9 +252,16 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putInt("recentEmojiCount", v).apply()
 
     /** Layout Lab code the user pasted in; empty = the standard keys. Used on the ABC page only. */
+    /**
+     * Layout Lab code for THIS screen size (raven575, 12-07: a small-screen layout and a big-screen one). The small and
+     * big screens each keep their own; a phone that only ever had one code (before 12-07) uses it on both.
+     */
     var labLayout: String
-        get() = sp.getString("labLayout", "")!!
-        set(v) = sp.edit().putString("labLayout", v).apply()
+        get() = sp.getString(labKey(), null) ?: sp.getString("labLayout", "")!!
+        set(v) = sp.edit().putString(labKey(), v).apply()
+    /** Puts the same Lab code on both screen sizes. */
+    fun setLabLayoutEverywhere(v: String) = sp.edit().putString("labLayout.small_screen", v).putString("labLayout.big_screen", v).apply()
+    private fun labKey() = "labLayout." + screenName.substringBefore(",").replace(" ", "_")
 
     val themePhoto: File get() = File(app.filesDir, "theme-photo")
 

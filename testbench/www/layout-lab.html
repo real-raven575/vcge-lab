@@ -56,8 +56,14 @@ label > span.v { color: var(--text); font-variant-numeric: tabular-nums; }
 .key.fn { background: var(--key-fn); font-size: 14px; }
 .key.accent { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
 .key.sel { outline: 3px solid var(--warn); outline-offset: -3px; }
+[hidden] { display: none !important; }
 .key .lbl, .key .hint { position: absolute; transform: translate(-50%, -50%); pointer-events: none; line-height: 1; }
 .key .hint { font-size: .5em; color: var(--muted); }
+.key svg.icon { width: 1.6em; height: 1.6em; display: block; }
+.key svg.icon path { fill: none; stroke: currentColor; stroke-width: .24; stroke-linecap: round; stroke-linejoin: round; }
+.key svg.icon .fill { fill: currentColor; }
+.padbox { position: absolute; bottom: 0; left: 39%; width: 22%; display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+.padbox .key { height: 40px; }
 .dot { position: absolute; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; background: var(--hit); pointer-events: none; }
 
 .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1rem; align-items: start; }
@@ -195,6 +201,7 @@ textarea { width: 100%; min-height: 9rem; padding: .6rem; font: 12px/1.4 var(--m
       <button type="button" id="sCut">Right half starts at this key</button>
       <button type="button" id="sBoth" aria-pressed="false">Show on both halves</button>
       <button type="button" id="sAuto">Cut this row in the middle</button>
+      <button type="button" id="sPad" aria-pressed="false">🔢 10-key pad in the middle</button>
     </div>
     <p class="note" id="shapeNote">Follow Settings: the keyboard uses the style picked in Helper Board (Compact, Arc or Split). The preview shows it plain.</p>
   </section>
@@ -256,6 +263,10 @@ textarea { width: 100%; min-height: 9rem; padding: .6rem; font: 12px/1.4 var(--m
       <span class="step"><span>Nudge ↑ ↓</span><button type="button" id="qYm" aria-label="Nudge up">−</button><output id="qYv">–</output><button type="button" id="qYp" aria-label="Nudge down">+</button></span>
       <span class="step"><span>Row height</span><button type="button" id="qHm" aria-label="Shorter row">−</button><output id="qHv">–</output><button type="button" id="qHp" aria-label="Taller row">+</button></span>
     </div>
+    <div class="line" id="holdLine"><span class="pill">Hold types first</span>
+      <input id="qHold" maxlength="12" size="6" aria-label="What holding this key types first">
+      <button type="button" id="qHoldStd">Standard</button><button type="button" id="qHoldNone">None</button>
+      <span class="note" id="qHoldNote"></span></div>
   </div>
   <div class="quick" id="lshape" hidden>
     <div class="line"><span class="pill">L shape</span>
@@ -263,7 +274,8 @@ textarea { width: 100%; min-height: 9rem; padding: .6rem; font: 12px/1.4 var(--m
         <button type="button" data-cut="" aria-pressed="true">▮ none</button><button type="button" data-cut="bl" aria-pressed="false">◣ bottom left</button>
         <button type="button" data-cut="br" aria-pressed="false">◢ bottom right</button><button type="button" data-cut="tl" aria-pressed="false">◤ top left</button>
         <button type="button" data-cut="tr" aria-pressed="false">◥ top right</button></span></div>
-    <div class="steps"><span class="step"><span>Cut width</span><button type="button" id="qCm" aria-label="Narrower cut">−</button><output id="qCv">–</output><button type="button" id="qCp" aria-label="Wider cut">+</button></span></div>
+    <div class="steps"><span class="step"><span>Cut width</span><button type="button" id="qCm" aria-label="Narrower cut">−</button><output id="qCv">–</output><button type="button" id="qCp" aria-label="Wider cut">+</button></span>
+      <span class="step"><span>Cut depth (rows)</span><button type="button" id="qDm" aria-label="Shallower cut">−</button><output id="qDv">–</output><button type="button" id="qDp" aria-label="Deeper cut">+</button></span></div>
   </div>
   <div class="try" id="tryText" aria-live="polite"> </div>
   <div class="stage"><div class="kb" id="kb" role="group" aria-label="Keyboard preview"></div></div>
@@ -274,18 +286,42 @@ textarea { width: 100%; min-height: 9rem; padding: .6rem; font: 12px/1.4 var(--m
   const KINDS = {
     CHAR: "Types a letter or mark", MULTI: "✦ multi-key (tap = first item, hold = all)", SHIFT: "⇧ Shift",
     BACKSPACE: "⌫ Delete", ENTER: "⏎ Enter", SPACE: "Space bar", MIC: "🎙 Voice", LEFT: "◀ Cursor left",
-    RIGHT: "▶ Cursor right", UNDO: "↶ Undo", CAPS_LOCK: "⇪ Caps lock", MODE_NUMBERS: "123 page",
-    MODE_SYMBOLS: "#+= page", MODE_EMOJI: "😀 Emoji page", MODE_TAKES: "🎙 Takes page", SETTINGS: "⚙ Settings",
+    RIGHT: "▶ Cursor right", UNDO: "↶ Undo", CAPS_LOCK: "⇪ Caps lock", MODE_NUMBERS: "123 page (hold: ⚙ Settings and every page)",
+    MODE_SYMBOLS: "#+= page", MODE_EMOJI: "😀 Emoji page", MODE_TAKES: "🗂 Takes page", SETTINGS: "⚙ Settings",
     TAB: "⇥ Tab (next box, or a tab in a document)",
   };
   // What holding a key types first (same as the app), shown as the small corner hint.
   const HINT = { "1":"!", "2":"@", "3":"#", "4":"$", "5":"%", "6":"^", "7":"&", "8":"*", "9":"(", "0":")",
-    "-":"_", "/":"\\", "'":"\"", ",":";", ".":"…", "?":"!" };
+    "-":"–", "/":"\\", "'":"\"", ",":";", ".":"?", "?":"¿", "+":"=", "=":"≠", "@":".com", "(":"[", ")":"]", "*":"×", "$":"€" };
+  // Letters: q-p 1-0, a-l @ # $ _ & - + ( ), z-m * " ç : ; ! ? (Creative v2.2), as in the app.
+  [..."qwertyuiop"].forEach((c, n) => HINT[c] = "1234567890"[n]);
+  [..."asdfghjkl"].forEach((c, n) => HINT[c] = "@#$_&-+()"[n]);
+  [..."zxcvbnm"].forEach((c, n) => HINT[c] = "*\"ç:;!?"[n]);
+  // A key's own hold ("h", raven575 12-07) wins; "" = none.
+  const hintOf = key => key.h !== undefined ? key.h : (key.k === "CHAR" ? HINT[key.l.toLowerCase()] || HINT[key.l] : key.k === "UNDO" ? "↷" : undefined);
+  // Bold drawn icons, the same shapes the app draws (raven575 12-07).
+  const ICON = {
+    "⇧": "M0,-0.95 L0.95,0.05 L0.45,0.05 L0.45,0.85 L-0.45,0.85 L-0.45,0.05 L-0.95,0.05 Z",
+    "↶": "M-0.85,-0.35 L0.15,-0.35 C1,-0.35 1,0.85 0.15,0.85 L-0.3,0.85 M-0.4,-0.8 L-0.85,-0.35 L-0.4,0.1",
+    "⌫": "M-1.1,0 L-0.5,-0.75 L1.05,-0.75 L1.05,0.75 L-0.5,0.75 Z M-0.05,-0.3 L0.55,0.3 M-0.05,0.3 L0.55,-0.3",
+    "⏎": "M0.85,-0.8 L0.85,0.3 L-0.85,0.3 M-0.4,-0.15 L-0.85,0.3 L-0.4,0.75",
+    "⇥": "M-0.95,0 L0.6,0 M0.15,-0.45 L0.6,0 L0.15,0.45 M0.95,-0.65 L0.95,0.65",
+    "🎙": "M-0.72,-0.05 A0.72,0.7 0 0 0 0.72,-0.05 M0,0.65 L0,1 M-0.42,1 L0.42,1",
+  };
+  function iconSvg(l) {
+    const d = ICON[l]; if (!d) return null;
+    const ns = "http://www.w3.org/2000/svg", svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("viewBox", "-1.4 -1.4 2.8 2.8"); svg.setAttribute("class", "icon"); svg.setAttribute("aria-hidden", "true");
+    const path = document.createElementNS(ns, "path"); path.setAttribute("d", d); svg.appendChild(path);
+    if (l === "🎙") { const r = document.createElementNS(ns, "rect");
+      Object.entries({ x: -0.38, y: -1.05, width: 0.76, height: 1.35, rx: 0.38, class: "fill" }).forEach(([a, v]) => r.setAttribute(a, v)); svg.appendChild(r); }
+    return svg;
+  }
   const FN = new Set(["SHIFT","BACKSPACE","ENTER","LEFT","RIGHT","UNDO","CAPS_LOCK","MODE_NUMBERS","MODE_SYMBOLS","MODE_EMOJI","MODE_TAKES","SETTINGS","TAB"]);
   const k = (l, kind = "CHAR", w = 1, o) => ({ l, o: o ?? (kind === "CHAR" ? l : ""), k: kind, w, g: 0 });
   const chars = s => [...s].map(c => k(c));
 
-  const MULTI = ["(", ")", ":", ";", ":)", "#", "&", "*", "…"];
+  const MULTI = ["(", ")", ":", ";", ":)", "#", "&", "*", "…", "~", "´", "`"];
   const FACE = { lx: 0, ly: 0, hx: 0.8, hy: 0.24 };
   const face = () => ({ ...FACE, ...(layout.face || {}) });
 
@@ -350,14 +386,22 @@ textarea { width: 100%; min-height: 9rem; padding: .6rem; font: 12px/1.4 var(--m
     const style = layout.style || "";
     if (style === "split") {
       kb.classList.add("split");
-      const [L, R] = halves(), tilt = layout.tilt ?? 8;
-      const halfW = kbWidth() * 0.42;
+      const [L, R] = halves(), tilt = layout.tilt ?? 8, pad = layout.pad === "ten";
+      const halfW = kbWidth() * (pad ? 0.36 : 0.42);
       kb.style.paddingBottom = Math.round(halfW * Math.sin(tilt * Math.PI / 180)) + 4 + "px";
       [[L, "l", tilt], [R, "r", -tilt]].forEach(([rows, side, angle]) => {
         const h = document.createElement("div"); h.className = "half " + side; h.style.transform = `rotate(${angle}deg)`;
+        if (pad) h.style.width = "36%";
         kb.appendChild(h);
         drawRows(h, rows, Math.max(...place(rows, side === "r").map(sOf), 0.5), side === "r");
       });
+      if (pad) {
+        // The 10-key pad (shown only on screens 840 dp and wider): 7 8 9 on top, like the app's.
+        const box = document.createElement("div"); box.className = "padbox"; box.setAttribute("aria-label", "10-key pad");
+        "789/456*123-".split("").concat(["0", ".", "+"]).slice(-(Math.min(4, layout.rows.length) * 4 - 1))
+          .forEach(c => { const d = document.createElement("div"); d.className = "key"; d.textContent = c; if (c === "0") d.style.gridColumn = "span 2"; box.appendChild(d); });
+        kb.appendChild(box);
+      }
     } else {
       const full = widest();
       drawRows(kb, allLists(), full);
@@ -376,19 +420,20 @@ textarea { width: 100%; min-height: 9rem; padding: .6rem; font: 12px/1.4 var(--m
   function bendArc(kb) {
     const lift = layout.bend ?? 14, box = kb.getBoundingClientRect(), w = box.width;
     if (!w) return;
-    let padded = false;
-    kb.querySelectorAll(":scope > .row").forEach(rowEl => {
-      const r = +rowEl.dataset.r, keys = layout.rows[r].keys;
-      if (!keys.some(x => x.k === "CHAR" && x.l.length === 1 && /\p{L}/u.test(x.l))) return;
-      if (!padded) { padded = true; rowEl.style.paddingTop = lift + "px"; }
-      rowEl.querySelectorAll(".key:not(.stand)").forEach(b => {
-        const key = keys[+b.dataset.i];
-        if (!["CHAR", "MULTI", "CAPS_LOCK", "SHIFT"].includes(key.k)) return;
+    // Every row but the space row bends, the number row and tall ⌫ ⏎ too (raven575 12-07), as in the app.
+    const bends = r => !layout.rows[r].keys.some(x => x.k === "SPACE");
+    const first = [...kb.querySelectorAll(":scope > .row")].find(el => bends(+el.dataset.r));
+    if (first) first.style.paddingTop = lift + "px";
+    // Tall keys were placed before the padding went in: move them down with their rows.
+    if (first) kb.querySelectorAll(":scope > .key").forEach(b => { if (+b.dataset.r >= +first.dataset.r) b.style.top = (parseFloat(b.style.top) + lift) + "px"; });
+    kb.querySelectorAll(":scope > .row > .key:not(.stand), :scope > .key").forEach(b => {
+        const r = +b.dataset.r; if (!bends(r)) return;
+        const key = layout.rows[r].keys[+b.dataset.i];
+        if (!["CHAR", "MULTI", "CAPS_LOCK", "SHIFT", "BACKSPACE", "ENTER", "TAB", "UNDO"].includes(key.k)) return;
         const kb2 = b.getBoundingClientRect();
         const n = Math.max(-1, Math.min(1, (kb2.left + kb2.width / 2 - box.left - w / 2) / (w / 2)));
         const deg = Math.atan((-2 * lift * n) / (w / 2)) * 180 / Math.PI;
         xf(b, key, -lift * n * n, deg);
-      });
     });
   }
 
@@ -435,7 +480,7 @@ textarea { width: 100%; min-height: 9rem; padding: .6rem; font: 12px/1.4 var(--m
     const b = document.createElement("div");
     b.className = "key" + (FN.has(key.k) ? " fn" : "") + (key.k === "MIC" ? " accent" : "") + (r === sel.r && i === sel.i ? " sel" : "")
       + (key.b && layout.style === "split" ? " both" : "");
-    b.dataset.i = i;
+    b.dataset.i = i; b.dataset.r = r;
     b.style.flex = key.w + " 0 0";
     b.style.height = (row.h - 6) + "px";
     if (key.t) b.style.transform = `rotate(${key.t}deg)`;
@@ -444,9 +489,11 @@ textarea { width: 100%; min-height: 9rem; padding: .6rem; font: 12px/1.4 var(--m
     b.setAttribute("aria-label", (KINDS[key.k] || "") + " " + key.l);
     const f = face();
     const lbl = document.createElement("span"); lbl.className = "lbl";
-    lbl.textContent = key.k === "CHAR" && shift && trying ? key.l.toUpperCase() : key.l;
+    const ic = (key.k === "TAB" ? iconSvg("⇥") : null) || iconSvg(key.l.trim());
+    if (ic) lbl.appendChild(ic); else lbl.textContent = key.k === "CHAR" && shift && trying ? key.l.toUpperCase() : key.l;
     lbl.style.left = (50 + f.lx * 100) + "%"; lbl.style.top = (50 + f.ly * 100) + "%"; b.appendChild(lbl);
-    if (HINT[key.l]) { const h = document.createElement("span"); h.className = "hint"; h.textContent = HINT[key.l];
+    const hint = hintOf(key);
+    if (hint) { const h = document.createElement("span"); h.className = "hint"; h.textContent = hint;
       h.style.left = f.hx * 100 + "%"; h.style.top = f.hy * 100 + "%"; b.appendChild(h); }
     (hits[r + ":" + i] || []).slice(-12).forEach(p => {
       const d = document.createElement("span"); d.className = "dot";
@@ -455,6 +502,17 @@ textarea { width: 100%; min-height: 9rem; padding: .6rem; font: 12px/1.4 var(--m
     b.addEventListener("pointerdown", e => press(e, r, i, b));
     b.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(r, i); } });
     return b;
+  }
+
+  /** An outline through [pts] with each corner rounded by [rad] (the app's roundedShape). */
+  function roundedPath(pts, rad) {
+    const n = pts.length, f = v => Math.round(v * 10) / 10;
+    const toward = (a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], len = Math.max(Math.hypot(dx, dy), 0.001), d = Math.min(rad, len / 2);
+      return [a[0] + dx / len * d, a[1] + dy / len * d]; };
+    let d = "";
+    pts.forEach((c, i) => { const p = toward(c, pts[(i + n - 1) % n]), q = toward(c, pts[(i + 1) % n]);
+      d += (i ? " L" : "M") + f(p[0]) + "," + f(p[1]) + " Q" + f(c[0]) + "," + f(c[1]) + " " + f(q[0]) + "," + f(q[1]); });
+    return d + " Z";
   }
 
   /** Draws [lists] into [box] (already on the page). A short row gets the leftover as space at its end. */
@@ -502,13 +560,15 @@ textarea { width: 100%; min-height: 9rem; padding: .6rem; font: 12px/1.4 var(--m
       Object.assign(b.style, { position: "absolute", margin: "0", left: left + "px", top: top + "px", width: w + "px", height: h + "px" });
       if (cut && lastI > r) {
         // L shape: cut a corner away. A bottom cut runs under the first row; a top cut beside it.
-        const cw = cut * unit, below = rowEls[r + 1].offsetTop + 3 - top;
-        const y0 = a.st.offsetHeight, y1 = below;
-        const pts = !topCut && leftCut ? [[0,0],[w,0],[w,h],[cw,h],[cw,y0],[0,y0]]
-          : !topCut ? [[0,0],[w,0],[w,y0],[w - cw,y0],[w - cw,h],[0,h]]
-          : leftCut ? [[cw,0],[w,0],[w,h],[0,h],[0,y1],[cw,y1]]
-          : [[0,0],[w - cw,0],[w - cw,y1],[w,y1],[w,h],[0,h]];
-        b.style.clipPath = "polygon(" + pts.map(([x, y]) => x + "px " + y + "px").join(",") + ")";
+        // Depth: to the row line, or "n.h" rows (0.05 steps). Every corner rounded, as in the app (raven575 12-07).
+        const cw = cut * unit, rowLine = topCut ? rowEls[r + 1].offsetTop + 3 - top : h - a.st.offsetHeight;
+        const dh = Math.min(h - 1, Math.max(1, k.n.h ? k.n.h * own.offsetHeight : rowLine));
+        const pts = [[0,0],[w,0],[w,h],[0,h]];
+        const at = { tl: 0, tr: 1, br: 2, bl: 3 }[k.n.c];
+        const swap = { tl: [[0,dh],[cw,dh],[cw,0]], tr: [[w - cw,0],[w - cw,dh],[w,dh]],
+          br: [[w,h - dh],[w - cw,h - dh],[w - cw,h]], bl: [[cw,h],[cw,h - dh],[0,h - dh]] }[k.n.c];
+        pts.splice(at, 1, ...swap);
+        b.style.clipPath = "path('" + roundedPath(pts, Math.min(8, cw / 2, dh / 2)) + "')";
       }
       if (k.x || k.y) { b.dataset.nx = (k.x || 0) * unit; b.dataset.ny = (k.y || 0) * own.offsetHeight; }
       xf(b, k);
@@ -520,8 +580,8 @@ textarea { width: 100%; min-height: 9rem; padding: .6rem; font: 12px/1.4 var(--m
   const SHAPE_NOTE = {
     "": "Follow Settings: the keyboard uses the style picked in Helper Board (Compact, Arc or Split). The preview shows it plain.",
     plain: "Plain: always flat rows, whatever Settings says.",
-    arc: "Arc: the letter rows bend so the ends sit closer to your thumbs. Number, space and ⌫ ⏎ rows stay straight.",
-    split: "Split: two tilted halves, one for each thumb. Helper Board shows it on screens 600 dp and wider (a fold, open); on a phone it shows the plain board. Pick a key, then choose where the right half starts.",
+    arc: "Arc: every row but the space row bends, so the ends sit closer to your thumbs; tall ⌫ and ⏎ follow the curve.",
+    split: "Split: two tilted halves, one for each thumb. Helper Board shows it on screens 600 dp and wider (a fold, open); on a phone it shows the plain board. Pick a key, then choose where the right half starts. The 10-key pad shows between the halves on screens 840 dp and wider (a tablet).",
   };
   function shapePanel() {
     const st = layout.style || "";
@@ -534,7 +594,9 @@ textarea { width: 100%; min-height: 9rem; padding: .6rem; font: 12px/1.4 var(--m
     const key = cur();
     $("sBoth").setAttribute("aria-pressed", !!(key && key.b));
     $("sBoth").textContent = key && key.b ? "✓ On both halves" : "Show on both halves";
+    $("sPad").setAttribute("aria-pressed", layout.pad === "ten");
   }
+  $("sPad").onclick = () => { if (layout.pad === "ten") delete layout.pad; else layout.pad = "ten"; render(); };
   document.querySelectorAll("[data-style]").forEach(b => b.onclick = () => {
     if (b.dataset.style) layout.style = b.dataset.style; else delete layout.style;
     render();
@@ -580,7 +642,15 @@ textarea { width: 100%; min-height: 9rem; padding: .6rem; font: 12px/1.4 var(--m
     $("lshape").hidden = !(on && (key.s || 1) > 1.05);
     const c = on && key.n ? key.n.c : "";
     document.querySelectorAll("[data-cut]").forEach(b => b.setAttribute("aria-pressed", b.dataset.cut === (c || "")));
-    $("qCv").textContent = on && key.n ? (key.n.w || 0).toFixed(1) : "–"; $("qCm").disabled = $("qCp").disabled = !(on && key.n);
+    $("qCv").textContent = on && key.n ? (key.n.w || 0).toFixed(2) : "–"; $("qCm").disabled = $("qCp").disabled = !(on && key.n);
+    $("qDv").textContent = on && key.n ? (key.n.h ? key.n.h.toFixed(2) : "to row line") : "–"; $("qDm").disabled = $("qDp").disabled = !(on && key.n);
+    // Hold: what holding the key types first. Empty = the standard one; None = nothing (the capital comes first).
+    const holdable = on && (key.k === "CHAR");
+    $("holdLine").hidden = !holdable;
+    if (holdable && document.activeElement !== $("qHold")) $("qHold").value = key.h ?? "";
+    if (holdable) { const std = HINT[key.l.toLowerCase()] || HINT[key.l];
+      $("qHold").placeholder = std || "none";
+      $("qHoldNote").textContent = key.h === "" ? "No hold: the capital comes first." : key.h ? "Standard: " + (std || "none") : "Using the standard."; }
     $("qName").textContent = on ? `“${key.l}” · row ${sel.r + 1}` : "Tap a key";
     $("qWv").textContent = on ? key.w.toFixed(1) : "–"; $("qGv").textContent = on ? (key.g || 0).toFixed(1) : "–";
     $("qHv").textContent = row ? row.h : "–";
@@ -669,8 +739,14 @@ textarea { width: 100%; min-height: 9rem; padding: .6rem; font: 12px/1.4 var(--m
   $("qYm").onclick = () => stepTenth("y", -0.1, -2, 2, 0); $("qYp").onclick = () => stepTenth("y", 0.1, -2, 2, 0);
   document.querySelectorAll("[data-cut]").forEach(b => b.onclick = () => { const x = cur(); if (!x) return;
     if (!b.dataset.cut) delete x.n; else x.n = { c: b.dataset.cut, w: x.n ? x.n.w : Math.round(x.w * 5) / 10 }; render(); });
-  const stepCut = d => { const x = cur(); if (!x || !x.n) return; x.n.w = Math.round(Math.min(x.w - 0.3, Math.max(0.1, x.n.w + d)) * 10) / 10; render(); };
-  $("qCm").onclick = () => stepCut(-0.1); $("qCp").onclick = () => stepCut(0.1);
+  const stepCut = d => { const x = cur(); if (!x || !x.n) return; x.n.w = Math.round(Math.min(x.w - 0.3, Math.max(0.05, x.n.w + d)) * 20) / 20; render(); };
+  $("qCm").onclick = () => stepCut(-0.05); $("qCp").onclick = () => stepCut(0.05);
+  const stepDepth = d => { const x = cur(); if (!x || !x.n) return;
+    const v = Math.round(Math.min((x.s || 1) - 0.05, Math.max(0, (x.n.h || 0) + d)) * 20) / 20; if (v) x.n.h = v; else delete x.n.h; render(); };
+  $("qDm").onclick = () => stepDepth(-0.05); $("qDp").onclick = () => stepDepth(0.05);
+  $("qHold").oninput = e => { const x = cur(); if (!x) return; const v = e.target.value; if (v) x.h = v; else delete x.h; render(); };
+  $("qHoldStd").onclick = () => { const x = cur(); if (x) { delete x.h; render(); } };
+  $("qHoldNone").onclick = () => { const x = cur(); if (x) { x.h = ""; render(); } };
   $("qLeft").onclick = () => move(-1); $("qRight").onclick = () => move(1);
   const stepRow = d => { const row = layout.rows[sel.r]; if (row) { row.h = Math.min(80, Math.max(28, row.h + d)); render(); } };
   $("qHm").onclick = () => stepRow(-2); $("qHp").onclick = () => stepRow(2);
