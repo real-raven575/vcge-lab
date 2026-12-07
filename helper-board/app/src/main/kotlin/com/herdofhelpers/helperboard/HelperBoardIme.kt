@@ -790,7 +790,7 @@ class HelperBoardIme : InputMethodService() {
             col.addView(row); rowViews += row
         }
         for (t in talls) frame.addView(t.view, FrameLayout.LayoutParams(0, 0))
-        if (talls.isNotEmpty() || nudged.isNotEmpty()) col.post {
+        fun placeLabExtrasNow() {
             for ((v, k) in nudged) {
                 val unit = (v.width + 2 * side) / k.weight
                 v.translationX = k.dx * unit
@@ -812,13 +812,14 @@ class HelperBoardIme : InputMethodService() {
                 val bottom = last.top + gap / 2 + if (lastI == t.r) t.own.height.toFloat() else frac * (last.height - gap)
                 val w = (k.weight * unit - 2 * side).toInt(); val hgt = (bottom - top).toInt()
                 t.view.layoutParams = FrameLayout.LayoutParams(w, hgt).apply { leftMargin = left.toInt(); topMargin = top }
-                if (cut > 0f && lastI > t.r) {
+                // Only once the rows have a size: a key 2 px tall can't be cut into an L (crash 05:15 UTC 12-07).
+                if (cut > 0f && lastI > t.r && hgt > 4 && w > 4) {
                     // L shape: cut a corner away. A bottom cut runs under the first row; a top cut beside it.
                     // Depth: down to the row line unless the Lab sets one (n.h, rows). Every corner is rounded, the
                     // inside one too, so the cut looks made that way (raven575, 12-07).
                     val cw = cut * unit
                     val rowLine = if (topCut) (rowViews[t.r + 1].top + gap / 2 - top).toFloat() else hgt - t.own.height.toFloat()
-                    val dh = (if (k.notchH > 0f) k.notchH * ownRow.height else rowLine).coerceIn(1f, hgt - 1f)
+                    val dh = (if (k.notchH > 0f) k.notchH * ownRow.height else rowLine).coerceIn(1f, maxOf(1f, hgt - 1f))
                     val wf = w.toFloat(); val hf = hgt.toFloat()
                     val pts = mutableListOf(0f to 0f, wf to 0f, wf to hf, 0f to hf)
                     val (ci, swap) = when (k.notchAt) {
@@ -839,6 +840,12 @@ class HelperBoardIme : InputMethodService() {
             }
             // The tall keys were just placed: bend once they have been laid out where they now sit.
             if (arcing) frame.post { root?.let { applyArc(it) } }
+        }
+        // Placed once the rows really have their size, and again if it changes (fold, turn). A plain post ran before
+        // the first layout, when every row was 0 tall (crash 05:15 UTC 12-07).
+        if (talls.isNotEmpty() || nudged.isNotEmpty()) col.addOnLayoutChangeListener { _, l, tp, rt, bm, ol, ot, ort, obm ->
+            if (rt - l > 0 && bm - tp > 0 && (rt - l != ort - ol || bm - tp != obm - ot)) col.post { runCatching { placeLabExtrasNow() }
+                .onFailure { android.util.Log.w("HelperBoard", "lab keys not placed", it) } }
         }
         return frame
     }
