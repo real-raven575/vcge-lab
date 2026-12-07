@@ -27,6 +27,8 @@ enum class KeyKind {
     TAB,
     /** ▲ ▼ cursor up and down (the 123 page's arrow cross, raven575 12-07). */
     UP, DOWN,
+    /** ↷ redo (the 123 page's undo section). */
+    REDO,
 }
 
 /** [rows] = 2 makes a tall key: it ends its row and also covers the end of the row below (the big ⏎). */
@@ -221,22 +223,23 @@ object Layouts {
     val CALC_ITEMS = listOf("+", "−", "×", "÷", "(", ")", "<", ">", "[", "]", "tan(", "sin(", "cos(")
 
     /**
-     * The 123 page from raven575's drawing (17:19 UTC 12-07): ⇥ over an arrow cross on the left, a 10-key pad on the
-     * right (7 8 9 ⌫ / 4 5 6 ⊕ / 1 2 3 tall ⏎ / space 0 .), ↶ off to the top right. ABC and 🎙 sit beside ▼.
-     * Built with gaps and a tall key, so the keyboard draws it the way it draws a Layout Lab board.
+     * The 123 page, four sections in straight rows and columns (raven575's drawing 17:19 UTC and words 17:25 UTC 12-07):
+     * ⇥ over an arrow cross | the math key (two rows tall; hold for the grid) | the 10-key pad, 7 8 9 ⌫ on top and a
+     * three-row ⏎, every other key one size | ↶ ↷ 🎙 ABC. Built with gaps and tall keys, drawn like a Layout Lab board.
      */
     fun calcPad(): List<List<Key>> {
-        val p = 1.3f; val g = 0.6f
+        val p = 1.3f; val g = 0.4f
         fun n(c: String, gap: Float = 0f) = Key(c, weight = p, gap = gap)
+        val math = Key("+−×÷", "+", kind = KeyKind.MULTI, weight = p, gap = 1f + g, items = CALC_ITEMS, tall = 2f)
         return listOf(
-            listOf(Key("⇥", kind = KeyKind.TAB, weight = 3f), n("7", g), n("8"), n("9"), Key("⌫", kind = KeyKind.BACKSPACE, weight = p),
+            listOf(Key("⇥", kind = KeyKind.TAB, weight = 3f), n("7", g + p + g), n("8"), n("9"), Key("⌫", kind = KeyKind.BACKSPACE, weight = p),
                 Key("↶", kind = KeyKind.UNDO, weight = p, gap = g)),
-            listOf(Key("▲", kind = KeyKind.UP, gap = 1f), n("4", 1f + g), n("5"), n("6"),
-                Key("+", kind = KeyKind.MULTI, weight = p, items = CALC_ITEMS)),
+            listOf(Key("▲", kind = KeyKind.UP, gap = 1f), math, n("4", g), n("5"), n("6"),
+                Key("⏎", kind = KeyKind.ENTER, weight = p, tall = 3f), Key("↷", kind = KeyKind.REDO, weight = p, gap = g)),
             listOf(Key("◀", kind = KeyKind.LEFT), Key("▶", kind = KeyKind.RIGHT, gap = 1f), n("1", g), n("2"), n("3"),
-                Key("⏎", kind = KeyKind.ENTER, weight = p, tall = 2f)),
-            listOf(Key("ABC", kind = KeyKind.MODE_ABC), Key("▼", kind = KeyKind.DOWN), Key("🎙", kind = KeyKind.MIC),
-                Key("space", " ", kind = KeyKind.SPACE, weight = p, gap = g), n("0"), n(".")),
+                Key("🎙", kind = KeyKind.MIC, weight = p, gap = g)),
+            listOf(Key("▼", kind = KeyKind.DOWN, gap = 1f), Key("space", " ", kind = KeyKind.SPACE, weight = p, gap = 1f + g + p + g),
+                n("0"), n("."), Key("ABC", kind = KeyKind.MODE_ABC, weight = p, gap = g)),
         )
     }
 

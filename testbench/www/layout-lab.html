@@ -466,7 +466,10 @@ textarea { width: 100%; min-height: 9rem; padding: .6rem; font: 12px/1.4 var(--m
         out.push({ it, space: g, w: own, tall: span > 1 });
         const full0 = topCut && leftCut ? start - cut : start;
         const lowStart = !topCut && leftCut ? full0 + cut : full0, lowW = topCut ? k.w : k.w - cut;
-        for (let d = 1; d < span; d++) if (r + d < lists.length) holes[r + d].push({ start: lowStart, w: lowW, owner: it });
+        // A deep top cut (n.h 2 = two rows) narrows the rows it reaches too, so they run on under it (reverse-L ⏎).
+        const deep = topCut && k.n.h > 0 ? Math.ceil(k.n.h - 0.05) : 1;
+        for (let d = 1; d < span; d++) if (r + d < lists.length)
+          holes[r + d].push(topCut && d < deep ? { start, w: own, owner: it } : { start: lowStart, w: lowW, owner: it });
         x = start + own;
       });
       waiting.forEach(hole);

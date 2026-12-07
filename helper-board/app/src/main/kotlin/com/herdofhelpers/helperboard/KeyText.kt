@@ -57,7 +57,14 @@ class KeyText(context: Context) : TextView(context) {
         // The letter always sits in the same spot on every key, never moved for its hold mark (raven575 16:22 UTC 12-07:
         // letters stepping aside looked off centre and uneven).
         val lx = w / 2 + face.lx * w; val ly = h / 2 + face.ly * h - (p.descent() + p.ascent()) / 2
-        val cx = w / 2 + face.lx * w; val cy = h / 2 + face.ly * h
+        var cx = w / 2 + face.lx * w; var cy = h / 2 + face.ly * h
+        // An L-shaped key (⏎) draws its icon in the corner of the L, where the upright meets the foot, not in the cut.
+        notch?.let { n ->
+            if (label in ICONS) {
+                cx = if (n.left <= 0.5f) (n.right + w) / 2 else n.left / 2
+                cy = if (n.top <= 0.5f) (n.bottom + h) / 2 else n.top / 2
+            }
+        }
         val letter = if (label in ICONS) { val r = minOf(w, h) * 0.24f * 1.3f; RectF(cx - r, cy - r, cx + r, cy + r) }
         else { p.getTextBounds(label, 0, label.length, ink); val half = p.measureText(label) / 2
             RectF(lx - half + ink.left, ly + ink.top, lx - half + ink.right, ly + ink.bottom) }

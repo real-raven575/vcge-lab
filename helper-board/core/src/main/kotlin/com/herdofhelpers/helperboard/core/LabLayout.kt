@@ -89,7 +89,7 @@ data class LabLayout(
         private val ALLOWED = setOf(
             KeyKind.CHAR, KeyKind.MULTI, KeyKind.SHIFT, KeyKind.BACKSPACE, KeyKind.ENTER, KeyKind.SPACE, KeyKind.MIC,
             KeyKind.LEFT, KeyKind.RIGHT, KeyKind.UNDO, KeyKind.CAPS_LOCK, KeyKind.MODE_NUMBERS, KeyKind.MODE_SYMBOLS,
-            KeyKind.MODE_EMOJI, KeyKind.MODE_TAKES, KeyKind.SETTINGS, KeyKind.TAB, KeyKind.UP, KeyKind.DOWN, KeyKind.MODE_ABC,
+            KeyKind.MODE_EMOJI, KeyKind.MODE_TAKES, KeyKind.SETTINGS, KeyKind.TAB, KeyKind.UP, KeyKind.DOWN, KeyKind.REDO, KeyKind.MODE_ABC,
         )
 
         fun units(row: List<Key>): Float = row.sumOf { (it.weight + it.gap).toDouble() }.toFloat()
@@ -122,7 +122,11 @@ data class LabLayout(
                     val full0 = if (top && left) start - cut else start          // where the full width starts
                     val lowStart = if (!top && left) full0 + cut else full0
                     val lowW = if (top) k.weight else k.weight - cut
-                    for (n in 1 until span) if (r + n < rows.size) holes[r + n] += Hole(lowStart, lowW, r to i)
+                    // A deep top cut (n.h 2 = two rows) also narrows the rows it reaches, so they can run on under it
+                    // (raven575 17:25 UTC 12-07: a reverse-L ⏎ whose foot sits under the a- and z-rows' ends).
+                    val deep = if (top && k.notchH > 0f) kotlin.math.ceil(k.notchH - 0.05f).toInt() else 1
+                    for (n in 1 until span) if (r + n < rows.size) holes[r + n] +=
+                        if (top && n < deep) Hole(start, own, r to i) else Hole(lowStart, lowW, r to i)
                     x = start + own
                 }
                 waiting.forEach { hole(it) }

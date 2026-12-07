@@ -205,8 +205,14 @@ class HelperBoardIme : InputMethodService() {
         }
         // The 123 page is raven575's drawn calculator pad (12-07), drawn like a Lab board: gaps, a tall ⏎.
         if (mode == Mode.NUMBERS && emojiQuery == null) {
-            val pad = Layouts.calcPad(); arcing = false
-            r.addView(labBoard(pad, List(pad.size) { 56 }, pad.maxOf { com.herdofhelpers.helperboard.core.LabLayout.units(it) }))
+            // It takes the same Arc bend as the letters (the Lab layout's, else Settings); plain when Arc is off.
+            val pad = Layouts.calcPad()
+            val own = prefs.labLayout.takeIf { it.isNotBlank() }?.let { com.herdofhelpers.helperboard.core.LabLayout.parse(it).getOrNull() }
+            arcing = (own?.style ?: prefs.layoutStyle) == com.herdofhelpers.helperboard.core.LayoutStyle.ARC
+            arcDp = own?.bendDp ?: com.herdofhelpers.helperboard.core.LabLayout.BEND
+            val full = com.herdofhelpers.helperboard.core.LabLayout.place(pad).maxOf { com.herdofhelpers.helperboard.core.LabLayout.slots(it) }
+            r.addView(labBoard(pad, List(pad.size) { 56 }, full, bendAll = true))
+            if (arcing) r.post { applyArc(r) }
             refreshSuggestions(); return
         }
         val style = prefs.layoutStyle
@@ -763,7 +769,7 @@ class HelperBoardIme : InputMethodService() {
      * in each row below, and once the rows are measured the real key is laid over them, from the top of the first to the
      * bottom of the last.
      */
-    private fun labBoard(rows: List<List<Key>>, heightsDp: List<Int>, fullUnits: Float): View {
+    private fun labBoard(rows: List<List<Key>>, heightsDp: List<Int>, fullUnits: Float, bendAll: Boolean = false): View {
         val frame = FrameLayout(this)
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         frame.addView(col, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -778,16 +784,16 @@ class HelperBoardIme : InputMethodService() {
             val h = KeyLook.dp(this, heightsDp.getOrElse(r) { 48 }) - gap
             fun space(w: Float) = row.addView(View(this), LinearLayout.LayoutParams(0, h, w))
             // Arc bends every Lab row but the space row: the number row and ⌫ ⏎ follow the curve too (raven575, 12-07).
-            val bend = arcing && rows[r].none { it.kind == KeyKind.SPACE }
+            val bend = arcing && (bendAll || rows[r].none { it.kind == KeyKind.SPACE })
             if (bend && !arcPadded) { arcPadded = true; row.setPadding(0, KeyLook.dp(this, arcDp), 0, 0) }
             for (sl in slots) {
                 if (sl.space > 0f) space(sl.space)
                 val k = sl.key
                 val v: View = if (k != null && sl.owner == null) keyView(k).also {
-                    if (bend && k.kind in ARC_KINDS) arcViews += it
+                    if (bend && (bendAll || k.kind in ARC_KINDS)) arcViews += it
                     if (k.dx != 0f || k.dy != 0f) nudged += it to k
                 } else View(this).also { stand ->
-                    if (k != null) talls += Tall(r, k, (keyView(k) as KeyText).also { tv -> if (bend && k.kind in ARC_KINDS) arcViews += tv }, stand, sl.weight)
+                    if (k != null) talls += Tall(r, k, (keyView(k) as KeyText).also { tv -> if (bend && (bendAll || k.kind in ARC_KINDS)) arcViews += tv }, stand, sl.weight)
                 }
                 row.addView(v, LinearLayout.LayoutParams(0, h, sl.weight).apply { setMargins(side, gap / 2, side, gap / 2) })
             }
@@ -856,12 +862,15 @@ class HelperBoardIme : InputMethodService() {
         return frame
     }
 
+    /** Recording time as m:ss, so a long take fits the 🎙 key (raven575 17:25 UTC 12-07). */
+    private fun clock(seconds: Long): String = "%d:%02d".format(seconds / 60, seconds % 60)
+
     private fun isStarKey(k: Key) = k.label.isBlank() || k.label.startsWith("✦")
 
     private fun labelFor(k: Key): String = when (k.kind) {
         KeyKind.CHAR -> shift.apply(k.label)
         KeyKind.SHIFT -> when (shift.state) { Shift.OFF -> "⇧"; Shift.ONCE -> "⬆"; Shift.LOCKED -> "⇪" }
-        KeyKind.MIC -> if (recorder != null) "⏹ " + (recorder?.dataBytes?.let { it / 32_000 } ?: 0) + "s" else "🎙"
+        KeyKind.MIC -> if (recorder != null) "⏹ " + clock((recorder?.dataBytes ?: 0L).toLong() / 32_000) else "🎙"
         KeyKind.CAPS_LOCK -> if (shift.state == Shift.LOCKED) "⇪ ON" else k.label
         KeyKind.TAB -> "⇥"
         // ✦ only opens its list (raven575, 12-05): it never types on its own. A multi-key with its own label (the @ key:
@@ -956,7 +965,7 @@ class HelperBoardIme : InputMethodService() {
             }
             if (altOptions.isNotEmpty()) {
                 when (e.actionMasked) {
-                    MotionEvent.ACTION_MOVE -> pickAlternate(e.rawX)
+                    MotionEvent.ACTION_MOVE -> pickAlternate(e.rawX, e.rawY)
                     MotionEvent.ACTION_UP -> { v.background = KeyLook.keyBackground(this, keyColors(k, p).first, prefs.bubble, gradient = prefs.keyGradient, edge = p.border); commitAlternate() }
                     MotionEvent.ACTION_CANCEL -> { v.background = KeyLook.keyBackground(this, keyColors(k, p).first, prefs.bubble, gradient = prefs.keyGradient, edge = p.border); hideAlternates() }
                 }
@@ -1136,6 +1145,7 @@ class HelperBoardIme : InputMethodService() {
             KeyKind.RIGHT -> sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_RIGHT)
             KeyKind.UP -> sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_UP)
             KeyKind.DOWN -> sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_DOWN)
+            KeyKind.REDO -> redo()
             KeyKind.TAB -> sendDownUpKeyEvents(KeyEvent.KEYCODE_TAB)
             KeyKind.UNDO -> {
                 val t = SystemClock.uptimeMillis()
@@ -1227,7 +1237,64 @@ class HelperBoardIme : InputMethodService() {
     private var altTapMode = false
 
     private fun showAlternates(key: View, options: List<String>, p: com.herdofhelpers.helperboard.core.HerdPalette) {
+        if (options.size > GRID_FROM) showAlternatesGrid(key, options, p) else showAlternatesRow(key, options, p)
+    }
+
+    /** Long lists (the 123 page's math key, ✦) open as a grid of straight rows and columns (raven575 17:25 UTC 12-07). */
+    private val GRID_FROM = 6
+    private var altCells: List<TextView> = emptyList()
+
+    private fun showAlternatesGrid(key: View, options: List<String>, p: com.herdofhelpers.helperboard.core.HerdPalette) {
         val bar = altBar ?: return
+        val frame = bar.parent as? View ?: return
+        bar.removeAllViews(); bar.orientation = LinearLayout.VERTICAL
+        val measure = android.graphics.Paint().apply { textSize = 22f * resources.displayMetrics.scaledDensity }
+        val gap = KeyLook.dp(this, 4); val pad = KeyLook.dp(this, 4)
+        val cellW = maxOf(maxOf(key.width, KeyLook.dp(this, 44)), options.maxOf { measure.measureText(it).toInt() } + KeyLook.dp(this, 16))
+        val cellH = maxOf(key.height, KeyLook.dp(this, 44))
+        val fitCols = ((frame.width - pad * 2) / (cellW + gap)).coerceAtLeast(1)
+        val cols = minOf(fitCols, kotlin.math.ceil(kotlin.math.sqrt(options.size * 1.6)).toInt().coerceAtLeast(2))
+        val rows = (options.size + cols - 1) / cols
+        val k = IntArray(2); key.getLocationInWindow(k)
+        val f = IntArray(2); frame.getLocationInWindow(f)
+        val keyCentre = k[0] - f[0] + key.width / 2
+        val rightSide = keyCentre > frame.width / 2
+        // The first choice sits in the bottom row, nearest the finger; the rest fill toward the middle, then upward.
+        val cells = arrayOfNulls<TextView>(options.size)
+        for (r in rows - 1 downTo 0) {
+            val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            for (c in 0 until cols) {
+                val fromBottom = rows - 1 - r
+                val col = if (rightSide) cols - 1 - c else c
+                val i = fromBottom * cols + col
+                val cell = TextView(this).apply {
+                    gravity = Gravity.CENTER; textSize = 22f; setTextColor(p.text); maxLines = 1
+                    if (i < options.size) { text = options[i]; setOnClickListener { if (altTapMode) { altPicked = i; commitAlternate() } } }
+                }
+                if (i < options.size) cells[i] = cell
+                line.addView(cell, LinearLayout.LayoutParams(cellW, cellH).apply { val g = gap / 2; setMargins(g, g, g, g) })
+            }
+            bar.addView(line)
+        }
+        bar.setPadding(pad, pad, pad, pad)
+        val w = cols * (cellW + gap) + pad * 2
+        val h = rows * (cellH + gap) + pad * 2
+        val firstCol = if (rightSide) cols - 1 else 0
+        val firstCentre = pad + firstCol * (cellW + gap) + gap / 2 + cellW / 2
+        val x = (keyCentre - firstCentre).coerceIn(0, (frame.width - w).coerceAtLeast(0))
+        val y = (k[1] - f[1] - h).coerceAtLeast(0)
+        bar.background = KeyLook.keyBackground(this, p.surface, 0, edge = p.accent, edgeDp = 2)
+        bar.layoutParams = FrameLayout.LayoutParams(w, h).apply { leftMargin = x; topMargin = y }
+        bar.visibility = View.VISIBLE
+        altCells = cells.map { it!! }
+        altOptions = options
+        altPicked = 0
+        highlightAlternate(p)
+    }
+
+    private fun showAlternatesRow(key: View, options: List<String>, p: com.herdofhelpers.helperboard.core.HerdPalette) {
+        val bar = altBar ?: return
+        bar.orientation = LinearLayout.HORIZONTAL
         val frame = bar.parent as? View ?: return
         bar.removeAllViews()
         // Each choice gets room for its whole text on one line (".com" was wrapping and ".org.net" ran together).
@@ -1265,23 +1332,28 @@ class HelperBoardIme : InputMethodService() {
         bar.layoutParams = FrameLayout.LayoutParams(w, h).apply { leftMargin = x; topMargin = y }
         bar.visibility = View.VISIBLE
         altOptions = shown
+        altCells = (0 until bar.childCount).map { bar.getChildAt(it) as TextView }
         altPicked = first
         highlightAlternate(p)
     }
 
-    private fun pickAlternate(rawX: Float) {
-        val bar = altBar ?: return
-        val loc = IntArray(2); bar.getLocationOnScreen(loc)
-        if (altOptions.isEmpty() || bar.childCount == 0) return
-        val x = rawX - loc[0]
-        var i = 0
-        while (i < bar.childCount - 1 && x >= bar.getChildAt(i).right) i++
-        if (i != altPicked) { altPicked = i; highlightAlternate(KeyLook.palette(this, prefs)) }
+    private fun pickAlternate(rawX: Float, rawY: Float) {
+        if (altOptions.isEmpty() || altCells.isEmpty()) return
+        // The choice whose box is nearest the finger, across and up or down (grids have several rows).
+        val loc = IntArray(2)
+        var best = altPicked; var bestD = Float.MAX_VALUE
+        for ((i, c) in altCells.withIndex()) {
+            c.getLocationOnScreen(loc)
+            val dx = when { rawX < loc[0] -> loc[0] - rawX; rawX > loc[0] + c.width -> rawX - loc[0] - c.width; else -> 0f }
+            val dy = if (altCells.size > GRID_FROM) when { rawY < loc[1] -> loc[1] - rawY; rawY > loc[1] + c.height -> rawY - loc[1] - c.height; else -> 0f } else 0f
+            val d = dx * dx + dy * dy
+            if (d < bestD) { bestD = d; best = i }
+        }
+        if (best != altPicked) { altPicked = best; highlightAlternate(KeyLook.palette(this, prefs)) }
     }
 
     private fun highlightAlternate(p: com.herdofhelpers.helperboard.core.HerdPalette) {
-        val bar = altBar ?: return
-        for (i in 0 until bar.childCount) (bar.getChildAt(i) as TextView).apply {
+        for ((i, c) in altCells.withIndex()) c.apply {
             val on = i == altPicked
             setTextColor(if (on) p.onAccent else p.text)
             background = if (on) KeyLook.keyBackground(this@HelperBoardIme, p.accent, 0, edge = p.accent) else null
@@ -1516,7 +1588,7 @@ class HelperBoardIme : InputMethodService() {
 
     private fun tick() {
         val rec = recorder ?: return
-        micLabel?.text = "⏹ ${rec.dataBytes / 32_000}s"   // the wave above the keys draws itself every frame
+        micLabel?.text = "⏹ ${clock(rec.dataBytes.toLong() / 32_000)}"   // the wave above the keys draws itself every frame
         main.postDelayed({ tick() }, 250)
     }
 

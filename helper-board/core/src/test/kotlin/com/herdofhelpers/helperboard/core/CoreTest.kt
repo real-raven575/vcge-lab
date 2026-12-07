@@ -227,19 +227,37 @@ class WavTest {
 
 class CalcPadTest {
     @org.junit.Test
-    fun padRowsLineUpAndEnterSpansTwoRows() {
+    fun fourSectionsInStraightColumnsWithABigEnter() {
         val pad = Layouts.calcPad()
         val slots = LabLayout.place(pad)
-        // 7, 4, 1 and space start at the same place across, so the pad is a straight grid.
         fun startOf(r: Int, label: String): Float {
             var x = 0f
-            for (s in slots[r]) { x += s.space; if (s.key?.label == label && s.owner?.first != r - 1) return x; x += s.weight }
+            for (s in slots[r]) { x += s.space; if (s.key?.label == label) return x; x += s.weight }
             error("no $label in row $r")
         }
-        val x7 = startOf(0, "7")
-        for ((r, l) in listOf(1 to "4", 2 to "1", 3 to "space")) org.junit.Assert.assertEquals(x7, startOf(r, l), 0.01f)
-        org.junit.Assert.assertEquals(startOf(0, "⌫"), startOf(2, "⏎"), 0.01f)
-        org.junit.Assert.assertTrue(slots[3].any { it.key == null && it.owner == (2 to pad[2].indexOfFirst { k -> k.kind == KeyKind.ENTER }) })
-        org.junit.Assert.assertEquals("+", pad[1].last().items!!.first())
+        // The pad's left column, its ⌫/⏎ column and the undo column are straight lines down.
+        for ((r, l) in listOf(1 to "4", 2 to "1", 3 to "space")) org.junit.Assert.assertEquals(startOf(0, "7"), startOf(r, l), 0.01f)
+        org.junit.Assert.assertEquals(startOf(0, "⌫"), startOf(1, "⏎"), 0.01f)
+        for ((r, l) in listOf(1 to "↷", 2 to "🎙", 3 to "ABC")) org.junit.Assert.assertEquals(startOf(0, "↶"), startOf(r, l), 0.01f)
+        // The arrow cross: ▲ and ▼ sit over the gap between ◀ and ▶.
+        org.junit.Assert.assertEquals(startOf(1, "▲"), startOf(3, "▼"), 0.01f)
+        org.junit.Assert.assertEquals(startOf(2, "◀") + 1f, startOf(1, "▲"), 0.01f)
+        // ⏎ is three rows tall: holes in the two rows under it.
+        val enter = 1 to pad[1].indexOfFirst { it.kind == KeyKind.ENTER }
+        org.junit.Assert.assertEquals(2, slots.drop(2).count { row -> row.any { it.key == null && it.owner == enter } })
+        org.junit.Assert.assertEquals("+", pad[1].first { it.kind == KeyKind.MULTI }.items!!.first())
+    }
+
+    @org.junit.Test
+    fun deepTopCutLetsTwoRowsRunUnderAReverseLEnter() {
+        val code = """{"format":"helper-board-layout","version":1,"name":"t","rows":[
+            {"keys":[{"l":"a","o":"a","k":"CHAR","w":4},{"l":"⏎","o":"","k":"ENTER","w":2.6,"s":3,"n":{"c":"tl","w":1.4,"h":2}}]},
+            {"keys":[{"l":"z","o":"z","k":"CHAR","w":4.8}]},
+            {"keys":[{"l":"space","o":" ","k":"SPACE","w":2.4},{"l":"⌫","o":"","k":"BACKSPACE","w":1}]}]}"""
+        val slots = LabLayout.place(LabLayout.parse(code).getOrThrow().rows)
+        fun holeAt(r: Int): Pair<Float, Float> { var x = 0f; for (s in slots[r]) { x += s.space; if (s.key == null) return x to s.weight; x += s.weight }; error("no hole") }
+        // Rows 1 and 2 of the ⏎: the narrow upright only; row 3: the full-width foot.
+        org.junit.Assert.assertEquals(4.8f, holeAt(1).first, 0.01f); org.junit.Assert.assertEquals(1.2f, holeAt(1).second, 0.01f)
+        org.junit.Assert.assertEquals(3.4f, holeAt(2).first, 0.01f); org.junit.Assert.assertEquals(2.6f, holeAt(2).second, 0.01f)
     }
 }
