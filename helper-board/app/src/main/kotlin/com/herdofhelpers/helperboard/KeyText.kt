@@ -67,7 +67,7 @@ class KeyText(context: Context) : TextView(context) {
             hintPaint.typeface = p.typeface
             hintPaint.textAlign = Paint.Align.LEFT
             hintPaint.textSize = p.textSize * 0.5f
-            val gap = resources.displayMetrics.density * 4
+            val gap = resources.displayMetrics.density * 7 // raven575 12-07: thin characters (1 ! , ;) still looked tight at 4 dp
             hintPaint.getTextBounds(mark, 0, mark.length, ink)
             // A long mark (".com") shrinks until it fits inside the key.
             val room = w - gap * 3
