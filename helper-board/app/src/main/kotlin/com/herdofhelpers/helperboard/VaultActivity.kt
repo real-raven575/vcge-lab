@@ -321,7 +321,7 @@ class VaultActivity : Activity() {
         card.addView(TextView(this).apply {
             text = t.text.ifEmpty { "(no text yet)" }; textSize = 16f; setTextIsSelectable(true); setTextColor(pal.text)
         })
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val row = FlowRow(this)
         row.addView(smallButton("▶ Play") { play(t) })
         if (inTrash) {
             row.addView(smallButton("↩ Restore") { t.trashedAtMs = null; takes.touch(t); build() })
@@ -331,7 +331,7 @@ class VaultActivity : Activity() {
             row.addView(smallButton("🗑 Toss") { t.trashedAtMs = System.currentTimeMillis(); takes.save(t); build() })
         }
         card.addView(row)
-        val row2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val row2 = FlowRow(this)
         row2.addView(smallButton("🔁 Re-listen") { relisten(t) })
         if (t.text.isNotEmpty()) row2.addView(smallButton("📋 Copy") {
             (getSystemService(CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("take", t.text))
@@ -450,7 +450,7 @@ class VaultActivity : Activity() {
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
         }
         page.addView(box)
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val row = FlowRow(this)
         row.addView(smallButton("Save ✦ items") {
             val items = box.text.toString().lines().map { it.trim().take(12) }.filter { it.isNotEmpty() }.take(12)
             if (items.isEmpty()) toast("Add at least one item") else { prefs.multiKeyItems = items; toast("Saved"); build() }
@@ -473,7 +473,7 @@ class VaultActivity : Activity() {
             hint = "Paste Layout Lab code"; setTextColor(pal.text); textSize = 13f; minLines = 2; maxLines = 5
         }
         page.addView(box)
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val row = FlowRow(this)
         row.addView(smallButton("Use this layout") {
             val code = box.text.toString()
             com.herdofhelpers.helperboard.core.LabLayout.parse(code)
@@ -716,8 +716,7 @@ class VaultActivity : Activity() {
         val log = SwipeLog(this)
         toggle("Keep a swipe log for testing (beta; never in private boxes)", prefs.swipeLog) { prefs.swipeLog = it }
         text("Swipe log: ${log.count()} swipes. Save it to a file and send it to Claude to tune swipe guessing.")
-        page.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
+        page.addView(FlowRow(this).apply {
             addView(smallButton("💾 Save swipe log") {
                 startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                     .setType("text/plain").putExtra(Intent.EXTRA_TITLE, "helper-board-swipes-${java.time.LocalDate.now()}.jsonl"), SAVE_SWIPES)
@@ -921,6 +920,9 @@ class VaultActivity : Activity() {
     })
     private fun smallButton(s: String, picked: Boolean = false, onClick: () -> Unit) = styled(Button(this), picked, 13f).apply {
         text = s; setOnClickListener { onClick() }
+        // No forced width: a button is as wide as its words, so rows of them fit narrow screens.
+        minWidth = 0; minimumWidth = 0; minHeight = dp(48); minimumHeight = dp(48)
+        setPadding(dp(14), paddingTop, dp(14), paddingBottom)
         layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             setMargins(dp(3), dp(3), dp(3), dp(3))
         }
@@ -958,27 +960,26 @@ class VaultActivity : Activity() {
         val group = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         page.addView(group)
         group.addView(TextView(this).apply { text = s; textSize = 15f; setTextColor(pal.text); setPadding(0, dp(8), 0, 0) })
-        options.chunked(3).forEach { chunk ->
-            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            for ((name, v) in chunk) row.addView(smallButton((if (v == current) "✓ " else "") + name, picked = v == current) {
-                set(v); build()
-            }.apply { minHeight = dp(48) })
-            group.addView(row)
-        }
+        // The choices wrap onto as many lines as the screen needs.
+        val row = FlowRow(this)
+        for ((name, v) in options) row.addView(smallButton((if (v == current) "✓ " else "") + name, picked = v == current) {
+            set(v); build()
+        })
+        group.addView(row)
     }
 
     /** For exact sizes: − value + (Creative CRTV-0119), in steps of [step]. */
     private fun stepper(s: String, min: Int, max: Int, value: Int, unit: String, step: Int, set: (Int) -> Unit) {
         var now = value
+        // The name on its own line, then − value + under it, so a narrow screen never squeezes the words.
+        page.addView(TextView(this).apply { text = s; textSize = 15f; setTextColor(pal.text); setPadding(0, dp(8), 0, 0) })
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        val shown = TextView(this).apply { textSize = 16f; setTextColor(pal.text); gravity = Gravity.CENTER; minWidth = dp(72) }
+        val shown = TextView(this).apply { textSize = 16f; setTextColor(pal.text); gravity = Gravity.CENTER; minWidth = dp(88) }
         fun show() { shown.text = "$now $unit".trim() }
         show()
-        row.addView(TextView(this).apply { text = s; textSize = 15f; setTextColor(pal.text) },
-            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        row.addView(smallButton("−") { now = (now - step).coerceAtLeast(min); set(now); show() }.apply { minWidth = dp(48); minHeight = dp(48) })
+        row.addView(smallButton("−") { now = (now - step).coerceAtLeast(min); set(now); show() }.apply { minWidth = dp(64); minimumWidth = dp(64) })
         row.addView(shown)
-        row.addView(smallButton("+") { now = (now + step).coerceAtMost(max); set(now); show() }.apply { minWidth = dp(48); minHeight = dp(48) })
+        row.addView(smallButton("+") { now = (now + step).coerceAtMost(max); set(now); show() }.apply { minWidth = dp(64); minimumWidth = dp(64) })
         page.addView(row)
     }
 
