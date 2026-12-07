@@ -214,3 +214,17 @@ test('portal.js radio line is current and the installer ships portal.js (2026-11
   const inst = fs.readFileSync(path.join(__dirname, '..', 'install', 'deck-pages-update.sh'), 'utf8');
   assert.match(inst, /install -m 644 "\$HERE\/www\/portal\.js" "\$W\/portal\.js"/);
 });
+
+test('doorbell page: front page links it, one bell per team (PRs 76-86), ring workflow can only post reviews', () => {
+  assert.ok(page.includes('href="doorbell/"'));
+  const bell = fs.readFileSync(path.join(www, 'doorbell', 'index.html'), 'utf8');
+  const prs = [...bell.matchAll(/vcge-lab\/pull\/(\d+)\/files/g)].map((m) => Number(m[1]));
+  assert.deepEqual(prs, [76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86]);
+  assert.match(bell, /script-src 'none'/);
+  const wf = fs.readFileSync(path.join(__dirname, '..', '..', '.github', 'workflows', 'ring-bell.yml'), 'utf8');
+  assert.match(wf, /permissions:\n  pull-requests: write\njobs:/);
+  assert.doesNotMatch(wf, /contents: write/);
+  assert.ok(!wf.split('run: |')[1].includes('${{'), 'inputs reach the script only through env');
+  const opts = [...wf.matchAll(/\((\d+)\)"/g)].map((m) => Number(m[1]));
+  assert.deepEqual(opts, prs);
+});
