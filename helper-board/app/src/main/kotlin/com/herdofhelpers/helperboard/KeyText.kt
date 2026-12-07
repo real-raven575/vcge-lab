@@ -68,7 +68,7 @@ class KeyText(context: Context) : TextView(context) {
             var x = face.hx * w - ink.exactCenterX()
             var y = face.hy * h - ink.exactCenterY()
             // On a narrow key the mark can land on the letter: then it moves to the key's top right corner.
-            val gap = resources.displayMetrics.density * 2
+            val gap = resources.displayMetrics.density * 4
             val mark0 = RectF(x + ink.left - gap, y + ink.top - gap, x + ink.right + gap, y + ink.bottom + gap)
             if (RectF.intersects(mark0, letter)) {
                 x = w - gap * 2 - ink.right

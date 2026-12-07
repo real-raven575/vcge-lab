@@ -850,13 +850,17 @@ class HelperBoardIme : InputMethodService() {
         return frame
     }
 
+    private fun isStarKey(k: Key) = k.label.isBlank() || k.label.startsWith("✦")
+
     private fun labelFor(k: Key): String = when (k.kind) {
         KeyKind.CHAR -> shift.apply(k.label)
         KeyKind.SHIFT -> when (shift.state) { Shift.OFF -> "⇧"; Shift.ONCE -> "⬆"; Shift.LOCKED -> "⇪" }
         KeyKind.MIC -> if (recorder != null) "⏹ " + (recorder?.dataBytes?.let { it / 32_000 } ?: 0) + "s" else "🎙"
         KeyKind.CAPS_LOCK -> if (shift.state == Shift.LOCKED) "⇪ ON" else k.label
         KeyKind.TAB -> "⇥"
-        KeyKind.MULTI -> "✦" // only opens its list (raven575, 12-05): it never types on its own
+        // ✦ only opens its list (raven575, 12-05): it never types on its own. A multi-key with its own label (the @ key:
+        // @ .com ...) shows that label, types it on a tap and opens the list on a hold (raven575, 12-07).
+        KeyKind.MULTI -> if (isStarKey(k)) "✦" else k.label
         else -> k.label
     }
 
@@ -924,6 +928,7 @@ class HelperBoardIme : InputMethodService() {
             tv.holdMark = Alternates.hint(k.label, k.hold); tv.hintColor = p.muted
         }
         if (prefs.holdHints && k.kind == KeyKind.UNDO) { tv.holdMark = "↷"; tv.hintColor = p.muted }
+        if (prefs.holdHints && k.kind == KeyKind.MULTI && !isStarKey(k)) { tv.holdMark = k.items?.getOrNull(1); tv.hintColor = p.muted }
         tv.background = KeyLook.keyBackground(this, keyColors(k, p).first, prefs.bubble, gradient = prefs.keyGradient, edge = p.border)
         tv.contentDescription = when (k.kind) {
             KeyKind.SPACE -> "space"; KeyKind.BACKSPACE -> "delete"; KeyKind.ENTER -> "enter"
@@ -1005,7 +1010,7 @@ class HelperBoardIme : InputMethodService() {
             repeats // repeating keys handle the whole press here; the rest go on to click and long-press
         }
         tv.setOnClickListener {
-            if (k.kind == KeyKind.MULTI) {
+            if (k.kind == KeyKind.MULTI && isStarKey(k)) {
                 val options = k.items ?: prefs.multiKeyItems
                 if (options.isNotEmpty()) { showAlternates(tv, options, p); altTapMode = true; altPicked = -1; highlightAlternate(p) }
             } else if (k.kind == KeyKind.SHIFT && shiftHeld) shiftHeld = false // the 2 s hold already locked it
