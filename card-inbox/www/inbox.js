@@ -241,6 +241,16 @@ async function readVariants(shown, ocr, mapper) {
     return out;
 }
 
+/**
+ * Would the app keep this reading? Since vCGE-Master fd6e9cc (11-20) the app keeps a low-confidence reading that has
+ * OCR_CHECK_MIN_WORDS (10) or more readable words and marks every line to check; gate: false still hands it back as
+ * failedGate. Builds without the export (before 11-20) reject it, so checkMin is then Infinity.
+ */
+export function appKeeps(failedGate, checkMin) {
+    const min = Number.isFinite(checkMin) ? checkMin : Infinity;
+    return !!failedGate && failedGate.readableWords >= min;
+}
+
 /** Edges, crop, read, map, logo: one angle through the build's code. Never throws; returns a result record. */
 async function runAngle(photo) {
     const { finder, persp, ocr, mapper, logo } = state.modules;
@@ -271,7 +281,10 @@ async function runAngle(photo) {
         const read = await ocr.executeOCRScan(shown.toDataURL('image/png'), { onStatus: () => {}, gate: false });
         r.ms.read = Math.round(performance.now() - t);
         r.confidence = read.confidence;
-        if (read.failedGate) {
+        if (read.failedGate && appKeeps(read.failedGate, ocr.OCR_CHECK_MIN_WORDS)) {
+            // The app keeps this reading (every line marked to check), so it counts as read here too.
+            r.keptToCheck = read.failedGate;
+        } else if (read.failedGate) {
             const g = read.failedGate;
             r.outcome = 'OCR_UNREADABLE';
             r.failedGate = g;

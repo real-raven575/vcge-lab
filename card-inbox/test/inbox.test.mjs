@@ -13,7 +13,7 @@ const lab = mkdtempSync(join(tmpdir(), 'inbox-test-'));
 cpSync(join(repo, 'bench/www'), join(lab, 'bench'), { recursive: true });
 cpSync(join(repo, 'card-inbox/www'), join(lab, 'inbox'), { recursive: true });
 process.on('exit', () => rmSync(lab, { recursive: true, force: true }));
-const { sharpness, glareShare, toGrey, frameScore, pickFrames, voteLines, likeness, angleSummary, fieldTally, variantPixels, VARIANTS } = await import(pathToFileURL(join(lab, 'inbox/inbox.js')).href);
+const { sharpness, glareShare, toGrey, frameScore, pickFrames, voteLines, likeness, angleSummary, fieldTally, variantPixels, VARIANTS, appKeeps } = await import(pathToFileURL(join(lab, 'inbox/inbox.js')).href);
 const { scoreSample } = await import(pathToFileURL(join(lab, 'bench/bench.js')).href);
 
 const W = 32, H = 32;
@@ -85,4 +85,37 @@ test('fieldTally counts, per field the key has, the angles that got it right and
     const t = fieldTally([a, b], a, truth);
     assert.deepEqual(t.map(x => [x.field, x.right, x.of, x.vote]), [['name', 1, 2, true], ['phone', 1, 2, true], ['email', 2, 2, true]]);
     assert.deepEqual(fieldTally([b], null, truth).map(x => x.vote), [null, null, null]);
+});
+
+test('the inbox counts a reading as read when the app keeps it (10+ readable words), not when the app rejects it', () => {
+    assert.equal(appKeeps({ confidence: 41, readableWords: 12, sharp: true }, 10), true);
+    assert.equal(appKeeps({ confidence: 41, readableWords: 10, sharp: false }, 10), true);
+    assert.equal(appKeeps({ confidence: 41, readableWords: 9, sharp: true }, 10), false);
+    assert.equal(appKeeps(null, 10), false);
+    // a build from before 11-20 has no OCR_CHECK_MIN_WORDS export: it rejects, so the inbox does too
+    assert.equal(appKeeps({ confidence: 41, readableWords: 30, sharp: true }, undefined), false);
+});
+
+test('the report counts saved readings the app keeps as read (made-up card)', async () => {
+    const { execFileSync } = await import('node:child_process');
+    const { mkdirSync, writeFileSync } = await import('node:fs');
+    const inbox = mkdtempSync(join(tmpdir(), 'inbox-report-'));
+    process.on('exit', () => rmSync(inbox, { recursive: true, force: true }));
+    mkdirSync(join(inbox, 'cards', 'c1'), { recursive: true });
+    const lines = [{ text: 'Pat Example', role: 'name' }, { text: '555-0101', role: 'phone' }];
+    const res = (extra) => ({ build: 'abc1234', edges: true, lines, ...extra });
+    writeFileSync(join(inbox, 'cards', 'c1', 'card.json'), JSON.stringify({
+        name: 'made-up', photos: [{ hash: 'a', name: 'a.jpg' }, { hash: 'b', name: 'b.jpg' }, { hash: 'c', name: 'c.jpg' }],
+        truth: { lines: [{ text: 'Pat Example', role: 'name' }, { text: '555-0101', role: 'phone' }] },
+        results: {
+            a: res({ outcome: 'read' }),
+            b: res({ outcome: 'OCR_UNREADABLE', failedGate: { confidence: 40, readableWords: 12, sharp: true }, error: 'x' }),
+            c: res({ outcome: 'OCR_UNREADABLE', failedGate: { confidence: 30, readableWords: 4, sharp: true }, error: 'x' }),
+        },
+    }));
+    const out = execFileSync(process.execPath, [join(repo, 'card-inbox/report/inbox-report.mjs'), inbox, lab], { encoding: 'utf8' });
+    const row = out.split('\n').find(l => l.startsWith('made-up'));
+    assert.match(row, /^made-up\s+3\s+2\s/);           // 3 angles, 2 read (one kept to check)
+    assert.match(out, /marks every line to check \(10\+ readable words, low confidence\): 1/);
+    assert.match(out, /made-up: 1 OCR_UNREADABLE/);       // the 4-word reading is still turned away
 });

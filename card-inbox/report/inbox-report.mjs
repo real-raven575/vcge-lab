@@ -5,6 +5,20 @@ import { readdirSync, readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 const [root, www] = process.argv.slice(2);
+// Since vCGE-Master fd6e9cc (11-20) the app keeps a low-confidence reading with 10+ readable words (OCR_CHECK_MIN_WORDS)
+// and marks every line to check, but gate: false still hands it back as failedGate. Results saved before the Card Inbox
+// knew that say OCR_UNREADABLE; count them as read, the way the app does.
+const APP_CHECK_MIN_WORDS = 10;
+let keptCount = 0;
+function loadCard(f) {
+    const card = JSON.parse(readFileSync(f, 'utf8'));
+    for (const r of Object.values(card.results || {})) {
+        if (r && r.outcome === 'OCR_UNREADABLE' && r.failedGate && r.failedGate.readableWords >= APP_CHECK_MIN_WORDS) {
+            r.outcome = 'read'; r.keptToCheck = r.failedGate; delete r.failedGate; r.error = null;
+        }
+    }
+    return card;
+}
 if (!root || !www) { console.error('usage: node inbox-report.mjs <INBOX_ROOT> <LAB_ROOT>/www'); process.exit(2); }
 const { voteLines, angleSummary } = await import(pathToFileURL(join(www, 'inbox/inbox.js')).href);
 const setrun = await import(pathToFileURL(join(www, 'bench/setrun.js')).href);
@@ -28,9 +42,10 @@ const rows = [], fields = {}, all = [], notRead = [];
 for (const id of readdirSync(join(root, 'cards')).sort()) {
     const f = join(root, 'cards', id, 'card.json');
     if (!existsSync(f)) continue;
-    const card = JSON.parse(readFileSync(f, 'utf8'));
+    const card = loadCard(f);
     const truth = card.truth && card.truth.lines && card.truth.lines.length ? card.truth : null;
     const read = card.photos.map(p => ({ p, r: card.results[p.hash] })).filter(x => x.r && x.r.outcome === 'read');
+    keptCount += read.filter(x => x.r.keptToCheck).length;
     const why = {};
     for (const p of card.photos) { const r = card.results[p.hash]; const k = !r ? 'not run' : r.outcome; if (k !== 'read') why[k] = (why[k] || 0) + 1; }
     if (Object.keys(why).length) notRead.push(`${card.name}: ${Object.entries(why).map(([k, n]) => `${n} ${k}`).join(', ')}`);
@@ -55,6 +70,7 @@ for (const r of rows) {
 const scored = rows.filter(r => !r.note);
 const mean = a => (a.length ? a.reduce((t, x) => t + x, 0) / a.length : null);
 console.log(`\nOVERALL  cards ${scored.length}  angles ${all.length}  every-angle avg ${pct(mean(all))}  per-card avg ${pct(mean(scored.filter(r => r.avg != null).map(r => r.avg)))}  vote avg ${pct(mean(scored.filter(r => r.vote != null).map(r => r.vote)))}`);
+console.log(`Read angles the app keeps but marks every line to check (10+ readable words, low confidence): ${keptCount}`);
 console.log('\nField     angles right   share  cards right after vote');
 for (const [k, a] of Object.entries(fields)) console.log(`${k.padEnd(9)} ${`${a.right}/${a.of}`.padStart(12)}  ${pct(a.of ? a.right / a.of : null)}  ${`${a.vote}/${a.cards}`.padStart(8)}`);
 console.log('\nAngles not read (outcome codes):');
@@ -65,7 +81,7 @@ const ucount = { edges: 0, noEdges: 0, sharp: 0, blurry: 0 };
 for (const id of readdirSync(join(root, 'cards')).sort()) {
     const f = join(root, 'cards', id, 'card.json');
     if (!existsSync(f)) continue;
-    const card = JSON.parse(readFileSync(f, 'utf8'));
+    const card = loadCard(f);
     card.photos.forEach((p, i) => {
         const r = card.results[p.hash];
         if (!r || r.outcome !== 'OCR_UNREADABLE') return;
@@ -78,7 +94,7 @@ for (const id of readdirSync(join(root, 'cards')).sort()) {
 console.log(`  totals: edges found ${ucount.edges}, no edges ${ucount.noEdges}; sharp ${ucount.sharp}, blurry ${ucount.blurry}`);
 const builds = {};
 for (const id of readdirSync(join(root, 'cards'))) { const f = join(root, 'cards', id, 'card.json'); if (!existsSync(f)) continue;
-    for (const r of Object.values(JSON.parse(readFileSync(f, 'utf8')).results || {})) builds[r.build || '?'] = (builds[r.build || '?'] || 0) + 1; }
+    for (const r of Object.values(loadCard(f).results || {})) builds[r.build || '?'] = (builds[r.build || '?'] || 0) + 1; }
 console.log('Builds used: ' + Object.entries(builds).map(([b, n]) => `${b} x${n}`).join(', '));
 
 // If the unreadable check were off: builds that know gate: false keep the lines of a reading the app would reject
@@ -89,7 +105,7 @@ const off = [], offCards = [];
 for (const id of readdirSync(join(root, 'cards')).sort()) {
     const f = join(root, 'cards', id, 'card.json');
     if (!existsSync(f)) continue;
-    const card = JSON.parse(readFileSync(f, 'utf8'));
+    const card = loadCard(f);
     const truth = card.truth && card.truth.lines && card.truth.lines.length ? card.truth : null;
     if (!truth) continue;
     const sc = r => scoreSample({ set: 'inbox', name: '', outcome: 'read', lines: r.lines }, { ...truth, edgesOk: true, hadQuad: r.edges });
@@ -134,7 +150,7 @@ const nameAngles = [];
 for (const id of readdirSync(join(root, 'cards')).sort()) {
     const f = join(root, 'cards', id, 'card.json');
     if (!existsSync(f)) continue;
-    const card = JSON.parse(readFileSync(f, 'utf8'));
+    const card = loadCard(f);
     const truth = card.truth && card.truth.lines && card.truth.lines.length ? card.truth : null;
     if (!truth) continue;
     for (const p of card.photos) {
@@ -173,7 +189,7 @@ const vt = {};
 for (const id of readdirSync(join(root, 'cards')).sort()) {
     const f = join(root, 'cards', id, 'card.json');
     if (!existsSync(f)) continue;
-    const card = JSON.parse(readFileSync(f, 'utf8'));
+    const card = loadCard(f);
     const truth = card.truth && card.truth.lines && card.truth.lines.length ? card.truth : null;
     if (!truth) continue;
     for (const p of card.photos) {
