@@ -1118,9 +1118,14 @@ class HelperBoardIme : InputMethodService() {
             }
         }
         when (k.kind) {
-            KeyKind.MULTI -> { forgetWord(); ic.commitText(k.output, 1); rerenderKeysIfShiftChanged() }
+            KeyKind.MULTI -> { forgetWord(); if (!punctAfterAutoSpace(ic, k.output)) { ic.commitText(k.output, 1); autoSpace = false }; rerenderKeysIfShiftChanged() }
             KeyKind.CHAR -> {
                 val out = shift.apply(k.output)
+                if (punctAfterAutoSpace(ic, out)) {
+                    lastFix = null; swipeAlternatives = emptyList(); lastSwiped = null; typed.clear()
+                    updateAutoCap(); refresh(); return
+                }
+                autoSpace = false
                 // Right after a swipe: punctuation joins the word ("word."), but a letter or number starts the next
                 // word, so a space goes first (raven575, 12-05).
                 if (prefs.swipeSpaceBeforeLetter && lastSwiped != null && out.firstOrNull()?.isLetterOrDigit() == true) ic.commitText(" ", 1)
@@ -1133,6 +1138,7 @@ class HelperBoardIme : InputMethodService() {
                 rerenderKeysIfShiftChanged()
             }
             KeyKind.SPACE -> {
+                autoSpace = false
                 // A space is only a space, unless the user turned autocorrect on; then a clear slip is fixed and
                 // one tap of ⌫ (or the ↶ chip) puts back exactly what was typed.
                 offerWordBeforeCursor()
@@ -1143,6 +1149,7 @@ class HelperBoardIme : InputMethodService() {
                 updateAutoCap(); refresh()
             }
             KeyKind.BACKSPACE -> {
+                autoSpace = false
                 if (typed.isNotEmpty()) typed.setLength(typed.length - 1)
                 sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL); capsSoon()
             }
@@ -1381,7 +1388,14 @@ class HelperBoardIme : InputMethodService() {
         hideAlternates()
         if (pick == null) return
         if (act != null) { act(); return }
-        currentInputConnection?.commitText(pick, 1)
+        val ic = currentInputConnection
+        if (ic != null && !punctAfterAutoSpace(ic, pick)) {
+            // Right after a swipe, a held-up letter starts the next word, like a tapped one.
+            if (prefs.swipeSpaceBeforeLetter && lastSwiped != null && pick.firstOrNull()?.isLetterOrDigit() == true) ic.commitText(" ", 1)
+            ic.commitText(pick, 1)
+            autoSpace = false
+        }
+        lastSwiped = null; swipeAlternatives = emptyList()
         if (pick.length == 1 && pick[0].isLetter()) shift.afterLetter()
         main.post { rerenderKeysIfShiftChanged() }
     }
@@ -1526,7 +1540,7 @@ class HelperBoardIme : InputMethodService() {
                 val before = ic.getTextBeforeCursor(1, 0)
                 val gap = if (!before.isNullOrEmpty() && !before.last().isWhitespace()) " " else ""
                 ic.commitText(gap + word, 1)
-                typed.clear(); lastFix = null
+                typed.clear(); lastFix = null; autoSpace = false
                 lastSwiped = word
                 pendingSwipe = path to dec
                 if (logSwipes()) frameView?.let { f ->
@@ -1576,14 +1590,31 @@ class HelperBoardIme : InputMethodService() {
             // Remember the pick, so the same swipe offers this word first next time (never in private boxes).
             if (!policy.isPrivate) prefs.swipeTaught = (prefs.swipeTaught - swiped.lowercase()) + (swiped.lowercase() to with.lowercase())
         }
-        lastSwiped = null; swipeAlternatives = emptyList()
+        // The picked word is now the swiped word: a letter typed next still starts a new word (raven575 12-08).
+        lastSwiped = if (before == swiped) with else null; swipeAlternatives = emptyList()
         updateAutoCap(); refresh()
+    }
+
+    /**
+     * True when the keyboard itself typed the space before the cursor (a picked suggestion, dictated words). Then
+     * punctuation pulls that space in: "word ." becomes "word. " (raven575 12-08: a space she had to remove by hand).
+     */
+    private var autoSpace = false
+    private val JOINS = ".,?!;:)"
+
+    private fun punctAfterAutoSpace(ic: android.view.inputmethod.InputConnection, out: String): Boolean {
+        if (!autoSpace || out.length != 1 || out[0] !in JOINS) return false
+        if (ic.getTextBeforeCursor(1, 0)?.toString() != " ") { autoSpace = false; return false }
+        ic.beginBatchEdit(); ic.deleteSurroundingText(1, 0); ic.commitText("$out ", 1); ic.endBatchEdit()
+        forgetWord()
+        return true   // the space after it is the keyboard's too, so "?!" still joins up
     }
 
     private fun replaceCurrentWord(word: String, with: String) {
         val ic = currentInputConnection ?: return
         ic.deleteSurroundingText(word.length, 0)
         ic.commitText("$with ", 1)
+        autoSpace = true
         updateAutoCap(); refresh()
     }
 
@@ -1646,6 +1677,7 @@ class HelperBoardIme : InputMethodService() {
         val ic = currentInputConnection ?: return
         if (ic.getTextBeforeCursor(1, 0)?.toString() == " ") ic.deleteSurroundingText(1, 0)
         ic.commitText("$m ", 1)
+        autoSpace = true
     }
 
     /** Dictated text starts a new word: add a space if it would run into the word before it. */
@@ -1664,6 +1696,7 @@ class HelperBoardIme : InputMethodService() {
         clean = spell.text
         val gap = if (before.isNotEmpty() && !before.last().isWhitespace()) " " else ""
         ic.commitText(gap + clean + " ", 1)
+        autoSpace = true
         if (!policy.isPrivate) teachWords = (teachWords + Regex("[\\p{L}']{2,}").findAll(clean).map { it.value })
             .distinctBy { it.lowercase() }.takeLast(10)
         refreshSuggestions()

@@ -64,7 +64,7 @@ jobs:
           mkdir -p app/src/main/cpp/whisper.cpp
           tar -xzf /tmp/whisper.cpp.tgz -C app/src/main/cpp/whisper.cpp --strip-components=1
         env:
-          WHISPER_CPP_SHA256: ''
+          WHISPER_CPP_SHA256: '166140e9a6d8a36f787a2bd77f8f44dd64874f12dd8359ff7c1f4f9acb86202e'
 
       - name: Build the app
         run: gradle :app:assembleDebug :app:lintDebug --console=plain
