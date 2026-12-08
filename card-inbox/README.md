@@ -25,6 +25,8 @@ frames from its live camera preview instead of one still.
   <INBOX_ROOT> <LAB_ROOT>/www`, as the lab user). Card nicknames and numbers only: per card and overall character
   accuracy, the vote, fields, why angles were not read, and what the unreadable check throws away (builds with the
   `gate: false` option keep those readings, marked `failedGate`, so they can be scored).
+  A low-confidence reading with 10+ readable words counts as read (`keptToCheck`), as in the app since vCGE-Master
+  fd6e9cc (11-20), which keeps it with every line marked to check; the report treats older saved results the same way.
   It also says why each field missed (not found, put in another box, or a slip of N characters) and, for cards rerun
   with `?variants=1` on the page, how rejected angles read when inverted, per colour channel or contrast-stretched.
 - `test/`: `test_inbox_api.py` (service, against the real Card Shelf), `inbox.test.mjs` (frame scoring and the vote),
