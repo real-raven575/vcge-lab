@@ -21,6 +21,14 @@ android {
     buildTypes {
         debug { isMinifyEnabled = false }
     }
+    // Offline Whisper (raven575 12-08). CI fetches whisper.cpp into src/main/cpp/whisper.cpp; a local build without
+    // it still works, and voice falls back to the phone's own engine.
+    if (file("src/main/cpp/whisper.cpp/CMakeLists.txt").exists()) {
+        externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt"); version = "3.22.1" } }
+        defaultConfig { externalNativeBuild { cmake { arguments += listOf("-DCMAKE_BUILD_TYPE=Release") } } }
+    }
+    // The Whisper model is read straight from the app: keep it uncompressed.
+    androidResources { noCompress += listOf("bin") }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

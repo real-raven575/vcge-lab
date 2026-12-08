@@ -19,7 +19,8 @@ import java.io.FileInputStream
 /**
  * Turns a saved take into text, on the phone only.
  *
- * Prototype stand-in: Android's own ON-DEVICE recognizer (Android 13 and newer), fed from the saved audio file, so
+ * First choice: offline Whisper ([Whisper], raven575 12-08), which reads the whole take at once. When it can't (a
+ * Spanish take, a very long one, a build without it), Android's own ON-DEVICE recognizer (Android 13 and newer), fed from the saved audio file, so
  * the recording always exists before any transcribing starts. It never uses the network: createOnDeviceSpeechRecognizer
  * refuses to run if the phone has no offline speech pack. The real app swaps this for a bundled Moonshine model.
  *
@@ -41,6 +42,18 @@ class Transcriber(private val context: Context) {
      * the take gave no text; the audio is all still saved, so the user can play those parts or Re-listen.
      */
     fun transcribe(audio: File, language: String, done: (String?, String?) -> Unit) {
+        if (Whisper.canRead(context, language, audio)) {
+            Thread({
+                val text = Whisper.read(context, audio, spellings)
+                main.post { if (text != null) done(text, null) else phoneTranscribe(audio, language, done) }
+            }, "helper-board-whisper").start()
+            return
+        }
+        phoneTranscribe(audio, language, done)
+    }
+
+    /** The phone's own engine, one talking part at a time. */
+    private fun phoneTranscribe(audio: File, language: String, done: (String?, String?) -> Unit) {
         if (Build.VERSION.SDK_INT < 33) { done(null, "Text needs Android 13 or newer. Your audio is saved."); return }
         if (!SpeechRecognizer.isOnDeviceRecognitionAvailable(context)) {
             done(null, "No offline speech pack on this phone yet. Your audio is saved."); return
@@ -101,6 +114,11 @@ class Transcriber(private val context: Context) {
      */
     internal fun recognize(audio: File, bytes: LongRange, language: String, done: (String?, Int?) -> Unit) =
         recognize(audio, bytes, language, extras = true, done = done)
+
+    /** Just the taught spellings, as Whisper's lead-in. */
+    private val spellings: List<String> by lazy {
+        runCatching { com.herdofhelpers.helperboard.core.SpellOnce.parse(Prefs(context).spellOnce).map { it.second }.distinct().take(40) }.getOrDefault(emptyList())
+    }
 
     /** The taught words from Settings > My words, both the sound-alikes and the spellings, as hints to the engine. */
     private val hints: ArrayList<String> by lazy {

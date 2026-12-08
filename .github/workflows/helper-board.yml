@@ -53,8 +53,27 @@ jobs:
             https://storage.googleapis.com/mediapipe-models/audio_classifier/yamnet/float32/1/yamnet.tflite
           echo "4d8b4a53282dc83ef04e3e7dbc4fbc98082e34e44ed798e16c3a0cdd4c584faf  app/src/main/assets/yamnet.tflite" | sha256sum -c -
 
+      - name: Fetch offline Whisper (model and whisper.cpp, checked by their fingerprints)
+        run: |
+          curl -fsSL -o app/src/main/assets/whisper-base.en-q5_1.bin \
+            https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en-q5_1.bin
+          echo "4baf70dd0d7c4247ba2b81fafd9c01005ac77c2f9ef064e00dcf195d0e2fdd2f  app/src/main/assets/whisper-base.en-q5_1.bin" | sha256sum -c -
+          curl -fsSL -o /tmp/whisper.cpp.tgz https://github.com/ggml-org/whisper.cpp/archive/refs/tags/v1.7.6.tar.gz
+          echo "whisper.cpp v1.7.6 sha256: $(sha256sum /tmp/whisper.cpp.tgz | cut -d' ' -f1)"
+          if [ -n "${WHISPER_CPP_SHA256}" ]; then echo "${WHISPER_CPP_SHA256}  /tmp/whisper.cpp.tgz" | sha256sum -c -; fi
+          mkdir -p app/src/main/cpp/whisper.cpp
+          tar -xzf /tmp/whisper.cpp.tgz -C app/src/main/cpp/whisper.cpp --strip-components=1
+        env:
+          WHISPER_CPP_SHA256: ''
+
       - name: Build the app
         run: gradle :app:assembleDebug :app:lintDebug --console=plain
+
+      - name: Whisper is inside the app (engine for phones and the test phone, plus the model)
+        run: |
+          unzip -l app/build/outputs/apk/debug/app-debug.apk | grep -E "libhbwhisper.so|whisper-base.en-q5_1.bin"
+          test "$(unzip -l app/build/outputs/apk/debug/app-debug.apk | grep -c libhbwhisper.so)" -eq 2
+          ls -l app/build/outputs/apk/debug/app-debug.apk
 
       - name: No internet permission (fails if the app could go online)
         run: |

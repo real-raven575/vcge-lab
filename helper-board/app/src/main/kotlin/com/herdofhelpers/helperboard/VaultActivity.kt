@@ -302,6 +302,8 @@ class VaultActivity : Activity() {
             prefs.laughStyle) { prefs.laughStyle = it }
         text("Laughter is heard by YAMNet (Google) running in TensorFlow Lite, both Apache-2.0, on this phone only. " +
             "Full notice: MODEL-NOTICE.txt in the app.")
+        text("Words are read by Whisper (OpenAI) running in whisper.cpp, both MIT, on this phone only. " +
+            "English takes are re-read as a whole when you stop; Spanish takes use the phone's own engine.")
         toggle("Use Bluetooth mic (car, headset)", prefs.useBluetoothMic) { prefs.useBluetoothMic = it }
     }
 

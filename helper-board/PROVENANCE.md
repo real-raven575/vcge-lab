@@ -9,15 +9,16 @@ Every claim here can be checked in this repository's git history, which dates ea
 |---|---|---|
 | All app and keyboard code | Written for Helper Board, first commit bc60d43 (2026-11-20) | Ours |
 | Android keyboard framework (`InputMethodService`), vibration, microphone | Public Android SDK APIs | Android SDK terms |
-| Speech to text | The phone's own on-device `SpeechRecognizer` (Android 13+), called through the public API. No speech model ships in the app. | Part of the phone |
+| Speech to text, first choice (added 2026-12-08, raven575's card "Whisper base, about 60 MB") | Whisper base.en by OpenAI, quantized file `ggml-base.en-q5_1.bin` from huggingface.co/ggerganov/whisper.cpp, sha256 4baf70dd0d7c4247ba2b81fafd9c01005ac77c2f9ef064e00dcf195d0e2fdd2f, downloaded by CI and checked before every build (not stored in git); run by whisper.cpp v1.7.6 (ggml-org), source fetched by CI from github.com/ggml-org/whisper.cpp and checked by its fingerprint, built into `libhbwhisper.so` with our small bridge `app/src/main/cpp/whisper_jni.c` | MIT (see `assets/MODEL-NOTICE.txt`) |
+| Speech to text, live and fallback | The phone's own on-device `SpeechRecognizer` (Android 13+), called through the public API: live words while you talk, and Spanish or very long takes | Part of the phone |
 | Word lists `assets/words-en.txt`, `words-es.txt` | wordfreq 3.1.1 top 25,000 words, by Robyn Speer | CC BY-SA 4.0; SUBTLEX authors (Brysbaert et al.) and OpenSubtitles credited as wordfreq requires (see `assets/WORDS-NOTICE.txt` and the Settings credit) |
 | Fonts, in-app icons | Android system fonts and Unicode emoji only | Part of the phone |
 | App icons (`res/drawable/ic_*_{foreground,background,monochrome}.xml`, six choices in Settings > Look: Keycap Buddy (default), Iris the Lynx, Cornerstone peeks, Glyph the Owl, Cornerstone taps, Plush paw) | Drawn for Helper Board by Team Creative (icon menu pack, 2026-11-22); source zip sha256 c9da617dc9306a4756b6e414a99634c6a55303b54f0341e500ae260a86d926ae; SVG layers converted to Android vectors by us | Ours |
 | Laughter sound model `assets/yamnet.tflite` (added 2026-11-24, raven575's yes on a decision card) | Google's YAMNet audio classifier, MediaPipe float32 build, downloaded by CI from storage.googleapis.com/mediapipe-models/audio_classifier/yamnet/float32/1/yamnet.tflite, sha256 4d8b4a53282dc83ef04e3e7dbc4fbc98082e34e44ed798e16c3a0cdd4c584faf (checked before every build; not stored in git) | Apache-2.0 (see `assets/MODEL-NOTICE.txt`) |
 | TensorFlow Lite runtime (`org.tensorflow:tensorflow-lite:2.16.1`, Maven Central) | Runs the laughter model on the phone | Apache-2.0 |
 
-The app's only third-party code library is the TensorFlow Lite runtime (Apache-2.0, added 2026-11-24 for the
-laughter model, which raven575 approved). It needs no internet, and CI still fails any build that asks for it.
+The app's third-party code is the TensorFlow Lite runtime (Apache-2.0, added 2026-11-24 for the laughter model)
+and whisper.cpp (MIT, added 2026-12-08 for offline Whisper), both approved by raven575. It needs no internet, and CI still fails any build that asks for it.
 Everything else in `app/build.gradle.kts` is our own `:core` module.
 It uses no Google closed keyboard library, no Gboard code, no Swype, Nuance or Cerence code, and no code from
 FUTO Keyboard, HeliBoard, AnySoftKeyboard or other keyboards.

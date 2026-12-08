@@ -135,6 +135,11 @@ class HelperBoardIme : InputMethodService() {
         android.util.Log.i("HBTEST", "keyboard: started in a box; test box: $testing")
     }
 
+    override fun onDestroy() {
+        Thread { Whisper.release() }.start()   // waits for any reading in progress, so never on the main thread
+        super.onDestroy()
+    }
+
     override fun onFinishInputView(finishingInput: Boolean) {
         if (recorder != null) stopRecording(insert = false)
         sidewaysOffer = false
@@ -1613,6 +1618,7 @@ class HelperBoardIme : InputMethodService() {
         val tr = Transcriber(this)
         if (prefs.liveVoice && tr.available()) {
             liveInsert = true
+            liveStartBefore = currentInputConnection?.getTextBeforeCursor(WHOLE, 0)?.toString()
             val laughWords = com.herdofhelpers.helperboard.core.LaughMarks.STYLES.getOrNull(prefs.laughStyle)?.second
             val laugh = laughWords?.let { w -> (laughDetector ?: LaughDetector(this).also { laughDetector = it }) to w }
             live = LiveTranscriber(tr, takes.audio(take.id), take.language, { text, gapMs -> insertDictation(text, liveInsert, gapMs, hold = true) }, laugh)
@@ -1689,8 +1695,11 @@ class HelperBoardIme : InputMethodService() {
                 if (text == null) { transcribeAndInsert(take, audio, insert, keep = policy.saveTakes); return@finish }
                 if (policy.saveTakes) {
                     take.text = text; take.status = Take.STATUS_DONE; takes.save(take); takes.applyRetention(prefs)
-                } else audio.delete()
+                }
                 notice = if (lt.emptyParts > 0) "⚠ ${lt.emptyParts} of ${lt.parts} parts had no text. Play the take or tap Re-listen." else null
+                // Whisper now reads the whole take and swaps in its words if you haven't typed since (12-08).
+                whisperFix(take, audio, keep = policy.saveTakes,
+                    endBefore = if (liveInsert) currentInputConnection?.getTextBeforeCursor(WHOLE, 0)?.toString() else null)
                 render()
             }
             render()
@@ -1706,6 +1715,47 @@ class HelperBoardIme : InputMethodService() {
             takes.applyRetention(prefs)
         }
         render()
+    }
+
+    /** Text before the cursor when live voice started: the live words are everything typed after it. */
+    private var liveStartBefore: String? = null
+    private val WHOLE = 20_000
+
+    /**
+     * Live voice typed the phone engine's words as you talked. Now offline Whisper reads the whole take (it keeps the
+     * sentence around each word) and, if nothing changed in the box since ([endBefore]), swaps its words in. If you
+     * already typed on, your text is left alone and Whisper's words go to the Take Vault.
+     */
+    private fun whisperFix(take: Take, audio: java.io.File, keep: Boolean, endBefore: String?) {
+        val start = liveStartBefore; liveStartBefore = null
+        if (!Whisper.canRead(this, take.language, audio)) { if (!keep) audio.delete(); return }
+        val spellings = runCatching { com.herdofhelpers.helperboard.core.SpellOnce.parse(prefs.spellOnce).map { it.second }.distinct().take(40) }.getOrDefault(emptyList())
+        val before = notice
+        notice = "✨ Whisper is re-reading your take…"; refreshSuggestions()
+        Thread({
+            val text = Whisper.read(this, audio, spellings)
+            main.post {
+                if (!keep) audio.delete()
+                if (text == null) { notice = before ?: Whisper.problem?.let { "⚠ $it" }; refreshSuggestions(); return@post }
+                if (keep) { take.text = text; take.status = Take.STATUS_DONE; takes.save(take) }
+                val ic = currentInputConnection
+                val now = ic?.getTextBeforeCursor(WHOLE, 0)?.toString()
+                if (ic == null || start == null || endBefore == null || now != endBefore || !now.startsWith(start)) {
+                    notice = if (keep) "✨ Whisper's words are in the Take Vault (you typed on, so your text stayed)" else null
+                    refreshSuggestions(); return@post
+                }
+                val span = now.substring(start.length)
+                var clean = com.herdofhelpers.helperboard.core.DictationJoin.clean(text, start.takeLast(60))
+                clean = com.herdofhelpers.helperboard.core.SpellOnce(com.herdofhelpers.helperboard.core.SpellOnce.parse(prefs.spellOnce)).apply(clean).text
+                val gap = if (start.isNotEmpty() && !start.last().isWhitespace()) " " else ""
+                val fixed = gap + clean + " "
+                if (clean.isEmpty() || fixed.trim() == span.trim()) { notice = null; refreshSuggestions(); return@post }
+                ic.beginBatchEdit(); ic.deleteSurroundingText(span.length, 0); ic.commitText(fixed, 1); ic.endBatchEdit()
+                forgetWord()
+                notice = "✨ Whisper re-read your take"
+                updateAutoCap(); refresh()
+            }
+        }, "helper-board-whisper-fix").start()
     }
 
     private fun transcribeAndInsert(take: Take, audio: java.io.File, insert: Boolean, keep: Boolean) {

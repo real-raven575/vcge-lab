@@ -2,3 +2,9 @@ Helper Board's laughter markers use YAMNet, an audio classifier by Google, with 
 Both are licensed under the Apache License, Version 2.0: https://www.apache.org/licenses/LICENSE-2.0
 YAMNet model file: MediaPipe audio_classifier/yamnet/float32/1 (sha256 4d8b4a53282dc83ef04e3e7dbc4fbc98082e34e44ed798e16c3a0cdd4c584faf).
 The model runs only on this phone. Helper Board has no internet permission.
+
+Helper Board's voice typing uses Whisper (base, English) by OpenAI, run by whisper.cpp (ggml-org).
+Both are licensed under the MIT License: https://opensource.org/licenses/MIT
+Copyright (c) 2022 OpenAI (Whisper model). Copyright (c) 2023-2024 The ggml authors (whisper.cpp).
+Model file: ggml-base.en-q5_1.bin from huggingface.co/ggerganov/whisper.cpp (sha256 4baf70dd0d7c4247ba2b81fafd9c01005ac77c2f9ef064e00dcf195d0e2fdd2f).
+Whisper runs only on this phone.
