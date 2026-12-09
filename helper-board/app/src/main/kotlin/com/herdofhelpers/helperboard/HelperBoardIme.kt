@@ -1780,8 +1780,16 @@ class HelperBoardIme : InputMethodService() {
             liveStartBefore = currentInputConnection?.getTextBeforeCursor(WHOLE, 0)?.toString()
             val laughWords = com.herdofhelpers.helperboard.core.LaughMarks.STYLES.getOrNull(prefs.laughStyle)?.second
             val laugh = laughWords?.let { w -> (laughDetector ?: LaughDetector(this).also { laughDetector = it }) to w }
-            live = LiveTranscriber(tr, takes.audio(take.id), take.language, { text, gapMs -> insertDictation(text, liveInsert, gapMs, hold = true) }, laugh)
-                .also { it.start() }
+            startRolling(take, liveStartBefore)
+            live = LiveTranscriber(tr, takes.audio(take.id), take.language, { text, gapMs, range ->
+                insertDictation(text, liveInsert, gapMs, hold = true) { seam -> rollAt(seam, gapMs) }
+                rollUpTo = range.last + 1
+                // No new words for 2.5 s: snip here and tidy it while you're quiet.
+                val n = ++rollParts
+                main.postDelayed({
+                    if (rollParts == n && recorder != null) currentInputConnection?.getTextBeforeCursor(WHOLE, 0)?.toString()?.let { rollAt(it, SNIP_PAUSE_MS) }
+                }, SNIP_PAUSE_MS)
+            }, laugh).also { it.start() }
         }
         render()
         tick()
@@ -1809,11 +1817,14 @@ class HelperBoardIme : InputMethodService() {
     }
 
     /** Dictated text starts a new word: add a space if it would run into the word before it. */
-    private fun insertDictation(text: String, insert: Boolean, gapMs: Long = Long.MAX_VALUE, hold: Boolean = false) {
+    private fun insertDictation(text: String, insert: Boolean, gapMs: Long = Long.MAX_VALUE, hold: Boolean = false,
+                                onSeam: ((String) -> Unit)? = null) {
         if (!insert) { heldMark = null; return }
         if (heldMark != null) { if (gapMs >= com.herdofhelpers.helperboard.core.DictationJoin.SENTENCE_PAUSE_MS) flushHeldMark() else heldMark = null }
         forgetWord()
         val ic = currentInputConnection ?: return
+        // Where the earlier words end and this part begins, for the as-you-go Whisper re-read.
+        onSeam?.let { cb -> ic.getTextBeforeCursor(WHOLE, 0)?.toString()?.let(cb) }
         val before = ic.getTextBeforeCursor(60, 0) ?: ""
         // Each part arrives capitalised as if it began a sentence, and edges can repeat a word: tidy the seam.
         var clean = com.herdofhelpers.helperboard.core.DictationJoin.clean(text, before)
@@ -1864,9 +1875,13 @@ class HelperBoardIme : InputMethodService() {
                     take.text = text; take.status = Take.STATUS_DONE; takes.save(take); takes.applyRetention(prefs)
                 }
                 notice = if (lt.emptyParts > 0) "⚠ ${lt.emptyParts} of ${lt.parts} parts had no text. Play the take or tap Re-listen." else null
-                // Whisper now reads the whole take and swaps in its words if you haven't typed since (12-08).
-                whisperFix(take, audio, keep = policy.saveTakes,
-                    endBefore = if (liveInsert) currentInputConnection?.getTextBeforeCursor(WHOLE, 0)?.toString() else null)
+                // Whisper reads what the as-you-go re-reads haven't yet (the whole take if none ran) and swaps in its
+                // words if you haven't typed since (12-08, 12-09).
+                val finalFix = {
+                    whisperFix(take, audio, keep = policy.saveTakes,
+                        endBefore = if (liveInsert) currentInputConnection?.getTextBeforeCursor(WHOLE, 0)?.toString() else null)
+                }
+                if (rolling) afterRoll = finalFix else finalFix()
                 render()
             }
             render()
@@ -1898,7 +1913,10 @@ class HelperBoardIme : InputMethodService() {
     private val pendingFixes = ArrayList<PendingFix>()
 
     private fun whisperFix(take: Take, audio: java.io.File, keep: Boolean, endBefore: String?) {
+        // The as-you-go snips were only a first pass: now the whole take is read once more with all its context, so
+        // punctuation across snips comes out right (raven575 12-09: snip fixes aren't permanent).
         val start = liveStartBefore; liveStartBefore = null
+        stopRolling()
         if (!Whisper.canRead(this, take.language, audio)) { if (!keep) audio.delete(); return }
         val spellings = runCatching { com.herdofhelpers.helperboard.core.SpellOnce.parse(prefs.spellOnce).map { it.second }.distinct().take(40) }.getOrDefault(emptyList())
         val before = notice
@@ -1946,6 +1964,93 @@ class HelperBoardIme : InputMethodService() {
                 updateAutoCap(); refresh()
             }
         }, "helper-board-whisper-fix").start()
+    }
+
+    // ── As-you-go Whisper (raven575 12-09: other voice keyboards re-read every few seconds, not only after stop) ──
+    /** Where the not-yet-re-read words start in the box (moved along by other fixes, like any pending one). */
+    private var rollFix: PendingFix? = null
+    private var rollFromByte = 0L          // audio already re-read
+    private var rollUpTo = 0L              // end of the newest part typed
+    private val rollWords = StringBuilder() // Whisper's words so far, for the Take Vault and as the next lead-in
+    private var rolling = false
+    private var rollParts = 0
+    private var afterRoll: (() -> Unit)? = null
+    private var rollAudio: java.io.File? = null
+    private val ROLL_MIN_BYTES = 32_000L          // at least about 1 s of talk in a snip
+    /** A snip is cut at a silence this long (raven575 12-09: "between 2.5 and 4.5 seconds"). */
+    private val SNIP_PAUSE_MS = 2_500L
+
+    private fun startRolling(take: Take, startText: String?) {
+        stopRolling()
+        if (startText == null || !Whisper.canRead(this, take.language, takes.audio(take.id))) return
+        rollFix = PendingFix(startText, "").also { pendingFixes += it }
+        rollAudio = takes.audio(take.id); rollFromByte = 0L; rollUpTo = 0L; rollWords.clear()
+    }
+
+    private fun stopRolling() { rollFix?.let { pendingFixes.remove(it) }; rollFix = null }
+
+    /** A new part is about to be typed after a pause of [gapMs]; [seam] is the box up to the words before it. */
+    private fun rollAt(seam: String, gapMs: Long) {
+        val roll = rollFix ?: return
+        val audio = rollAudio ?: return
+        if (rolling || gapMs < SNIP_PAUSE_MS || rollUpTo - rollFromByte < ROLL_MIN_BYTES || !seam.startsWith(roll.start)) return
+        val from = rollFromByte; val to = rollUpTo
+        val fix = PendingFix(roll.start, seam).also { pendingFixes += it }
+        val sentenceEnds = true   // a 2.5 s silence ends the thought; the final read fixes it if not
+        val spellings = runCatching { com.herdofhelpers.helperboard.core.SpellOnce.parse(prefs.spellOnce).map { it.second }.distinct().take(40) }.getOrDefault(emptyList())
+        val lead = rollWords.toString().ifEmpty { null }
+        rolling = true
+        Thread({
+            val began = SystemClock.uptimeMillis()
+            val text = Whisper.read(this, audio, spellings, fromByte = from, toByte = to, lead = lead)
+            val secs = "%.1f".format((SystemClock.uptimeMillis() - began) / 1000.0)
+            main.post {
+                rolling = false
+                pendingFixes.remove(fix)
+                val ok = text != null && rollFix === roll && swapIn(fix, text, keepEnd = sentenceEnds)
+                if (ok) {
+                    // Whisper ended the snip with its own mark, so the one held back from the phone's words goes.
+                    if (currentInputConnection?.getTextBeforeCursor(WHOLE, 0)?.toString() == fix.end) heldMark = null
+                    rollWords.append(if (rollWords.isEmpty()) "" else " ").append(text)
+                    rollFromByte = to; roll.start = fix.end   // the next re-read starts after these words
+                    timedNotice("✨ Whisper tidied the last bit ($secs s)", 4000)
+                } else if (rollFix === roll) stopRolling()  // the words changed under it: leave them, and stop re-reading
+                afterRoll?.let { afterRoll = null; it() }
+            }
+        }, "helper-board-whisper-roll").start()
+    }
+
+    /**
+     * Swaps Whisper's [text] in for the words between [fix]'s start and end, if the box still holds them unchanged
+     * (more may have been typed after). Afterwards [fix].end is where the new words end. False if the box changed.
+     */
+    private fun swapIn(fix: PendingFix, text: String, keepEnd: Boolean): Boolean {
+        val ic = currentInputConnection ?: return false
+        val now = ic.getTextBeforeCursor(WHOLE, 0)?.toString() ?: return false
+        val start = fix.start; val end = fix.end
+        if (!end.startsWith(start) || !now.startsWith(end) || (now != end && now.length >= WHOLE)) return false
+        val span = end.substring(start.length)
+        var clean = com.herdofhelpers.helperboard.core.DictationJoin.clean(text, start.takeLast(60))
+        // Mid-sentence pause: Whisper's closing "." would be wrong, the next words carry on the sentence.
+        if (!keepEnd) clean = com.herdofhelpers.helperboard.core.DictationJoin.holdEnd(clean).first
+        clean = com.herdofhelpers.helperboard.core.SpellOnce(com.herdofhelpers.helperboard.core.SpellOnce.parse(prefs.spellOnce)).apply(clean) { w -> (words?.rankOf(w) ?: Int.MAX_VALUE) < WordList.CORE }.text
+        if (clean.isEmpty()) return false
+        val gap = if (start.isNotEmpty() && !start.last().isWhitespace()) " " else ""
+        val fixed = gap + clean + " "
+        if (fixed.trim() != span.trim()) {
+            if (now == end) {
+                ic.beginBatchEdit(); ic.deleteSurroundingText(span.length, 0); ic.commitText(fixed, 1); ic.endBatchEdit()
+            } else {
+                val cursor = now.length - span.length + fixed.length
+                ic.beginBatchEdit(); ic.setSelection(start.length, end.length); ic.commitText(fixed, 1); ic.setSelection(cursor, cursor); ic.endBatchEdit()
+            }
+            fun moved(t: String) = if (t.startsWith(end)) start + fixed + t.substring(end.length) else t
+            liveStartBefore = liveStartBefore?.let { moved(it) }
+            for (p in pendingFixes) if (p !== fix) { p.start = moved(p.start); p.end = moved(p.end) }
+            forgetWord()
+        }
+        fix.end = start + fixed
+        return true
     }
 
     private fun transcribeAndInsert(take: Take, audio: java.io.File, insert: Boolean, keep: Boolean) {

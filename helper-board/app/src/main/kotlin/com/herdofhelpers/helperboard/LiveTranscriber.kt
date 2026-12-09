@@ -19,8 +19,8 @@ class LiveTranscriber(
     private val transcriber: Transcriber,
     private val audio: File,
     private val language: String,
-    /** Each part's text and the pause before it in ms (0 for the first part). */
-    private val onText: (String, Long) -> Unit,
+    /** Each part's text, the pause before it in ms (0 for the first part), and its bytes in the take's audio. */
+    private val onText: (String, Long, LongRange) -> Unit,
     /** Laughter markers: the detector and the (laugh, giggle) words, or null when turned off. */
     private val laughs: Pair<LaughDetector, Pair<String, String>>? = null,
 ) {
@@ -92,7 +92,7 @@ class LiveTranscriber(
             val words = text?.trim().orEmpty()
             fun done(t: String) {
                 busy = false
-                if (t.isEmpty()) emptyParts++ else { texts += t to gapMs; onText(t, gapMs) }
+                if (t.isEmpty()) emptyParts++ else { texts += t to gapMs; onText(t, gapMs, next) }
                 pump()
             }
             val l = laughs

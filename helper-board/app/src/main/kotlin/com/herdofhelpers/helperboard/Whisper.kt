@@ -51,17 +51,23 @@ object Whisper {
      * The take's words, or null (with [problem] set). Slow: call off the main thread. [hints] are taught words
      * (Settings > My words), given to Whisper as a lead-in so it spells them your way.
      */
-    fun read(context: Context, audio: File, hints: List<String> = emptyList()): String? = synchronized(lock) {
+    fun read(context: Context, audio: File, hints: List<String> = emptyList(), fromByte: Long = 0L, toByte: Long = Long.MAX_VALUE,
+             lead: String? = null): String? = synchronized(lock) {
         if (!loaded) return null
         try {
             if (handle == 0L) {
                 handle = nativeInit(modelFile(context).path)
                 if (handle == 0L) { problem = "Whisper model didn't load"; return null }
             }
-            val samples = samplesOf(audio)
-            if (samples.isEmpty()) return null
+            // A stretch of the take ([fromByte] to [toByte] of its audio): the as-you-go re-read (raven575 12-09).
+            val all = samplesOf(audio)
+            val a = (fromByte / 2).coerceIn(0L, all.size.toLong()).toInt(); val b = (toByte / 2).coerceIn(a.toLong(), all.size.toLong()).toInt()
+            val samples = if (a == 0 && b == all.size) all else all.copyOfRange(a, b)
+            if (samples.size < 16_000 / 2) return null   // under half a second: nothing to read
             val threads = Runtime.getRuntime().availableProcessors().coerceIn(2, 4)
-            val prompt = hints.takeIf { it.isNotEmpty() }?.joinToString(", ")
+            // Taught words first, then the words just before this stretch, so it carries on the same sentence.
+            val prompt = listOfNotNull(hints.takeIf { it.isNotEmpty() }?.joinToString(", "), lead?.takeLast(200)?.ifBlank { null })
+                .joinToString(" ").ifEmpty { null }
             val bytes = nativeTranscribe(handle, samples, threads, prompt) ?: run { problem = "Whisper couldn't read this take"; return null }
             problem = null
             return clean(String(bytes, Charsets.UTF_8)).takeIf { it.isNotEmpty() }
