@@ -59,7 +59,7 @@ test('each team page has the five sections, links every other team, and stays of
     for (const h of ['What we do', 'Crew', 'The plan', 'What we can reach', 'Logbook']) assert.ok(t.includes(`<h2>${h}</h2>`), `${s}: ${h}`);
     for (const o of slugs) assert.ok(t.includes(`href="../${o}/"`), `${s} -> ${o}`);
     assert.ok(t.includes('<nav class="deckbar"') && t.includes('href="/"'), `${s}: deck bar back to the deck`);
-    assert.match(t, /script-src 'self'; connect-src 'none'/); assert.deepEqual([...t.matchAll(/<script[^>]*>/g)].map((m) => m[0]), ['<script src="/herd-theme.js">']);  // only the Herd light/dark switch (raven575 card 12-09)
+    assert.match(t, /script-src 'self'; connect-src 'none'/); assert.deepEqual([...t.matchAll(/<script\b[^>]*>/gi)].map((m) => m[0]), ['<script src="/herd-theme.js">']);  // only the Herd light/dark switch (raven575 card 12-09)
     assert.doesNotMatch(t, /style="/, `${s}: inline style would be blocked by the CSP`);
     // The old tagline stays retired; "TEAM Never Forget" is raven575's own team name (11-05) and is the only allowed use.
     assert.doesNotMatch(t.replaceAll('TEAM Never Forget', ''), /never forget/i, `${s}: old tagline`);
@@ -86,7 +86,7 @@ test('the menu has every team, and its lab links match the deck tiles', () => {
   const menuLab = [...menu.matchAll(/href="\.\.\/(vcge\/[^"]*)"/g)].map((m) => m[1]);
   assert.deepEqual([...new Set(menuLab)].sort(), [...deckTools].sort());
   assert.ok(menu.includes('<nav class="deckbar"') && menu.includes('href="/"'), 'back to the deck');
-  assert.match(menu, /script-src 'self'; connect-src 'none'/); assert.deepEqual([...menu.matchAll(/<script[^>]*>/g)].map((m) => m[0]), ['<script src="/herd-theme.js">']);  // only the Herd light/dark switch (raven575 card 12-09)
+  assert.match(menu, /script-src 'self'; connect-src 'none'/); assert.deepEqual([...menu.matchAll(/<script\b[^>]*>/gi)].map((m) => m[0]), ['<script src="/herd-theme.js">']);  // only the Herd light/dark switch (raven575 card 12-09)
   assert.doesNotMatch(menu, /style="/);
 });
 
@@ -221,7 +221,7 @@ test('doorbell page: front page links it, one bell per team (PRs 76-86), ring wo
   const bell = fs.readFileSync(path.join(www, 'doorbell', 'index.html'), 'utf8');
   const prs = [...bell.matchAll(/vcge-lab\/pull\/(\d+)\/files/g)].map((m) => Number(m[1]));
   assert.deepEqual(prs, [76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86]);
-  assert.match(bell, /script-src 'self'; connect-src 'none'/); assert.deepEqual([...bell.matchAll(/<script[^>]*>/g)].map((m) => m[0]), ['<script src="/herd-theme.js">']);  // only the Herd light/dark switch (raven575 card 12-09)
+  assert.match(bell, /script-src 'self'; connect-src 'none'/); assert.deepEqual([...bell.matchAll(/<script\b[^>]*>/gi)].map((m) => m[0]), ['<script src="/herd-theme.js">']);  // only the Herd light/dark switch (raven575 card 12-09)
   const wf = fs.readFileSync(path.join(__dirname, '..', '..', '.github', 'workflows', 'ring-bell.yml'), 'utf8');
   assert.match(wf, /permissions:\n  pull-requests: write\njobs:/);
   assert.doesNotMatch(wf, /contents: write/);
