@@ -77,6 +77,8 @@ object Whisper {
     /** Whisper marks sounds like "[BLANK_AUDIO]" or "(wind blowing)": those aren't words you said. */
     internal fun clean(s: String): String =
         s.replace(Regex("\\[[^\\]]*\\]|\\((?:[a-z ]+)\\)"), " ").replace(Regex("\\s+"), " ").trim()
+            // A take stopped mid-sentence ends in "..." (raven575 12-09, three stop-starts): the next take carries on.
+            .replace(Regex("(?:\\.\\.\\.|…)$"), "").trim()
 
     /** 16 kHz 16-bit mono PCM after the header, as -1..1 numbers. */
     private fun samplesOf(audio: File): FloatArray {

@@ -1759,33 +1759,54 @@ class HelperBoardIme : InputMethodService() {
      * sentence around each word) and, if nothing changed in the box since ([endBefore]), swaps its words in. If you
      * already typed on, your text is left alone and Whisper's words go to the Take Vault.
      */
+    /** A take's place in the box: the text before it, and the text up to its end, while Whisper reads it. */
+    private class PendingFix(var start: String, var end: String)
+    private val pendingFixes = ArrayList<PendingFix>()
+
     private fun whisperFix(take: Take, audio: java.io.File, keep: Boolean, endBefore: String?) {
         val start = liveStartBefore; liveStartBefore = null
         if (!Whisper.canRead(this, take.language, audio)) { if (!keep) audio.delete(); return }
         val spellings = runCatching { com.herdofhelpers.helperboard.core.SpellOnce.parse(prefs.spellOnce).map { it.second }.distinct().take(40) }.getOrDefault(emptyList())
         val before = notice
+        val fix = if (start != null && endBefore != null && endBefore.startsWith(start)) PendingFix(start, endBefore).also { pendingFixes += it } else null
         notice = "✨ Whisper is re-reading your take…"; refreshSuggestions()
         Thread({
+            val began = SystemClock.uptimeMillis()
             val text = Whisper.read(this, audio, spellings)
+            val secs = "%.1f".format((SystemClock.uptimeMillis() - began) / 1000.0)
             main.post {
+                pendingFixes.remove(fix)
                 if (!keep) audio.delete()
                 if (text == null) { notice = before ?: Whisper.problem?.let { "⚠ $it" }; refreshSuggestions(); return@post }
                 if (keep) { take.text = text; take.status = Take.STATUS_DONE; takes.save(take) }
                 val ic = currentInputConnection
                 val now = ic?.getTextBeforeCursor(WHOLE, 0)?.toString()
-                if (ic == null || start == null || endBefore == null || now != endBefore || !now.startsWith(start)) {
-                    notice = if (keep) "✨ Whisper's words are in the Take Vault (you typed on, so your text stayed)" else null
+                // The box still holds the take's words unchanged: either nothing came after them, or only more was
+                // added after (raven575 12-09: stop and start again right away; that take's fix used to be skipped).
+                if (ic == null || fix == null || now == null || !now.startsWith(fix.end) || (now != fix.end && now.length >= WHOLE)) {
+                    notice = if (keep) "✨ Whisper's words ($secs s) are in the Take Vault (the text changed, so yours stayed)" else null
                     refreshSuggestions(); return@post
                 }
-                val span = now.substring(start.length)
+                val start = fix.start; val end = fix.end
+                val span = end.substring(start.length)
                 var clean = com.herdofhelpers.helperboard.core.DictationJoin.clean(text, start.takeLast(60))
                 clean = com.herdofhelpers.helperboard.core.SpellOnce(com.herdofhelpers.helperboard.core.SpellOnce.parse(prefs.spellOnce)).apply(clean).text
                 val gap = if (start.isNotEmpty() && !start.last().isWhitespace()) " " else ""
                 val fixed = gap + clean + " "
                 if (clean.isEmpty() || fixed.trim() == span.trim()) { notice = null; refreshSuggestions(); return@post }
-                ic.beginBatchEdit(); ic.deleteSurroundingText(span.length, 0); ic.commitText(fixed, 1); ic.endBatchEdit()
+                if (now == end) {
+                    ic.beginBatchEdit(); ic.deleteSurroundingText(span.length, 0); ic.commitText(fixed, 1); ic.endBatchEdit()
+                } else {
+                    // Swap the earlier take's words in place, then put the cursor back where it was.
+                    val cursor = now.length - span.length + fixed.length
+                    ic.beginBatchEdit(); ic.setSelection(start.length, end.length); ic.commitText(fixed, 1); ic.setSelection(cursor, cursor); ic.endBatchEdit()
+                }
+                // Takes after this one (recording now, or waiting for Whisper) began after the old words: move them.
+                fun moved(t: String) = if (t.startsWith(end)) start + fixed + t.substring(end.length) else t
+                liveStartBefore = liveStartBefore?.let { moved(it) }
+                for (p in pendingFixes) { p.start = moved(p.start); p.end = moved(p.end) }
                 forgetWord()
-                notice = "✨ Whisper re-read your take"
+                notice = "✨ Whisper re-read your take ($secs s)"
                 updateAutoCap(); refresh()
             }
         }, "helper-board-whisper-fix").start()
