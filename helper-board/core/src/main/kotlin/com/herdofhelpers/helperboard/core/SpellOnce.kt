@@ -17,8 +17,13 @@ class SpellOnce(entries: List<Pair<String, String>>) {
 
     val entries = entries.filter { it.first.isNotBlank() && it.second.isNotBlank() }.map { Entry(it.first.trim(), it.second.trim()) }
 
-    /** Fixes sure matches in [text]; near matches come back in [Result.askAbout] as (heard, taught spelling). */
-    fun apply(text: String): Result {
+    /**
+     * Fixes sure matches in [text]; near matches come back in [Result.askAbout] as (heard, taught spelling).
+     * [isCommon] says a word is an everyday word (the keyboard's word list): those are only changed when they are
+     * the taught word itself, never by a sound match, and never asked about (raven575 12-09: a taught name was
+     * offered on everyday words over and over).
+     */
+    fun apply(text: String, isCommon: (String) -> Boolean = { false }): Result {
         if (entries.isEmpty()) return Result(text, emptyList(), emptyList())
         val changed = ArrayList<Pair<String, String>>(); val ask = ArrayList<Pair<String, String>>()
         val out = Regex("[\\p{L}']+").replace(text) { m ->
@@ -29,12 +34,14 @@ class SpellOnce(entries: List<Pair<String, String>>) {
             // name still came out the phone's way, so the same sounds now count even when the vowels differ.
             // One sound apart might be a different word, so it asks (only for keys of 3+ sounds: two-sound keys like
             // "call" and "Kasha" are too short to tell apart).
-            val sure = entries.firstOrNull { e -> heard.equals(e.soundsLike, true) || heard.equals(e.spelled, true) || key in e.keys }
+            val exact = entries.firstOrNull { e -> heard.equals(e.soundsLike, true) || heard.equals(e.spelled, true) }
+            val common = exact == null && isCommon(heard.lowercase())
+            val sure = exact ?: if (common) null else entries.firstOrNull { e -> key in e.keys }
             if (sure != null) {
                 if (!heard.equals(sure.spelled, true)) changed += heard to sure.spelled
                 return@replace sure.spelled
             }
-            if (key.length >= 2) entries.firstOrNull { e -> e.keys.any { maxOf(key.length, it.length) >= 3 && oneApart(key, it) } }
+            if (!common && key.length >= 2) entries.firstOrNull { e -> e.keys.any { maxOf(key.length, it.length) >= 3 && oneApart(key, it) } }
                 ?.let { if (!heard.equals(it.spelled, true)) ask += heard to it.spelled }
             heard
         }

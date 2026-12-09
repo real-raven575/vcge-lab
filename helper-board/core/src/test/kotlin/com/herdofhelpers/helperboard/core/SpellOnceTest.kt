@@ -53,4 +53,15 @@ class SpellOnceTest {
         assertEquals(listOf("alex" to "Alecks"), SpellOnce.parse(SpellOnce.forget(list, "Alix")))
         assertEquals(list, SpellOnce.teach(list, "  ", "x"))
     }
+
+    // raven575 12-09: a taught name kept being offered on everyday words. Words from the keyboard's word list are
+    // changed only when they are the taught word itself, and never asked about.
+    @Test fun commonWordsNeverGetASoundMatch() {
+        val common = setOf("case", "comes", "cars", "coming", "up")
+        val r = s.apply("in case it comes up", common::contains)
+        assertEquals("in case it comes up", r.text)
+        assertTrue(r.changed.isEmpty() && r.askAbout.isEmpty(), r.toString())
+        assertEquals("send it to Kajsa", s.apply("send it to Kasha", common::contains).text)
+        assertEquals(listOf("Kaja" to "Kajsa"), s.apply("call Kaja", common::contains).askAbout)
+    }
 }

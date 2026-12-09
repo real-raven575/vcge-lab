@@ -84,6 +84,25 @@ class HelperBoardIme : InputMethodService() {
     private var live: LiveTranscriber? = null
     private var liveInsert = true
     private var notice: String? = null
+    /** What tapping the notice does besides closing it (null = just close). */
+    private var noticeTap: (() -> Unit)? = null
+
+    /** A notice that clears itself after [ms] (raven575 12-09: ✨ Whisper notes piled up and each needed a tap). */
+    private fun timedNotice(text: String, ms: Long = 7000, tap: (() -> Unit)? = null) {
+        notice = text; noticeTap = tap
+        main.postDelayed({ if (notice == text) { notice = null; noticeTap = null; refreshSuggestions() } }, ms)
+    }
+
+    /** Spoken lists become written ones, only where the box takes more than one line (a new line could send). */
+    private fun spokenLists(text: String): String {
+        val multi = (currentInputEditorInfo?.inputType ?: 0) and android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE != 0
+        return if (multi) com.herdofhelpers.helperboard.core.DictationLists.format(text) else text
+    }
+
+    private fun openTakeVault() {
+        startActivity(Intent(this, VaultActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            .putExtra(VaultActivity.EXTRA_OPEN, VaultActivity.TAKE_VAULT))
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -138,6 +157,24 @@ class HelperBoardIme : InputMethodService() {
     override fun onDestroy() {
         Thread { Whisper.release() }.start()   // waits for any reading in progress, so never on the main thread
         super.onDestroy()
+    }
+
+    /**
+     * Pressing the app's Send empties the box while the mic is still on: stop recording then, like other keyboards
+     * do (raven575 12-09: tapping elsewhere stopped it, Send didn't). The take is kept, as always.
+     */
+    override fun onUpdateSelection(oldSelStart: Int, oldSelEnd: Int, newSelStart: Int, newSelEnd: Int, candidatesStart: Int, candidatesEnd: Int) {
+        super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+        if (recorder == null || oldSelStart <= 0 || newSelStart != 0 || newSelEnd != 0) return
+        val ic = currentInputConnection ?: return
+        val empty = ic.getTextBeforeCursor(1, 0).isNullOrEmpty() && ic.getTextAfterCursor(1, 0).isNullOrEmpty()
+        if (empty) stopRecording(insert = false)
+    }
+
+    /** A new box in the same app (some apps start fresh after Send): the mic stops too. */
+    override fun onStartInput(attribute: android.view.inputmethod.EditorInfo?, restarting: Boolean) {
+        if (recorder != null && !restarting) stopRecording(insert = false)
+        super.onStartInput(attribute, restarting)
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
@@ -388,7 +425,7 @@ class HelperBoardIme : InputMethodService() {
             val v = key?.let { keyView(it) } ?: KeyText(this).apply {
                 text = label; gravity = Gravity.CENTER; textSize = 18f; setTextColor(p.text)
                 background = KeyLook.keyBackground(this@HelperBoardIme, p.sunk, prefs.bubble, gradient = prefs.keyGradient, edge = p.border)
-                setOnClickListener { notice = "Hold $label to $caption"; refreshSuggestions() }
+                setOnClickListener { timedNotice("Hold $label to $caption", 4000); refreshSuggestions() }
                 setOnLongClickListener { buzz(this); hold?.invoke(); true }
                 contentDescription = caption
             }
@@ -497,7 +534,7 @@ class HelperBoardIme : InputMethodService() {
         suggestionAsk++  // any answer still being worked out is for an older word now
         fanEcho?.text = if (policy.isPrivate) "•••" else currentInputConnection?.getTextBeforeCursor(40, 0) ?: ""
         row.removeAllViews()
-        notice?.let { row.addView(chip(it, false) { notice = null; refreshSuggestions() }); addSpellChips(row); return }
+        notice?.let { row.addView(chip(it, false) { val tap = noticeTap; notice = null; noticeTap = null; refreshSuggestions(); tap?.invoke() }); addSpellChips(row); return }
         if (recorder != null) {
             // The flowing wave shows you being heard; the strip stays the same view while you talk, so it never
             // restarts (raven575, 11-23: signal bars looked like phone reception).
@@ -619,9 +656,7 @@ class HelperBoardIme : InputMethodService() {
             line.addView(chip(if (t.kept) "Kept" else "Keep", t.kept) { t.kept = !t.kept; takes.touch(t); render() })
             list.addView(line)
         }
-        list.addView(chip("Open Take Vault", false) {
-            startActivity(Intent(this, VaultActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        })
+        list.addView(chip("Open Take Vault", false) { openTakeVault() })
         return list
     }
 
@@ -898,6 +933,8 @@ class HelperBoardIme : InputMethodService() {
             k.kind == KeyKind.MIC -> p.accent to p.onAccent
             capsOn -> p.good to p.onGood
             k.kind == KeyKind.MULTI -> p.soft to p.softInk // ✦ stands apart from the letters (raven575, 12-05)
+            // ⏎ reads as one big button, not dark space next to ⇧ (raven575 12-09).
+            k.kind == KeyKind.ENTER -> p.soft to p.softInk
             k.kind == KeyKind.CHAR || k.kind == KeyKind.SPACE -> p.surface to p.text
             else -> p.sunk to p.text
         }
@@ -1534,7 +1571,7 @@ class HelperBoardIme : InputMethodService() {
             main.post {
                 if (testing) TypingTest.log.swiped(found)
                 val ic = currentInputConnection ?: return@post
-                if (found.isEmpty()) { notice = "Swipe not recognised. Try again, or tap the letters."; refreshSuggestions(); return@post }
+                if (found.isEmpty()) { timedNotice("Swipe not recognised. Try again, or tap the letters.", 4000); refreshSuggestions(); return@post }
                 fun style(w: String) = if (caps) w.replaceFirstChar { it.uppercase() } else w
                 val word = style(found[0])
                 val before = ic.getTextBeforeCursor(1, 0)
@@ -1692,8 +1729,9 @@ class HelperBoardIme : InputMethodService() {
         if (clean.isEmpty()) return
         if (hold) { val (body, mark) = com.herdofhelpers.helperboard.core.DictationJoin.holdEnd(clean); clean = body; heldMark = mark }
         // Taught spellings ("say it, spell it once"): sure matches are typed your way, close ones are asked about.
-        val spell = com.herdofhelpers.helperboard.core.SpellOnce(com.herdofhelpers.helperboard.core.SpellOnce.parse(prefs.spellOnce)).apply(clean)
+        val spell = com.herdofhelpers.helperboard.core.SpellOnce(com.herdofhelpers.helperboard.core.SpellOnce.parse(prefs.spellOnce)).apply(clean) { w -> words?.rankOf(w) != null }
         clean = spell.text
+        if (!hold) clean = spokenLists(clean)
         val gap = if (before.isNotEmpty() && !before.last().isWhitespace()) " " else ""
         ic.commitText(gap + clean + " ", 1)
         autoSpace = true
@@ -1784,13 +1822,15 @@ class HelperBoardIme : InputMethodService() {
                 // The box still holds the take's words unchanged: either nothing came after them, or only more was
                 // added after (raven575 12-09: stop and start again right away; that take's fix used to be skipped).
                 if (ic == null || fix == null || now == null || !now.startsWith(fix.end) || (now != fix.end && now.length >= WHOLE)) {
-                    notice = if (keep) "✨ Whisper's words ($secs s) are in the Take Vault (the text changed, so yours stayed)" else null
+                    if (keep) timedNotice("✨ Whisper's words ($secs s) are in the Take Vault. Tap to see them.", 8000) { openTakeVault() }
+                    else notice = null
                     refreshSuggestions(); return@post
                 }
                 val start = fix.start; val end = fix.end
                 val span = end.substring(start.length)
                 var clean = com.herdofhelpers.helperboard.core.DictationJoin.clean(text, start.takeLast(60))
-                clean = com.herdofhelpers.helperboard.core.SpellOnce(com.herdofhelpers.helperboard.core.SpellOnce.parse(prefs.spellOnce)).apply(clean).text
+                clean = com.herdofhelpers.helperboard.core.SpellOnce(com.herdofhelpers.helperboard.core.SpellOnce.parse(prefs.spellOnce)).apply(clean) { w -> words?.rankOf(w) != null }.text
+                clean = spokenLists(clean)
                 val gap = if (start.isNotEmpty() && !start.last().isWhitespace()) " " else ""
                 val fixed = gap + clean + " "
                 if (clean.isEmpty() || fixed.trim() == span.trim()) { notice = null; refreshSuggestions(); return@post }
@@ -1806,7 +1846,7 @@ class HelperBoardIme : InputMethodService() {
                 liveStartBefore = liveStartBefore?.let { moved(it) }
                 for (p in pendingFixes) { p.start = moved(p.start); p.end = moved(p.end) }
                 forgetWord()
-                notice = "✨ Whisper re-read your take ($secs s)"
+                timedNotice("✨ Whisper re-read your take ($secs s)", 5000)
                 updateAutoCap(); refresh()
             }
         }, "helper-board-whisper-fix").start()

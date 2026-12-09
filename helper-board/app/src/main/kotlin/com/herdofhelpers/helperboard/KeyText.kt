@@ -59,10 +59,14 @@ class KeyText(context: Context) : TextView(context) {
         val lx = w / 2 + face.lx * w; val ly = h / 2 + face.ly * h - (p.descent() + p.ascent()) / 2
         var cx = w / 2 + face.lx * w; var cy = h / 2 + face.ly * h
         // An L-shaped key (⏎) draws its icon in the corner of the L, where the upright meets the foot, not in the cut.
+        // The arrow's down stroke runs down the middle of the upright and its foot along the middle of the foot, so
+        // it sits in the bend (raven575 12-09: "more centered into the corner").
+        val armR = notch?.let { minOf(w - it.width(), h - it.height()) * 0.24f } ?: 0f
         notch?.let { n ->
             if (label in ICONS) {
                 cx = if (n.left <= 0.5f) (n.right + w) / 2 else n.left / 2
                 cy = if (n.top <= 0.5f) (n.bottom + h) / 2 else n.top / 2
+                if (label == "⏎" && n.left <= 0.5f && n.top <= 0.5f) { cx -= 0.85f * armR; cy -= 0.3f * armR }
             }
         }
         val letter = if (label in ICONS) { val r = minOf(w, h) * 0.24f * 1.3f; RectF(cx - r, cy - r, cx + r, cy + r) }
@@ -117,7 +121,7 @@ class KeyText(context: Context) : TextView(context) {
 
     private fun drawIcon(canvas: Canvas, label: String, cx: Float, cy: Float, r: Float) {
         val ip = iconPaint
-        ip.color = currentTextColor; ip.strokeWidth = r * 0.24f; ip.style = Paint.Style.STROKE
+        ip.color = currentTextColor; ip.strokeWidth = r * (if (label == "⏎") 0.3f else 0.24f); ip.style = Paint.Style.STROKE
         val path = icon; path.reset()
         fun m(x: Float, y: Float) = path.moveTo(cx + x * r, cy + y * r)
         fun l(x: Float, y: Float) = path.lineTo(cx + x * r, cy + y * r)

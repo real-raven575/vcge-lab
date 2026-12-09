@@ -58,6 +58,9 @@ class VaultActivity : Activity() {
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
         takes = TakeStore(this)
+        // A plain open starts at the top; only a link (EXTRA_OPEN) jumps to a card (raven575 12-09: leaving the
+        // Take Vault picked made the next plain open land there, and the keyboard's link didn't).
+        if (savedInstanceState == null && !intent.hasExtra(EXTRA_OPEN)) opened.edit().remove(PANE).apply()
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             val p = dp(16); setPadding(p, p, p, p)
@@ -176,6 +179,8 @@ class VaultActivity : Activity() {
             testSection(); return
         }
         if (intent.hasExtra(EXTRA_TEACH)) forceOpen = "📖 My words"
+        val jump = intent.getStringExtra(EXTRA_OPEN)
+        if (jump != null) { forceOpen = jump; opened.edit().putString(PANE, jump).apply() }
         if (intent.getBooleanExtra(EXTRA_FOCUS_TRY, false)) forceOpen = SET_UP
 
         // Most-touched first (Creative CRTV-0119). Set up stays first only until it is done, then moves to the end.
@@ -205,6 +210,16 @@ class VaultActivity : Activity() {
         page = root
         text("© 2026 raven575, Herd of Helpers (claude) & gemini. No internet permission. Nothing leaves your phone.")
         applyFilter()
+        if (jump != null) {
+            intent.removeExtra(EXTRA_OPEN)  // jump once, not on every return to this page
+            val card = cards.firstOrNull { it.key == jump }?.view
+            val sv = root.parent as? ScrollView
+            if (card != null && sv != null) sv.post {
+                var y = 0; var v: View? = card
+                while (v != null && v !== root) { y += v.top; v = v.parent as? View }
+                sv.scrollTo(0, y)
+            }
+        }
     }
 
     private fun isDefaultKeyboard(): Boolean =
@@ -1060,6 +1075,9 @@ class VaultActivity : Activity() {
         const val EXTRA_ROBOT = "robot"
         /** A word from the keyboard's ✏ Teach chip, filled into the "Sounds like" box. */
         const val EXTRA_TEACH = "teach"
+        /** Opens this page on one card, by its heading without the "(…)" part, e.g. [TAKE_VAULT]. */
+        const val EXTRA_OPEN = "open"
+        const val TAKE_VAULT = "🎙 Voice takes and storage"
         const val EXTRA_ROBOT_GAP = "robotGapMs"
     }
 }
