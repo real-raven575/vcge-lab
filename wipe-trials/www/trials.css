@@ -1,7 +1,7 @@
 /* Wipe Trials: Darcula palette (JetBrains' dark scheme) with Ghost as host. Lab only. */
 :root {
   --bg: #2B2B2B; --panel: #313335; --panel-2: #3C3F41; --line: #4B4F52; --text: #A9B7C6; --dim: #808080;
-  --orange: #CC7832; --yellow: #FFC66D; --green: #6A8759; --purple: #9876AA; --blue: #6897BB; --red: #BC3F3C;
+  --orange: light-dark(#A0520F, #CC7832); --yellow: light-dark(#8A6400, #FFC66D); --green: light-dark(#3E6B2E, #6A8759); --purple: light-dark(#6B4A8A, #9876AA); --blue: light-dark(#2B5F9A, #6897BB); --red: light-dark(#B23A2E, #BC3F3C);
   --mono: ui-monospace, "JetBrains Mono", Menlo, Consolas, monospace;
   --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }

@@ -10,7 +10,7 @@
 .readout { white-space: pre-wrap; word-break: break-word; font: 1rem/1.45 var(--mono); background: var(--panel-2); border-radius: 6px; padding: 8px; margin: .3rem 0; min-height: 3em; }
 .readout del { color: var(--red); text-decoration: line-through; }
 .readout ins { color: var(--phosphor); text-decoration: underline dotted; }
-.hw-truth textarea { width: 100%; font: 1rem/1.45 var(--mono); background: #0B1220; color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 8px; margin-top: .3rem; resize: vertical; }
+.hw-truth textarea { width: 100%; font: 1rem/1.45 var(--mono); background: var(--panel-2); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 8px; margin-top: .3rem; resize: vertical; }
 .hw-truth textarea:focus-visible, .hw-truth select:focus-visible, .hw-truth button:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
 .row.tight { gap: .5rem .8rem; flex-wrap: wrap; margin-top: .5rem; }
 .err:empty { display: none; }

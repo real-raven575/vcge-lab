@@ -1,6 +1,6 @@
 /* The Card Shelf: the lab's shared photo manager. Plain and calm; nothing moves or flashes. */
 :root { --bg: #14181F; --panel: #1C222B; --panel-2: #242C37; --line: #36414F; --text: #E4E8EE; --dim: #96A0AD;
-  --accent: #8DB8FF; --ok: #7BD389; --red: #E5675F; --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  --accent: light-dark(#2B5FD9, #8DB8FF); --ok: light-dark(#1E7A3C, #7BD389); --red: light-dark(#B23A2E, #E5675F); --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
 * { box-sizing: border-box; }
 html { color-scheme: dark; }
 body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 var(--sans); overflow-x: hidden; }
@@ -32,7 +32,7 @@ button, input { font: inherit; }
 .grid { display: grid; gap: 12px; margin-top: 12px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); }
 .tile { background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; padding: 8px; display: grid; gap: 6px; min-width: 0; }
 .tile.sel { border-color: var(--accent); }
-.tile img { width: 100%; height: 130px; object-fit: contain; background: #0C0F14; border-radius: 6px; }
+.tile img { width: 100%; height: 130px; object-fit: contain; background: var(--panel-2); border-radius: 6px; }
 .tile .name { font-size: .8rem; overflow-wrap: anywhere; }
 .tile .meta { font-size: .75rem; color: var(--dim); }
 .tile .acts { display: flex; flex-wrap: wrap; gap: .3rem; }

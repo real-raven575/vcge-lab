@@ -305,7 +305,7 @@ def menu_page():
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'none'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'">
 <title>Flight Deck menu</title>
 <link rel="stylesheet" href="../teams/team.css">
 <link rel="stylesheet" href="/deckbar.css">
@@ -369,7 +369,10 @@ def deckbar(here, here_name=None):
             f'<a href="/menu/"{cur("/menu/")}>{ic("☰")}Menu</a><a href="/desk/"{cur("/desk/")}>{ic("📜")}Desk</a>'
             f'<details><summary>{ic("📇")}Teams</summary><div class="db-list">{teams}</div></details>'
             f'<details><summary>{ic("🐘")}vCGE lab</summary><div class="db-list">{lab}</div></details>'
-            f'{here_tag}</nav><!-- /deckbar -->')
+            f'{here_tag}</nav>'
+            # Herd light/dark (raven575 05:22 + card tap 05:25 UTC 12-09): loaded after the page's own CSS, theme set
+            # before the page below draws; same-site files only.
+            '<link rel="stylesheet" href="/herd-theme.css"><script src="/herd-theme.js"></script><!-- /deckbar -->')
 
 
 def put_bar(path, here, name):
@@ -406,7 +409,7 @@ def page(t):
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'none'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'">
 <title>{E(t["name"])}</title>
 <link rel="stylesheet" href="../team.css">
 <link rel="stylesheet" href="/deckbar.css">
@@ -446,7 +449,8 @@ def spotlight(t):
 
 CSS_MAIN = '''html { color-scheme: light dark; }
 :root { --bg: #EEF1F4; --panel: #fff; --line: #D8DEE6; --ink: #1B2230; --dim: #5A6475; --link: #2B5FD9; }
-@media (prefers-color-scheme: dark) { :root { --bg: #0D1117; --panel: #161B24; --line: #2A3342; --ink: #E6EAF0; --dim: #9AA4B4; --link: #79A6FF; } }
+@media (prefers-color-scheme: dark) { :root:not([data-theme=light]) { --bg: #0D1117; --panel: #161B24; --line: #2A3342; --ink: #E6EAF0; --dim: #9AA4B4; --link: #79A6FF; } }
+:root[data-theme=dark] { --bg: #0D1117; --panel: #161B24; --line: #2A3342; --ink: #E6EAF0; --dim: #9AA4B4; --link: #79A6FF; }  /* Herd switch: forced dark */
 body { margin: 0; padding: 16px; background: var(--bg); color: var(--ink); font: 15px/1.5 system-ui, sans-serif; }
 a { color: var(--link); }
 .teams { max-width: 860px; margin: 0 auto 14px; display: flex; flex-wrap: wrap; gap: 6px; font-size: .85rem; }
@@ -472,7 +476,8 @@ h2 { font-size: 1rem; text-transform: uppercase; letter-spacing: .08em; color: v
 .menu-list small { display: block; color: var(--dim); font-size: .82rem; }
 .tag { font-size: .7rem; font-weight: 600; padding: 2px 7px; border-radius: 99px; border: 1px solid var(--line); color: var(--dim); }
 .tag.priv { border-color: #B45309; color: #B45309; }
-@media (prefers-color-scheme: dark) { .tag.priv { border-color: #F59E0B; color: #F59E0B; } }
+@media (prefers-color-scheme: dark) { :root:not([data-theme=light]) .tag.priv { border-color: #F59E0B; color: #F59E0B; } }
+:root[data-theme=dark] .tag.priv { border-color: #F59E0B; color: #F59E0B; }  /* Herd switch: forced dark */
 @media (prefers-reduced-motion: no-preference) { .card { transition: transform .2s; } .card:hover { transform: translateY(-2px); } }
 .spot { margin-top: 14px; padding: 4px 14px 12px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--tint) 45%, var(--line));
   background: color-mix(in srgb, var(--tint) 7%, var(--panel)); }

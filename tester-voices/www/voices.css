@@ -1,7 +1,7 @@
 /* Tester Voices: plain and calm, big touch targets for a phone; nothing moves or flashes. */
 :root { --bg: #14181F; --panel: #1C222B; --panel-2: #242C37; --line: #36414F; --text: #E4E8EE; --dim: #A3ACB8;
-  --accent: #8DB8FF; --ok: #7BD389; --warn: #F2C46D; --red: #E5675F; --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-body.app-auto-fixer { --accent: #F59E62; --panel: #241D1A; --panel-2: #2E2521; --line: #4A3B33; }
+  --accent: light-dark(#2B5FD9, #8DB8FF); --ok: light-dark(#1E7A3C, #7BD389); --warn: light-dark(#8A6400, #F2C46D); --red: light-dark(#B23A2E, #E5675F); --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+body.app-auto-fixer { --accent: light-dark(#A8560F, #F59E62); --panel: light-dark(#FFF8F0, #241D1A); --panel-2: light-dark(#F6E9DC, #2E2521); --line: light-dark(#E3CDB8, #4A3B33); }
 * { box-sizing: border-box; }
 html { color-scheme: dark; }
 body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 var(--sans); overflow-x: hidden; }
@@ -49,7 +49,7 @@ legend { font-size: .95rem; margin-bottom: .3rem; }
 .btn:disabled { opacity: .45; cursor: default; }
 .upload { display: inline-flex; width: auto; min-height: 44px; align-items: center; border: 1px dashed var(--accent); color: var(--accent); border-radius: 10px; padding: 8px 14px; cursor: pointer; margin-top: .4rem; position: relative; }
 .upload input { position: absolute; width: 1px; height: 1px; opacity: 0; }
-.preview, .words { white-space: pre-wrap; overflow-wrap: anywhere; font: .95rem/1.5 var(--sans); background: #0F1318; border: 1px solid var(--line); border-radius: 10px; padding: 10px; margin: 0; max-height: 22rem; overflow-y: auto; }
+.preview, .words { white-space: pre-wrap; overflow-wrap: anywhere; font: .95rem/1.5 var(--sans); background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; padding: 10px; margin: 0; max-height: 22rem; overflow-y: auto; }
 .drops { list-style: none; padding: 0; margin: .8rem 0 0; display: grid; gap: 12px; }
 .drop { background: var(--panel-2); border: 1px solid var(--line); border-left: 5px solid var(--accent); border-radius: 10px; padding: 10px 12px; display: grid; gap: .5rem; min-width: 0; }
 .drop.st-done { border-left-color: var(--ok); opacity: .85; }
