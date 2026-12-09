@@ -1,0 +1,45 @@
+# Every 2 weeks, Sunday 8 PM Eastern: look for newer versions and security notes for Helper Board's pinned outside
+# pieces (raven575 12-09, Herd rule HQ-0475). It only reports, as an issue; it never changes a pin.
+name: Helper Board outside-pieces check
+on:
+  schedule:
+    - cron: '0 1 * * 1'   # Monday 01:00 UTC = Sunday 8 PM EST (9 PM in summer time); odd ISO weeks only, below
+  workflow_dispatch:
+permissions:
+  contents: read
+  issues: write
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every other week
+        id: week
+        run: |
+          w=$(date -u +%V)
+          if [ "${{ github.event_name }}" = "schedule" ] && [ $((10#$w % 2)) -eq 0 ]; then echo "run=no" >> "$GITHUB_OUTPUT"; else echo "run=yes" >> "$GITHUB_OUTPUT"; fi
+      # Helper Board still lives on its own branch until it merges; read the pins there, else from main.
+      - name: Pick where Helper Board lives
+        if: steps.week.outputs.run == 'yes'
+        id: ref
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh api "repos/${{ github.repository }}/branches/claude/project-thread-oqu1vd" >/dev/null 2>&1; then echo "ref=claude/project-thread-oqu1vd" >> "$GITHUB_OUTPUT"; else echo "ref=${{ github.ref_name }}" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/checkout@v4
+        if: steps.week.outputs.run == 'yes'
+        with:
+          ref: ${{ steps.ref.outputs.ref }}
+      - name: Look up newest versions
+        if: steps.week.outputs.run == 'yes'
+        id: check
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 helper-board/ci/outside-check.py | tee report.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Open the report as an issue
+        if: steps.week.outputs.run == 'yes'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh issue create --repo "${{ github.repository }}" \
+            --title "🔄 Helper Board outside-pieces check $(date -u +%Y-%m-%d)" \
+            --body-file report.md --assignee real-raven575
