@@ -207,3 +207,44 @@ if (Object.keys(vt).length) {
     console.log('\nColour variants on rejected angles (passed the check / tried, characters right):');
     for (const [name, kinds] of Object.entries(vt)) console.log(`  ${name.padEnd(16)} ` + Object.entries(kinds).map(([k, r]) => `${k} ${r.passed}/${r.n} ${pct(mean(r.chars))}`).join('; '));
 }
+
+// Would counting the strip reads help? (raven575's tap 12-09: "count strips + real lines".) For each card, the vote is
+// taken again with every rejected angle whose strip read (bands, or strips cut at real text lines) passed the check
+// added as one more angle. Fields right after the vote, per field, before and after, plus cards with every field right.
+const STRIP_KINDS = ['bands', 'lines'];
+const sv = { base: { fields: {}, full: 0, vote: [] } };
+for (const k of STRIP_KINDS) sv[k] = { fields: {}, full: 0, vote: [], added: 0 };
+let stripCards = 0;
+for (const id of readdirSync(join(root, 'cards')).sort()) {
+    const f = join(root, 'cards', id, 'card.json');
+    if (!existsSync(f)) continue;
+    const card = loadCard(f);
+    const truth = card.truth && card.truth.lines && card.truth.lines.length ? card.truth : null;
+    if (!truth) continue;
+    stripCards++;
+    const base = card.photos.map(p => card.results[p.hash]).filter(r => r && r.outcome === 'read').map(r => r.lines);
+    const tallyOf = (reads, into) => {
+        const v = voteLines(reads);
+        const vs = v.length ? scoreSample({ set: 'inbox', name: '', outcome: 'read', lines: v }, { ...truth, edgesOk: true, hadQuad: true }) : null;
+        const ft = fieldTally([], vs, truth);
+        for (const t of ft) { const a = (into.fields[t.field] ||= { vote: 0, cards: 0 }); a.cards++; if (t.vote) a.vote++; }
+        if (ft.length && ft.every(t => t.vote)) into.full++;
+        if (vs) into.vote.push(vs.charAccuracy);
+    };
+    tallyOf(base, sv.base);
+    for (const k of STRIP_KINDS) {
+        const extra = card.photos.map(p => card.results[p.hash]).filter(r => r && r.outcome !== 'read')
+            .map(r => (r.variants || []).find(v => v.kind === k && v.passed && Array.isArray(v.lines) && v.lines.length)).filter(Boolean).map(v => v.lines);
+        sv[k].added += extra.length;
+        tallyOf([...base, ...extra], sv[k]);
+    }
+}
+if (stripCards) {
+    console.log(`\nVote with strip reads counted (rejected angles whose strip read passed join the vote; cards ${stripCards}):`);
+    console.log('Field     ' + ['now', ...STRIP_KINDS.map(k => `+${k}`)].map(s => s.padStart(10)).join(''));
+    const names = Object.keys(sv.base.fields);
+    for (const fld of names) console.log(fld.padEnd(10) + ['base', ...STRIP_KINDS].map(k => { const a = sv[k].fields[fld] || { vote: 0, cards: 0 }; return `${a.vote}/${a.cards}`.padStart(10); }).join(''));
+    console.log('all right'.padEnd(10) + ['base', ...STRIP_KINDS].map(k => `${sv[k].full}`.padStart(10)).join(''));
+    console.log('vote avg'.padEnd(10) + ['base', ...STRIP_KINDS].map(k => pct(mean(sv[k].vote)).padStart(10)).join(''));
+    console.log('added'.padEnd(10) + '0'.padStart(10) + STRIP_KINDS.map(k => `${sv[k].added}`.padStart(10)).join(''));
+}
