@@ -210,7 +210,7 @@ function loadImage(url) {
  * lettering the reader can't make out (light on colour, coloured ink). Each variant is a plain canvas the build reads
  * like any photo.
  */
-export const VARIANTS = ['invert', 'red', 'green', 'blue', 'stretch'];
+export const VARIANTS = ['invert', 'red', 'green', 'blue', 'stretch', 'local'];
 export function variantPixels(px, kind) {
     const out = new Uint8ClampedArray(px.length);
     let lo = 255, hi = 0;
@@ -223,13 +223,54 @@ export function variantPixels(px, kind) {
     }
     return out;
 }
+/**
+ * Multi-pass step B (raven575, 12-09: "take the text off of the background", Bird photo first): each spot of the card
+ * gets its own contrast. For every pixel the colour channel (red, green or blue) that varies most in the window around
+ * it is used, and the pixel is ink when it stands out from that window's average by more than `k` times the window's
+ * spread. Text is thin, so the background is the window's majority and sits close to the average; letters sit far
+ * from it, darker or lighter. Flat areas (spread under minSpread) are background. Black ink on white comes out.
+ */
+export function localInk(px, w, h, { win = 0, k = 1, minSpread = 6 } = {}) {
+    const n = w * h, half = Math.max(7, (win || Math.round(Math.min(w, h) / 30)) >> 1), W1 = w + 1;
+    const sums = [0, 1, 2].map(c => {
+        const S = new Float64Array(W1 * (h + 1)), Q = new Float64Array(W1 * (h + 1));
+        for (let y = 0; y < h; y++) {
+            let rs = 0, rq = 0;
+            for (let x = 0; x < w; x++) {
+                const v = px[(y * w + x) * 4 + c]; rs += v; rq += v * v;
+                S[(y + 1) * W1 + x + 1] = S[y * W1 + x + 1] + rs; Q[(y + 1) * W1 + x + 1] = Q[y * W1 + x + 1] + rq;
+            }
+        }
+        return { S, Q };
+    });
+    const out = new Uint8ClampedArray(n * 4);
+    for (let y = 0; y < h; y++) {
+        const y0 = Math.max(0, y - half), y1 = Math.min(h, y + half + 1);
+        for (let x = 0; x < w; x++) {
+            const x0 = Math.max(0, x - half), x1 = Math.min(w, x + half + 1), area = (y1 - y0) * (x1 - x0);
+            let best = -1, bm = 0, bc = 0;
+            for (let c = 0; c < 3; c++) {
+                const { S, Q } = sums[c];
+                const sum = S[y1 * W1 + x1] - S[y0 * W1 + x1] - S[y1 * W1 + x0] + S[y0 * W1 + x0];
+                const sq = Q[y1 * W1 + x1] - Q[y0 * W1 + x1] - Q[y1 * W1 + x0] + Q[y0 * W1 + x0];
+                const m = sum / area, sd = Math.sqrt(Math.max(0, sq / area - m * m));
+                if (sd > best) { best = sd; bm = m; bc = c; }
+            }
+            const i = (y * w + x) * 4;
+            const ink = best >= minSpread && Math.abs(px[i + bc] - bm) > k * best;
+            out[i] = out[i + 1] = out[i + 2] = ink ? 0 : 255; out[i + 3] = 255;
+        }
+    }
+    return out;
+}
+
 const TRY_VARIANTS = typeof location !== 'undefined' && new URLSearchParams(location.search).get('variants') === '1';
 
 async function readVariants(shown, ocr, mapper) {
     const px = shown.getContext('2d').getImageData(0, 0, shown.width, shown.height).data, out = [];
     for (const kind of VARIANTS) {
         const c = document.createElement('canvas'); c.width = shown.width; c.height = shown.height;
-        c.getContext('2d').putImageData(new ImageData(variantPixels(px, kind), shown.width, shown.height), 0, 0);
+        c.getContext('2d').putImageData(new ImageData(kind === 'local' ? localInk(px, shown.width, shown.height) : variantPixels(px, kind), shown.width, shown.height), 0, 0);
         try {
             const read = await ocr.executeOCRScan(c.toDataURL('image/png'), { onStatus: () => {}, gate: false });
             const lines = mapper.classifyLines(read.lines && read.lines.length ? read.lines : read.text);
