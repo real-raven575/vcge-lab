@@ -5,7 +5,7 @@ Looks up the newest version of each pinned piece and any known security notes, a
 It never changes a pin: every update stays a yes/no (or "postpone 2 weeks") for raven575.
 Network only, standard library only. GITHUB_TOKEN (optional) raises GitHub's rate limit.
 """
-import hashlib, json, os, re, sys, urllib.request, xml.etree.ElementTree as ET
+import hashlib, json, os, re, sys, urllib.parse, urllib.request, xml.etree.ElementTree as ET
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WF = os.path.join(ROOT, "..", ".github", "workflows", "helper-board.yml")
@@ -13,7 +13,8 @@ WF = os.path.join(ROOT, "..", ".github", "workflows", "helper-board.yml")
 def get(url, data=None, headers=None):
     h = {"User-Agent": "helper-board-outside-check"}
     h.update(headers or {})
-    if "api.github.com" in url and os.environ.get("GITHUB_TOKEN"):
+    # The token only ever goes to GitHub's own API host (exact host match, not a substring).
+    if urllib.parse.urlsplit(url).hostname == "api.github.com" and os.environ.get("GITHUB_TOKEN"):
         h["Authorization"] = "Bearer " + os.environ["GITHUB_TOKEN"]
     req = urllib.request.Request(url, data=data, headers=h)
     with urllib.request.urlopen(req, timeout=60) as r:
