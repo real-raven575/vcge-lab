@@ -26,7 +26,8 @@ object Alternates {
         "?" to listOf("¿", "¡", "‽"),
         "!" to listOf("¡", "‼"),
         ";" to listOf(":"), "#" to listOf("№"),
-        "'" to listOf("\"", "`", "´", "‘", "’", "“", "”", "«", "»"),
+        // « » right after the straight " (raven575 12-09), pairs kept together so they never split across lines.
+        "'" to listOf("\"", "«", "»", "`", "‘", "’", "“", "”", "´"),
         "(" to listOf("[", "{", "<"), ")" to listOf("]", "}", ">"),
         "-" to listOf("–", "—", "_", "=", "+", "~"),
         "@" to listOf(".com", ".org", ".net", "#", "&", "_"),
@@ -38,6 +39,18 @@ object Alternates {
         "$" to listOf("€", "£", "¥", "¢"), "%" to listOf("‰"),
         "*" to listOf("×", "•"), "/" to listOf("\\", "|", "÷"), "+" to listOf("=", "±"), "=" to listOf("≠", "≈"),
     )
+
+    private val pairs = listOf("«" to "»", "‘" to "’", "“" to "”", "(" to ")", "[" to "]", "{" to "}", "<" to ">")
+
+    /** Swaps each open/close pair that sits side by side, for lists drawn right to left, so they still read « ». */
+    fun mirrorPairs(options: List<String>): List<String> {
+        val out = options.toMutableList()
+        for ((open, close) in pairs) {
+            val i = out.indexOf(open)
+            if (i >= 0 && i + 1 < out.size && out[i + 1] == close) { out[i] = close; out[i + 1] = open }
+        }
+        return out
+    }
 
     /**
      * The small mark shown in a key's corner: what holding it types first. [hold] is the key's own secondary from the

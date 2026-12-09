@@ -28,3 +28,14 @@ class DictationListsTest {
             assertEquals(t, DictationLists.format(t))
     }
 }
+
+class QuoteHoldTest {
+    // raven575 12-09: « » next to the straight ", in reading order on both halves of the keyboard.
+    @Test fun anglesSitNextToTheStraightQuote() =
+        assertEquals(listOf("\"", "«", "»"), Alternates.forKey("'").take(3))
+
+    @Test fun rightHalfListsKeepPairsInReadingOrder() {
+        val shown = Alternates.mirrorPairs(Alternates.forKey("'")).take(4).reversed()   // right half draws right to left
+        assertEquals(listOf("`", "«", "»", "\""), shown)
+    }
+}

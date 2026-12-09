@@ -916,7 +916,8 @@ class HelperBoardIme : InputMethodService() {
     private fun labelFor(k: Key): String = when (k.kind) {
         KeyKind.CHAR -> shift.apply(k.label)
         KeyKind.SHIFT -> when (shift.state) { Shift.OFF -> "⇧"; Shift.ONCE -> "⬆"; Shift.LOCKED -> "⇪" }
-        KeyKind.MIC -> if (recorder != null) "⏹ " + clock((recorder?.dataBytes ?: 0L).toLong() / 32_000) else "🎙"
+        // Recording: just the time; the key turns red, and tapping it stops (raven575 12-09: "⏹ 0:02" ran off the key).
+        KeyKind.MIC -> if (recorder != null) clock((recorder?.dataBytes ?: 0L).toLong() / 32_000) else "🎙"
         KeyKind.CAPS_LOCK -> if (shift.state == Shift.LOCKED) "⇪ ON" else k.label
         KeyKind.TAB -> "⇥"
         // ✦ only opens its list (raven575, 12-05): it never types on its own. A multi-key with its own label (the @ key:
@@ -1295,7 +1296,13 @@ class HelperBoardIme : InputMethodService() {
     /** True when ✦ was tapped (list stays open for a tap), false when a key is held (slide and lift). */
     private var altTapMode = false
 
-    private fun showAlternates(key: View, options: List<String>, p: com.herdofhelpers.helperboard.core.HerdPalette) {
+    private fun showAlternates(key: View, options0: List<String>, p: com.herdofhelpers.helperboard.core.HerdPalette) {
+        // Keys on the right half lay their choices out right to left; swap open/close pairs first so « » and “ ”
+        // still read in order (raven575 12-09: » showed before «).
+        val k = IntArray(2); key.getLocationInWindow(k)
+        val f = IntArray(2); ((altBar?.parent as? View) ?: key).getLocationInWindow(f)
+        val frameW = (altBar?.parent as? View)?.width ?: 0
+        val options = if (k[0] - f[0] + key.width / 2 > frameW / 2) com.herdofhelpers.helperboard.core.Alternates.mirrorPairs(options0) else options0
         if (options.size > GRID_FROM) showAlternatesGrid(key, options, p) else showAlternatesRow(key, options, p)
     }
 
@@ -1320,7 +1327,9 @@ class HelperBoardIme : InputMethodService() {
         val rightSide = keyCentre > frame.width / 2
         // The first choice sits in the bottom row, nearest the finger; the rest fill toward the middle, then upward.
         val cells = arrayOfNulls<TextView>(options.size)
-        for (r in rows - 1 downTo 0) {
+        // Lines are added top first, so the first choices (fromBottom 0) end up in the bottom line, by the finger.
+        // (Before 12-09 they were added bottom-line first and so drew at the top, away from the thumb.)
+        for (r in 0 until rows) {
             val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             for (c in 0 until cols) {
                 val fromBottom = rows - 1 - r
@@ -1698,7 +1707,7 @@ class HelperBoardIme : InputMethodService() {
 
     private fun tick() {
         val rec = recorder ?: return
-        micLabel?.text = "⏹ ${clock(rec.dataBytes.toLong() / 32_000)}"   // the wave above the keys draws itself every frame
+        micLabel?.text = clock(rec.dataBytes.toLong() / 32_000)   // the wave above the keys draws itself every frame
         main.postDelayed({ tick() }, 250)
     }
 

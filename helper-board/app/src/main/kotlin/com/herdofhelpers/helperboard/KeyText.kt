@@ -66,7 +66,10 @@ class KeyText(context: Context) : TextView(context) {
             if (label in ICONS) {
                 cx = if (n.left <= 0.5f) (n.right + w) / 2 else n.left / 2
                 cy = if (n.top <= 0.5f) (n.bottom + h) / 2 else n.top / 2
-                if (label == "⏎" && n.left <= 0.5f && n.top <= 0.5f) { cx -= 0.85f * armR; cy -= 0.3f * armR }
+                if (label == "⏎" && n.left <= 0.5f && n.top <= 0.5f) {
+                    // raven575 12-09 (build 94): arrow another 8-12 px up.
+                    cx -= 0.85f * armR; cy -= 0.3f * armR + 4f * resources.displayMetrics.density
+                }
             }
         }
         val letter = if (label in ICONS) { val r = minOf(w, h) * 0.24f * 1.3f; RectF(cx - r, cy - r, cx + r, cy + r) }
@@ -96,7 +99,8 @@ class KeyText(context: Context) : TextView(context) {
         }
         // An L key's icon is sized to the L's arms, not the whole box, so it fits in the corner.
         val iconR = notch?.let { minOf(w - it.width(), h - it.height()) * 0.24f } ?: (minOf(w, h) * 0.24f)
-        if (label in ICONS) drawIcon(canvas, label, cx, cy, iconR)
+        // ⌫ a third smaller and a few shades softer (raven575 12-09: "really aggressive", "stark").
+        if (label in ICONS) drawIcon(canvas, label, cx, cy, if (label == "⌫") iconR * 0.67f else iconR)
         else if ('\n' in label) {
             // A two-line label (the 123 page's math key): lines stacked round the key's middle.
             val lines = label.split('\n'); val step = p.fontSpacing
@@ -121,7 +125,7 @@ class KeyText(context: Context) : TextView(context) {
 
     private fun drawIcon(canvas: Canvas, label: String, cx: Float, cy: Float, r: Float) {
         val ip = iconPaint
-        ip.color = currentTextColor; ip.strokeWidth = r * (if (label == "⏎") 0.3f else 0.24f); ip.style = Paint.Style.STROKE
+        ip.color = if (label == "⌫") (currentTextColor and 0x00FFFFFF) or (0xB8 shl 24) else currentTextColor; ip.strokeWidth = r * (if (label == "⏎") 0.3f else 0.24f); ip.style = Paint.Style.STROKE
         val path = icon; path.reset()
         fun m(x: Float, y: Float) = path.moveTo(cx + x * r, cy + y * r)
         fun l(x: Float, y: Float) = path.lineTo(cx + x * r, cy + y * r)
