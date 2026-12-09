@@ -1,0 +1,17 @@
+/* Herd light + dark for EVERY Flight Deck page (raven575, 05:22 UTC 2026-12-09): cream for light, the standard
+   Herd dark for dark, and a remembered Auto / Light / Dark switch in the deck bar (herd-theme.js).
+   The deck bar loads this file AFTER each page's own CSS, so these shared paper, panel and ink colours win
+   while every page keeps its own accents. :root:root on purpose: it outranks a page's plain :root. */
+:root:root {
+  color-scheme: light dark;
+  --bg: light-dark(#FAF4E4, #1C1814); --panel: light-dark(#FFFDF6, #26211B); --panel-2: light-dark(#F3EBD6, #2E2821);
+  --card: light-dark(#FFFDF6, #26211B); --line: light-dark(#E2D6BD, #3D342B);
+  --ink: light-dark(#3C2E28, #EFE6D6); --text: light-dark(#3C2E28, #EFE6D6); --fg: light-dark(#3C2E28, #EFE6D6);
+  --dim: light-dark(#6E5F55, #B9AB9A); --muted: light-dark(#6E5F55, #B9AB9A);
+}
+:root:root[data-theme=light] { color-scheme: light; }
+:root:root[data-theme=dark] { color-scheme: dark; }
+.deckbar .db-theme { font: inherit; color: #E6EAF0; background: #2A3446; border: 1px solid #3A4558; border-radius: 8px;
+  padding: 6px 10px; min-height: 36px; cursor: pointer; }
+.deckbar .db-theme:hover, .deckbar .db-theme:focus-visible { outline: 2px solid #E0B43A; outline-offset: -2px; }
+@media print { .deckbar .db-theme { display: none; } }

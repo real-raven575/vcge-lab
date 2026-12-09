@@ -59,7 +59,7 @@ test('each team page has the five sections, links every other team, and stays of
     for (const h of ['What we do', 'Crew', 'The plan', 'What we can reach', 'Logbook']) assert.ok(t.includes(`<h2>${h}</h2>`), `${s}: ${h}`);
     for (const o of slugs) assert.ok(t.includes(`href="../${o}/"`), `${s} -> ${o}`);
     assert.ok(t.includes('<nav class="deckbar"') && t.includes('href="/"'), `${s}: deck bar back to the deck`);
-    assert.match(t, /script-src 'none'/);
+    assert.match(t, /script-src 'self'; connect-src 'none'/); assert.deepEqual([...t.matchAll(/<script\b[^>]*>/gi)].map((m) => m[0]), ['<script src="/herd-theme.js">']);  // only the Herd light/dark switch (raven575 card 12-09)
     assert.doesNotMatch(t, /style="/, `${s}: inline style would be blocked by the CSP`);
     // The old tagline stays retired; "TEAM Never Forget" is raven575's own team name (11-05) and is the only allowed use.
     assert.doesNotMatch(t.replaceAll('TEAM Never Forget', ''), /never forget/i, `${s}: old tagline`);
@@ -86,7 +86,7 @@ test('the menu has every team, and its lab links match the deck tiles', () => {
   const menuLab = [...menu.matchAll(/href="\.\.\/(vcge\/[^"]*)"/g)].map((m) => m[1]);
   assert.deepEqual([...new Set(menuLab)].sort(), [...deckTools].sort());
   assert.ok(menu.includes('<nav class="deckbar"') && menu.includes('href="/"'), 'back to the deck');
-  assert.match(menu, /script-src 'none'/);
+  assert.match(menu, /script-src 'self'; connect-src 'none'/); assert.deepEqual([...menu.matchAll(/<script\b[^>]*>/gi)].map((m) => m[0]), ['<script src="/herd-theme.js">']);  // only the Herd light/dark switch (raven575 card 12-09)
   assert.doesNotMatch(menu, /style="/);
 });
 
@@ -190,7 +190,8 @@ test('text colours meet WCAG AA contrast (axe 2026-11-25: deck bay label, team m
   assert.ok(page.includes('href="deck-art.css"'));
   const team = fs.readFileSync(path.join(www, 'teams', 'team.css'), 'utf8');
   assert.match(team, /\.motto \{[^}]*color-mix\(in srgb, var\(--tint\) 55%, var\(--ink\)\)/);
-  assert.match(team, /prefers-color-scheme: dark\) \{ \.tag\.priv/);
+  assert.match(team, /prefers-color-scheme: dark\) \{ :root:not\(\[data-theme=light\]\) \.tag\.priv/);
+  assert.match(team, /:root\[data-theme=dark\] \.tag\.priv/);   // the Herd switch's forced dark keeps the AA fix
 });
 
 test('Creative art (HQ-0398): hero with alt text, a portrait for every PM, every art file present and script-free', () => {
@@ -220,7 +221,7 @@ test('doorbell page: front page links it, one bell per team (PRs 76-86), ring wo
   const bell = fs.readFileSync(path.join(www, 'doorbell', 'index.html'), 'utf8');
   const prs = [...bell.matchAll(/vcge-lab\/pull\/(\d+)\/files/g)].map((m) => Number(m[1]));
   assert.deepEqual(prs, [76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86]);
-  assert.match(bell, /script-src 'none'/);
+  assert.match(bell, /script-src 'self'; connect-src 'none'/); assert.deepEqual([...bell.matchAll(/<script\b[^>]*>/gi)].map((m) => m[0]), ['<script src="/herd-theme.js">']);  // only the Herd light/dark switch (raven575 card 12-09)
   const wf = fs.readFileSync(path.join(__dirname, '..', '..', '.github', 'workflows', 'ring-bell.yml'), 'utf8');
   assert.match(wf, /permissions:\n  pull-requests: write\njobs:/);
   assert.doesNotMatch(wf, /contents: write/);
@@ -236,4 +237,18 @@ test('installer ships and checks every www folder the front page links to (no 40
   assert.ok(linked.includes('doorbell'));
   for (const d of linked) assert.ok(inst.includes(`"$W/${d}`), `installer never copies www/${d}/`);
   assert.match(inst, /for p in [^\n]* \/doorbell\/ /);
+});
+
+test('Herd light/dark: every deck-bar page loads the shared theme after its own CSS; switch is remembered, same-site only', () => {
+  const css = fs.readFileSync(path.join(www, 'herd-theme.css'), 'utf8');
+  const js = fs.readFileSync(path.join(www, 'herd-theme.js'), 'utf8');
+  assert.match(css, /--bg: light-dark\(#FAF4E4,/, 'cream for light');
+  assert.match(css, /:root:root\[data-theme=dark\] \{ color-scheme: dark; \}/);
+  assert.match(js, /localStorage\.getItem\(KEY\)/); assert.doesNotMatch(js, /fetch|XMLHttpRequest|https?:/, 'sends nothing anywhere');
+  const bars = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'install', 'deckbar-pages.json'), 'utf8'));
+  for (const [here, bar] of Object.entries(bars)) {
+    assert.ok(bar.endsWith('<link rel="stylesheet" href="/herd-theme.css"><script src="/herd-theme.js"></script><!-- /deckbar -->'), here);
+  }
+  const inst = fs.readFileSync(path.join(__dirname, '..', 'install', 'deck-pages-update.sh'), 'utf8');
+  assert.match(inst, /install -m 644 "\$HERE\/www\/herd-theme\.css"/); assert.match(inst, /install -m 644 "\$HERE\/www\/herd-theme\.js"/);
 });

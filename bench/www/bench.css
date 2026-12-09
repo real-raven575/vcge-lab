@@ -3,8 +3,8 @@
    phosphor green (the wrist scanner). Soft motion only, none under "reduce motion"; nothing flashes. */
 :root {
   --bg: #0E1626; --panel: #15203A; --panel-2: #1B2A4A; --line: #2C3E66; --text: #D9DFE8; --dim: #8A93A3;
-  --amber: #F2B544; --lamp: #F2C14E; --brass: #C8962E; --phosphor: #5BE08F; --phosphor-dim: #1F5C3A;
-  --red: #E5675F; --blue: #8DB8FF;
+  --amber: light-dark(#9A6A00, #F2B544); --lamp: light-dark(#8A6400, #F2C14E); --brass: light-dark(#8A6414, #C8962E); --phosphor: light-dark(#1E7A3C, #5BE08F); --phosphor-dim: light-dark(#BFE5CC, #1F5C3A);
+  --red: light-dark(#B23A2E, #E5675F); --blue: light-dark(#2B5FD9, #8DB8FF);
   --mono: ui-monospace, "JetBrains Mono", Menlo, Consolas, monospace;
   --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
@@ -31,7 +31,7 @@ p { margin: 0; }
 .mono { font-family: var(--mono); }
 
 /* ---- Masthead -------------------------------------------------------------------------------------------------- */
-.top { display: flex; align-items: center; gap: 1rem; padding: 14px 16px; border-bottom: 1px solid var(--line); background: rgba(21,32,58,.92); position: sticky; top: 0; z-index: 5; flex-wrap: wrap; backdrop-filter: blur(6px); }
+.top { display: flex; align-items: center; gap: 1rem; padding: 14px 16px; border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--panel) 92%, transparent); position: sticky; top: 0; z-index: 5; flex-wrap: wrap; backdrop-filter: blur(6px); }
 .back { color: var(--dim); text-decoration: none; font-size: .9rem; }
 .back:hover { color: var(--text); }
 .mast { display: flex; align-items: center; gap: .8rem; flex: 1; min-width: 220px; }
@@ -50,7 +50,7 @@ main { max-width: 1200px; margin: 0 auto; padding: 18px 16px 70px; }
 /* What Glyph says (dry one-liners about the run) */
 .speech { display: flex; align-items: flex-start; gap: .7rem; margin-bottom: 12px; }
 .speech img { flex: none; margin-top: 2px; }
-.speech p { position: relative; background: var(--panel-2); border: 1px solid var(--brass); border-radius: 12px; padding: 8px 14px; font: 1rem/1.45 var(--serif); color: #F4E9CF; }
+.speech p { position: relative; background: var(--panel-2); border: 1px solid var(--brass); border-radius: 12px; padding: 8px 14px; font: 1rem/1.45 var(--serif); color: var(--text); }
 .speech p::before { content: ""; position: absolute; left: -7px; top: 12px; width: 12px; height: 12px; background: var(--panel-2); border-left: 1px solid var(--brass); border-bottom: 1px solid var(--brass); transform: rotate(45deg); }
 
 /* ---- Panels and controls ------------------------------------------------------------------------------------------ */
@@ -101,13 +101,13 @@ button:disabled { opacity: .45; cursor: default; }
 .fields { font-size: .8rem; color: var(--dim); margin-top: 10px; padding-top: 8px; border-top: 1px dotted var(--line); } .fields b { color: var(--text); font-weight: 600; }
 .truth .line { display: grid; grid-template-columns: 1fr auto auto; gap: 6px; margin: 4px 0; align-items: center; }
 .truth .line select { max-width: 9.5rem; }
-.truth .line.changed input[type=text] { border-color: var(--amber); background: #22190A; }
+.truth .line.changed input[type=text] { border-color: var(--amber); background: light-dark(#FBEFD2, #22190A); }
 .truth .line.dropped input[type=text] { text-decoration: line-through; opacity: .55; }
 .truth label.drop { font-size: .8rem; color: var(--dim); white-space: nowrap; display: inline-flex; align-items: center; gap: .25rem; }
 .truth .add { margin-top: 6px; color: var(--lamp); border-style: dashed; border-color: var(--brass); background: transparent; }
 .score { margin-top: 10px; font-size: .85rem; }
 .score .diff { font-family: var(--mono); font-size: .8rem; margin-top: 4px; padding: 4px 8px; background: #07120C; border-radius: 6px; color: var(--phosphor); }
-.score del { background: rgba(229,103,95,.28); color: #FFD3CF; text-decoration: none; } .score ins { background: rgba(91,224,143,.25); color: #DFFFEA; text-decoration: none; }
+.score del { background: rgba(229,103,95,.28); color: light-dark(#7A1F17, #FFD3CF); text-decoration: none; } .score ins { background: rgba(91,224,143,.25); color: light-dark(#14532D, #DFFFEA); text-decoration: none; }
 /* How many characters came out right: a brass-rimmed badge */
 .acc { display: inline-block; min-width: 3.2em; text-align: center; padding: 1px 8px; border-radius: 999px; border: 2px solid currentColor; font: 700 .85rem var(--mono); }
 .acc.good { color: var(--phosphor); } .acc.mid { color: var(--amber); } .acc.low { color: var(--red); }

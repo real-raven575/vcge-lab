@@ -3,7 +3,7 @@
    No motion except the progress bar, and none under "reduce motion"; nothing flashes. */
 :root {
   --bg: #17201B; --panel: #1F2B24; --panel-2: #26362D; --line: #36503F; --text: #E3EADF; --dim: #93A398;
-  --leaf: #7BD389; --sunset: #F29E4C; --teal: #4CC3C9; --red: #E5675F;
+  --leaf: light-dark(#2F7A46, #7BD389); --sunset: light-dark(#A8560F, #F29E4C); --teal: light-dark(#17736E, #4CC3C9); --red: light-dark(#B23A2E, #E5675F);
   --mono: ui-monospace, Menlo, Consolas, monospace;
   --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
@@ -36,7 +36,7 @@ main { max-width: 1100px; margin: 0 auto; padding: 16px; display: grid; gap: 14p
 select, button, input { font: inherit; }
 select { background: var(--panel-2); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; max-width: 100%; }
 .btn { border-radius: 9px; padding: 7px 14px; border: 1px solid var(--line); background: var(--panel-2); color: var(--text); cursor: pointer; }
-.btn.primary { background: var(--leaf); color: #10301A; border-color: var(--leaf); font-weight: 600; }
+.btn.primary { background: var(--leaf); color: light-dark(#fff, #10301A); border-color: var(--leaf); font-weight: 600; }
 .btn:disabled { opacity: .5; cursor: default; }
 .btn.small { padding: 4px 10px; font-size: .85rem; }
 .btn.on { border-color: var(--leaf); color: var(--leaf); }

@@ -5,17 +5,17 @@
   --body: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; --mono: ui-monospace, Consolas, monospace;
   color-scheme: light;
 }
-@media (prefers-color-scheme: dark) {
-  :root { --bg: #15181c; --panel: #1e2227; --ink: #e6e8eb; --dim: #a0a8b2; --line: #333a42;
-          --accent: #9cc0e2; --tint: #22303e; --pass: #7fd29a; --fail: #f08a7e; --wait: #e2c26a; --block: #c4a6e6; --ready: #8db8ee; color-scheme: dark; }
-}
+@media (prefers-color-scheme: dark) { :root:not([data-theme=light]) { --bg: #15181c; --panel: #1e2227; --ink: #e6e8eb; --dim: #a0a8b2; --line: #333a42;
+          --accent: #9cc0e2; --tint: #22303e; --pass: #7fd29a; --fail: #f08a7e; --wait: #e2c26a; --block: #c4a6e6; --ready: #8db8ee; color-scheme: dark; } }
+:root[data-theme=dark] { --bg: #15181c; --panel: #1e2227; --ink: #e6e8eb; --dim: #a0a8b2; --line: #333a42;
+          --accent: #9cc0e2; --tint: #22303e; --pass: #7fd29a; --fail: #f08a7e; --wait: #e2c26a; --block: #c4a6e6; --ready: #8db8ee; color-scheme: dark; }  /* Herd switch: forced dark */
 /* Auto-Fixer's bench: workshop green on warm paper (their prototype's colours, until 🐼 Inkwell's look lands). */
 :root[data-bench=auto-fixer] { --bg: #f6f4ef; --panel: #ffffff; --ink: #1d1d1b; --dim: #6b6a65; --line: #e2dfd6; --accent: #2f6f5e; --tint: #e5f0ec; --pass: #2e7d32; --fail: #c62828; --wait: #8a7a2b; }
-@media (prefers-color-scheme: dark) {
-  :root[data-bench=auto-fixer] { --bg: #17181a; --panel: #222428; --ink: #ecebe6; --dim: #a3a19a; --line: #34363b; --accent: #6cc3a8; --tint: #20322c; --pass: #66bb6a; --fail: #ef5350; --wait: #d4c26a; }
-}
+@media (prefers-color-scheme: dark) { :root[data-bench=auto-fixer]:not([data-theme=light]) { --bg: #17181a; --panel: #222428; --ink: #ecebe6; --dim: #a3a19a; --line: #34363b; --accent: #6cc3a8; --tint: #20322c; --pass: #66bb6a; --fail: #ef5350; --wait: #d4c26a; } }
+:root[data-bench=auto-fixer][data-theme=dark] { --bg: #17181a; --panel: #222428; --ink: #ecebe6; --dim: #a3a19a; --line: #34363b; --accent: #6cc3a8; --tint: #20322c; --pass: #66bb6a; --fail: #ef5350; --wait: #d4c26a; }  /* Herd switch: forced dark */
 :root { --human: #9a4d12; --robot: #3b5bab; }
-@media (prefers-color-scheme: dark) { :root { --human: #f0a565; --robot: #8fa8ff; } }
+@media (prefers-color-scheme: dark) { :root:not([data-theme=light]) { --human: #f0a565; --robot: #8fa8ff; } }
+:root[data-theme=dark] { --human: #f0a565; --robot: #8fa8ff; }  /* Herd switch: forced dark */
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 var(--body); }
 .top, main { max-width: 1000px; margin: 0 auto; padding: 0 16px; }
