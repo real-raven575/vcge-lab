@@ -175,3 +175,22 @@ test('the report shows the vote with passing strip reads added (made-up card)', 
     assert.match(block.find(l => l.startsWith('name')), /^name\s+0\/1\s+0\/1\s+1\/1$/);   // only passing 'lines' reads fix the name
     assert.match(block.find(l => l.startsWith('added')), /^added\s+0\s+0\s+2$/);
 });
+
+test('the strip-vote table counts the same cards per field as the field table (made-up card, vote keeps no line)', async () => {
+    const { execFileSync } = await import('node:child_process');
+    const { mkdirSync, writeFileSync } = await import('node:fs');
+    const inbox = mkdtempSync(join(tmpdir(), 'inbox-strips2-'));
+    process.on('exit', () => rmSync(inbox, { recursive: true, force: true }));
+    mkdirSync(join(inbox, 'cards', 'c1'), { recursive: true });
+    const read = (lines) => ({ build: 'abc1234', edges: true, outcome: 'read', lines });
+    writeFileSync(join(inbox, 'cards', 'c1', 'card.json'), JSON.stringify({
+        name: 'made-up', photos: ['a', 'b'].map(h => ({ hash: h, name: h + '.jpg' })),
+        truth: { lines: [{ text: 'Pat Example', role: 'name' }, { text: '555-0101', role: 'phone' }] },
+        // two angles that agree on nothing: the vote keeps no line
+        results: { a: read([{ text: 'Pat Example', role: 'name' }]), b: read([{ text: '555-0101', role: 'phone' }]) },
+    }));
+    const out = execFileSync(process.execPath, [join(repo, 'card-inbox/report/inbox-report.mjs'), inbox, lab], { encoding: 'utf8' });
+    const block = out.slice(out.indexOf('Vote with strip reads counted')).split('\n');
+    assert.match(block.find(l => l.startsWith('name')), /^name\s+0\/1\s+0\/1\s+0\/1$/);
+    assert.match(out, /\nname\s+1\/2\s+50%\s+0\/1/);   // field table: same one card
+});

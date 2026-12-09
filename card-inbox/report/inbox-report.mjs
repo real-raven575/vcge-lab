@@ -222,11 +222,14 @@ for (const id of readdirSync(join(root, 'cards')).sort()) {
     const truth = card.truth && card.truth.lines && card.truth.lines.length ? card.truth : null;
     if (!truth) continue;
     stripCards++;
-    const base = card.photos.map(p => card.results[p.hash]).filter(r => r && r.outcome === 'read').map(r => r.lines);
+    const baseRes = card.photos.map(p => card.results[p.hash]).filter(r => r && r.outcome === 'read'), base = baseRes.map(r => r.lines);
+    // The read angles' own scores go in too, so a field counts for a card even when the vote kept no line for it
+    // (the same cards as the field table above).
+    const angleScores = baseRes.map(r => scoreSample({ set: 'inbox', name: '', outcome: 'read', lines: r.lines }, { ...truth, edgesOk: true, hadQuad: r.edges }));
     const tallyOf = (reads, into) => {
         const v = voteLines(reads);
         const vs = v.length ? scoreSample({ set: 'inbox', name: '', outcome: 'read', lines: v }, { ...truth, edgesOk: true, hadQuad: true }) : null;
-        const ft = fieldTally([], vs, truth);
+        const ft = fieldTally(angleScores, vs, truth);
         for (const t of ft) { const a = (into.fields[t.field] ||= { vote: 0, cards: 0 }); a.cards++; if (t.vote) a.vote++; }
         if (ft.length && ft.every(t => t.vote)) into.full++;
         if (vs) into.vote.push(vs.charAccuracy);
