@@ -13,7 +13,7 @@ const lab = mkdtempSync(join(tmpdir(), 'inbox-test-'));
 cpSync(join(repo, 'bench/www'), join(lab, 'bench'), { recursive: true });
 cpSync(join(repo, 'card-inbox/www'), join(lab, 'inbox'), { recursive: true });
 process.on('exit', () => rmSync(lab, { recursive: true, force: true }));
-const { sharpness, glareShare, toGrey, frameScore, pickFrames, voteLines, likeness, angleSummary, fieldTally, variantPixels, VARIANTS, appKeeps } = await import(pathToFileURL(join(lab, 'inbox/inbox.js')).href);
+const { sharpness, glareShare, toGrey, frameScore, pickFrames, voteLines, likeness, angleSummary, fieldTally, variantPixels, VARIANTS, appKeeps, localInk } = await import(pathToFileURL(join(lab, 'inbox/inbox.js')).href);
 const { scoreSample } = await import(pathToFileURL(join(lab, 'bench/bench.js')).href);
 
 const W = 32, H = 32;
@@ -68,7 +68,7 @@ test('colour variants: white on blue becomes dark on light when inverted; the bl
     assert.ok(inv[0] < 10 && inv[4] > 200, 'inverted: the white text goes dark, the blue ground light');
     assert.ok(blue[0] === 255 && blue[4] === 160);
     assert.ok(st[0] === 255 && st[4] === 0, 'stretch spreads the two greys to black and white');
-    assert.ok(inv[3] === 255 && VARIANTS.length === 5);
+    assert.ok(inv[3] === 255 && VARIANTS.length === 6);
 });
 
 test('angleSummary names the best and weakest angle', () => {
@@ -118,4 +118,23 @@ test('the report counts saved readings the app keeps as read (made-up card)', as
     assert.match(row, /^made-up\s+3\s+2\s/);           // 3 angles, 2 read (one kept to check)
     assert.match(out, /marks every line to check \(10\+ readable words, low confidence\): 1/);
     assert.match(out, /made-up: 1 OCR_UNREADABLE/);       // the 4-word reading is still turned away
+});
+
+test('localInk lifts low-contrast coloured letters off a similar background, each spot on its own channel (made-up)', () => {
+    // Left half: light blue letters on mid blue (differ in red only); right half: dark green on green (differ in green).
+    const w = 120, h = 40, px = new Uint8ClampedArray(w * h * 4);
+    const stroke = (x, y) => (x % 12 === 3 || x % 12 === 4) && y > 10 && y < 30;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        const i = (y * w + x) * 4, left = x < 60, on = stroke(x, y);
+        const c = left ? (on ? [150, 120, 200] : [110, 120, 200]) : (on ? [60, 90, 60] : [60, 130, 60]);
+        px[i] = c[0]; px[i + 1] = c[1]; px[i + 2] = c[2]; px[i + 3] = 255;
+    }
+    const out = localInk(px, w, h, { win: 15 });
+    const at = (x, y) => out[(y * w + x) * 4];
+    assert.equal(at(15, 20), 0);    // a left stroke is ink
+    assert.equal(at(75, 20), 0);    // a right stroke is ink
+    assert.equal(at(20, 20), 255);  // background between strokes is paper
+    assert.equal(at(80, 20), 255);
+    assert.equal(at(30, 2), 255);   // flat band above the letters is paper
+    assert.equal(out[3], 255);
 });
