@@ -17,8 +17,18 @@ jobs:
         run: |
           w=$(date -u +%V)
           if [ "${{ github.event_name }}" = "schedule" ] && [ $((10#$w % 2)) -eq 0 ]; then echo "run=no" >> "$GITHUB_OUTPUT"; else echo "run=yes" >> "$GITHUB_OUTPUT"; fi
+      # Helper Board still lives on its own branch until it merges; read the pins there, else from main.
+      - name: Pick where Helper Board lives
+        if: steps.week.outputs.run == 'yes'
+        id: ref
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh api "repos/${{ github.repository }}/branches/claude/project-thread-oqu1vd" >/dev/null 2>&1; then echo "ref=claude/project-thread-oqu1vd" >> "$GITHUB_OUTPUT"; else echo "ref=${{ github.ref_name }}" >> "$GITHUB_OUTPUT"; fi
       - uses: actions/checkout@v4
         if: steps.week.outputs.run == 'yes'
+        with:
+          ref: ${{ steps.ref.outputs.ref }}
       - name: Look up newest versions
         if: steps.week.outputs.run == 'yes'
         id: check
