@@ -30,7 +30,7 @@ class SwipeDecoder(private val keys: Map<Char, Pt>, private val keyWidth: Float,
         class Fit(val word: String, val rank: Int, val location: Double, val score: Double)
         val scored = ArrayList<Fit>()
         val plains = list.plainWords
-        for ((rank, w) in list.words.withIndex()) {
+        for ((rank, w) in list.coreWords.withIndex()) {
             val letters = plains[rank].replace("'", "")  // "isn't" is swiped as i-s-n-t (raven575, 12-05: offer contractions)
             if (letters.length < 2 || letters.any { it !in keys }) continue
             if (letters.first() !in start || letters.last() !in end) continue

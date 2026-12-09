@@ -80,7 +80,7 @@ object Autocorrect {
         if (list.isKnown(low) || known(low)) return null
         val limit = if (low.length <= 4) 1.0 else 2.0
         var best: String? = null; var bestScore = Double.MAX_VALUE; var second = Double.MAX_VALUE
-        for ((rank, w) in list.words.withIndex()) {
+        for ((rank, w) in list.coreWords.withIndex()) {
             if (Math.abs(w.length - low.length) > 2) continue
             val dist = distance(low, w, limit)
             if (dist > limit) continue

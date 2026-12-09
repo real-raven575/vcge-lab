@@ -434,6 +434,10 @@ class VaultActivity : Activity() {
         text("Swipe picks the most common word that fits. When you tap a different word, it learns that for next time. Learned: ${taught.size}.")
         if (taught.isNotEmpty()) button("Forget learned swipe picks") { prefs.swipeTaught = emptyMap(); build() }
         if (prefs.swipeOffset != Pt(0f, 0f)) button("Forget where my thumb lands") { prefs.swipeOffset = Pt(0f, 0f); build() }
+        text("Next-word guesses learn which word you type after which, on this phone only, never in private boxes.")
+        if (prefs.nextWords.isNotEmpty()) button("Forget my next-word guesses") {
+            prefs.nextWords = ""; prefs.nextWordsCleared = System.currentTimeMillis(); build()
+        }
         text("Autocorrect never touches dictation, passwords, or web and email addresses. Word lists: wordfreq by Robyn Speer, CC BY-SA 4.0, " +
             "built from Google Books Ngrams, Wikipedia, ParaCrawl, the Leeds Internet Corpus, OpenSubtitles (opensubtitles.org) " +
             "and the SUBTLEX word lists by Marc Brysbaert et al. (SUBTLEX is freely available data). Full notice: WORDS-NOTICE.txt in the app.")

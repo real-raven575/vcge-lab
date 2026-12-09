@@ -11,6 +11,11 @@ class WordList(words: List<String>) {
     val words: List<String> = words.map { it.trim().lowercase() }.filter { it.isNotEmpty() }.distinct()
     /** Each word without accents or apostrophes: the keys a swipe passes over. */
     val plainWords: List<String> by lazy { this.words.map { plain(it).replace("'", "") } }
+    /**
+     * The most common words: what autocorrect and swipe pick from. Words past these (up to 60,000, 12-09: "silo" was
+     * missing) only count as known words and completions, so a rare look-alike never replaces what you meant.
+     */
+    val coreWords: List<String> get() = if (this.words.size <= CORE) this.words else this.words.subList(0, CORE)
     private val rank: Map<String, Int> = this.words.withIndex().associate { (i, w) -> w to i }
 
     fun isKnown(word: String): Boolean = rank.containsKey(word.lowercase())
@@ -25,6 +30,7 @@ class WordList(words: List<String>) {
     }
 
     companion object {
+        const val CORE = 25_000
         /** "canción" -> "cancion": the key a letter lives on. */
         private val MARKS = Regex("\\p{M}+")  // compiled once: compiling it per call froze typing (12-05 freeze log)
         fun plain(word: String): String =

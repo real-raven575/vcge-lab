@@ -87,10 +87,31 @@ class HelperBoardIme : InputMethodService() {
     /** What tapping the notice does besides closing it (null = just close). */
     private var noticeTap: (() -> Unit)? = null
 
-    /** A notice that clears itself after [ms] (raven575 12-09: ✨ Whisper notes piled up and each needed a tap). */
-    private fun timedNotice(text: String, ms: Long = 7000, tap: (() -> Unit)? = null) {
-        notice = text; noticeTap = tap
-        main.postDelayed({ if (notice == text) { notice = null; noticeTap = null; refreshSuggestions() } }, ms)
+    /** Short notes, one per line above the suggestions; each leaves on its own after 5 to 15 s (raven575 12-09). */
+    private class Toast(val text: String, val tap: (() -> Unit)?)
+    private val toasts = ArrayList<Toast>()
+    private var toastBox: LinearLayout? = null
+
+    /** A note that clears itself (raven575 12-09: notes piled up and each needed a tap). Longer notes stay longer. */
+    private fun timedNotice(text: String, ms: Long = 0, tap: (() -> Unit)? = null) {
+        toasts.removeAll { it.text == text }
+        val t = Toast(text, tap); toasts += t
+        while (toasts.size > 3) toasts.removeAt(0)
+        val stay = if (ms > 0) ms else (5000L + 60L * text.length).coerceAtMost(15_000L)
+        main.postDelayed({ if (toasts.remove(t)) showToasts() }, stay)
+        showToasts()
+    }
+
+    private fun showToasts() {
+        val box = toastBox ?: return
+        box.removeAllViews()
+        for (t in toasts) box.addView(chip(t.text, false) { toasts.remove(t); showToasts(); t.tap?.invoke() }.apply {
+            maxLines = 3; gravity = Gravity.CENTER_VERTICAL or Gravity.START
+            val pad = KeyLook.dp(this@HelperBoardIme, 6); setPadding(pad * 2, pad, pad * 2, pad)
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            bottomMargin = KeyLook.dp(this@HelperBoardIme, 3)
+        })
+        box.visibility = if (toasts.isEmpty()) View.GONE else View.VISIBLE
     }
 
     /** Spoken lists become written ones, only where the box takes more than one line (a new line could send). */
@@ -179,6 +200,7 @@ class HelperBoardIme : InputMethodService() {
 
     override fun onFinishInputView(finishingInput: Boolean) {
         if (recorder != null) stopRecording(insert = false)
+        if (learnedSinceSave > 0) { learnedSinceSave = 0; prefs.nextWords = nextWords.serialize() }
         sidewaysOffer = false
         main.removeCallbacksAndMessages(repeatToken)
         hidePreview(); hideAlternates()
@@ -505,6 +527,18 @@ class HelperBoardIme : InputMethodService() {
     }
 
     private fun suggestionBar(): View {
+        val bar = suggestionBarInner()
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        toastBox = box
+        showToasts()
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(box, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            addView(bar, bar.layoutParams ?: LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+    }
+
+    private fun suggestionBarInner(): View {
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         suggestionRow = row
         val scroll = HorizontalScrollView(this).apply {
@@ -562,8 +596,19 @@ class HelperBoardIme : InputMethodService() {
             for (alt in swipeAlternatives) row.addView(chip(alt, false) { replaceSwiped(swiped, alt) })
             if (swipeAlternatives.isNotEmpty()) return
         }
-        val word = PersonalDictionary.currentWord(currentInputConnection?.getTextBeforeCursor(40, 0) ?: "")
-        if (word.isEmpty()) return
+        val before = currentInputConnection?.getTextBeforeCursor(120, 0)?.toString() ?: ""
+        val word = PersonalDictionary.currentWord(before)
+        val (prevWord, _) = com.herdofhelpers.helperboard.core.NextWords.context(before)
+        if (word.isEmpty()) {
+            learnPair(before)
+            // Likely next words before you type (raven575 12-09): yours first, then everyday ones.
+            if (!policy.isPrivate && wordsLang == "en" && (before.isEmpty() || before.last().isWhitespace()))
+                for (g in nextWords.guess(prevWord, max = 4)) {
+                    val shown = if (prevWord.isEmpty() || g == "i" || g.startsWith("i'")) g.replaceFirstChar { it.uppercase() } else g
+                    row.addView(chip(shown, false) { insertNextWord(shown) })
+                }
+            return
+        }
         val list = words
         val wantFix = prefs.autocorrect && autocorrectAllowed() && typed.toString() == word
         val english = wordsLang == "en"
@@ -577,7 +622,9 @@ class HelperBoardIme : InputMethodService() {
                 // With autocorrect on, show the fix that space would make, so it's never a surprise.
                 val fix = if (wantFix && list != null)
                     Autocorrect.fix(word, list, known = { w -> dict.isKnown(w) }, english = english, splitSpace = prefs.offerMissedSpace)?.takeIf { it != word } else null
-                val picks = (dict.complete(word) + (list?.complete(word) ?: emptyList()).map { WordList.matchCase(word, it) })
+                // Words that usually follow the last one come first, narrowed by the letters typed so far.
+                val follow = if (english) nextWords.guess(prevWord, word, max = 2) else emptyList()
+                val picks = (follow.map { WordList.matchCase(word, it) } + dict.complete(word) + (list?.complete(word) ?: emptyList()).map { WordList.matchCase(word, it) })
                     .distinctBy { it.lowercase() }.take(4)
                 val unknown = !dict.isKnown(word) && list?.isKnown(word) != true && word.length > 1
                 // A missed space ("fora" -> "for a") is always offered first for an unknown word, even with autocorrect off.
@@ -598,6 +645,40 @@ class HelperBoardIme : InputMethodService() {
     }
 
     @Volatile private var suggestionAsk = 0
+
+    private var nextWordsLoaded = -1L
+    private var nextWordsNow: com.herdofhelpers.helperboard.core.NextWords? = null
+    /** Reloaded when Settings cleared it, so a cleared list is never saved back. */
+    private val nextWords: com.herdofhelpers.helperboard.core.NextWords
+        get() {
+            val stamp = prefs.nextWordsCleared
+            if (nextWordsNow == null || stamp != nextWordsLoaded) {
+                nextWordsLoaded = stamp; learnedSinceSave = 0
+                nextWordsNow = com.herdofhelpers.helperboard.core.NextWords(prefs.nextWords)
+            }
+            return nextWordsNow!!
+        }
+    private var learnedAt = ""
+    private var learnedSinceSave = 0
+
+    /** After a word and a space: remember which word came after which (never in private boxes or with learning off). */
+    private fun learnPair(before: String) {
+        if (policy.isPrivate || !prefs.learnWords || !policy.learnWords || before.isEmpty() || !before.last().isWhitespace()) return
+        val m = Regex("(?:([\\p{L}']+)([^\\p{L}']*))?([\\p{L}']+)[^\\p{L}'\\s]*\\s+$").find(before.takeLast(120)) ?: return
+        val key = before.length.toString() + m.value
+        if (key == learnedAt) return
+        learnedAt = key
+        val prev = if (m.groupValues[1].isEmpty() || m.groupValues[2].any { it in ".?!\n" }) "" else m.groupValues[1]
+        nextWords.learn(prev, m.groupValues[3])
+        if (++learnedSinceSave >= 10) { learnedSinceSave = 0; prefs.nextWords = nextWords.serialize() }
+    }
+
+    /** Types a guessed next word and a space; capital at a sentence start. */
+    private fun insertNextWord(w: String) {
+        val ic = currentInputConnection ?: return
+        ic.commitText("$w ", 1); autoSpace = true
+        updateAutoCap(); refresh()
+    }
 
     /**
      * My-words chips after dictation (shown even beside a notice or while recording, raven575 12-01: they were hidden
@@ -622,7 +703,8 @@ class HelperBoardIme : InputMethodService() {
             if (!n.sure) prefs.spellOnce = com.herdofhelpers.helperboard.core.SpellOnce.learn(prefs.spellOnce, n.now, n.other)
             refreshSuggestions()
         })
-        if (teachWords.isNotEmpty()) row.addView(chip("✏ Teach", false) { teachPicking = true; refreshSuggestions() })
+        // Says what it does (raven575 12-09: "I don't know what it's asking me to do").
+        if (teachWords.isNotEmpty()) row.addView(chip("✏ A word came out wrong? Teach it", false) { teachPicking = true; refreshSuggestions() })
         row.addView(chip("✕", false) { spellNotes = emptyList(); teachWords = emptyList(); refreshSuggestions() })
         return true
     }
@@ -1738,7 +1820,7 @@ class HelperBoardIme : InputMethodService() {
         if (clean.isEmpty()) return
         if (hold) { val (body, mark) = com.herdofhelpers.helperboard.core.DictationJoin.holdEnd(clean); clean = body; heldMark = mark }
         // Taught spellings ("say it, spell it once"): sure matches are typed your way, close ones are asked about.
-        val spell = com.herdofhelpers.helperboard.core.SpellOnce(com.herdofhelpers.helperboard.core.SpellOnce.parse(prefs.spellOnce)).apply(clean) { w -> words?.rankOf(w) != null }
+        val spell = com.herdofhelpers.helperboard.core.SpellOnce(com.herdofhelpers.helperboard.core.SpellOnce.parse(prefs.spellOnce)).apply(clean) { w -> (words?.rankOf(w) ?: Int.MAX_VALUE) < WordList.CORE }
         clean = spell.text
         if (!hold) clean = spokenLists(clean)
         val gap = if (before.isNotEmpty() && !before.last().isWhitespace()) " " else ""
@@ -1746,6 +1828,11 @@ class HelperBoardIme : InputMethodService() {
         autoSpace = true
         if (!policy.isPrivate) teachWords = (teachWords + Regex("[\\p{L}']{2,}").findAll(clean).map { it.value })
             .distinctBy { it.lowercase() }.takeLast(10)
+        // The Teach and "Did you mean" chips leave on their own after 15 s unless you're picking (raven575 12-09).
+        val teachNow = teachWords
+        main.postDelayed({
+            if (teachWords === teachNow && !teachPicking) { teachWords = emptyList(); spellNotes = emptyList(); refreshSuggestions() }
+        }, 15_000)
         refreshSuggestions()
         if (spell.changed.isNotEmpty() || spell.askAbout.isNotEmpty()) {
             spellNotes = spell.changed.map { (heard, spelled) -> SpellNote(spelled, heard, sure = true) } +
@@ -1838,7 +1925,7 @@ class HelperBoardIme : InputMethodService() {
                 val start = fix.start; val end = fix.end
                 val span = end.substring(start.length)
                 var clean = com.herdofhelpers.helperboard.core.DictationJoin.clean(text, start.takeLast(60))
-                clean = com.herdofhelpers.helperboard.core.SpellOnce(com.herdofhelpers.helperboard.core.SpellOnce.parse(prefs.spellOnce)).apply(clean) { w -> words?.rankOf(w) != null }.text
+                clean = com.herdofhelpers.helperboard.core.SpellOnce(com.herdofhelpers.helperboard.core.SpellOnce.parse(prefs.spellOnce)).apply(clean) { w -> (words?.rankOf(w) ?: Int.MAX_VALUE) < WordList.CORE }.text
                 clean = spokenLists(clean)
                 val gap = if (start.isNotEmpty() && !start.last().isWhitespace()) " " else ""
                 val fixed = gap + clean + " "

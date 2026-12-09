@@ -15,4 +15,4 @@ example: Brysbaert, M. & New, B. (2009). Moving beyond Kucera and Francis: A Cri
 Evaluation of Current Word Frequency Norms and the Introduction of a New and Improved
 Word Frequency Measure for American English. Behavior Research Methods, 41(4).
 
-Helper Board only filtered them (letters only, at most 25,000 words each).
+Helper Board only filtered them (letters only, up to 60,000 words each; the first 25,000 are unchanged from the first list; a few hundred short look-alikes of common words, such as "teh", are left out of the English additions).

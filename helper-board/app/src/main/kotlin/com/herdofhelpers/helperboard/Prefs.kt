@@ -125,6 +125,16 @@ class Prefs(context: Context) {
         get() = sp.getString("spellOnce", "") ?: ""
         set(v) = sp.edit().putString("spellOnce", v).apply()
 
+    /** Which word you type after which (core NextWords), learned on this phone only. Never from private boxes. */
+    var nextWords: String
+        get() = sp.getString("nextWords", "") ?: ""
+        set(v) = sp.edit().putString("nextWords", v).apply()
+
+    /** When "Forget my next-word guesses" was last pressed, so the keyboard drops its copy too. */
+    var nextWordsCleared: Long
+        get() = sp.getLong("nextWordsCleared", 0L)
+        set(v) = sp.edit().putLong("nextWordsCleared", v).apply()
+
     /** Autocorrect (testers T2, T7 wanted it off; on for now by raven575). Never on dictation, passwords or addresses. */
     var autocorrect: Boolean
         get() = sp.getBoolean("autocorrect", true)
