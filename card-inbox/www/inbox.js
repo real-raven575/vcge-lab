@@ -210,7 +210,7 @@ function loadImage(url) {
  * lettering the reader can't make out (light on colour, coloured ink). Each variant is a plain canvas the build reads
  * like any photo.
  */
-export const VARIANTS = ['invert', 'red', 'green', 'blue', 'stretch', 'big', 'bands'];
+export const VARIANTS = ['invert', 'red', 'green', 'blue', 'stretch', 'bands', 'lines'];
 export function variantPixels(px, kind) {
     const out = new Uint8ClampedArray(px.length);
     let lo = 255, hi = 0;
@@ -244,8 +244,50 @@ export function mergeBandLines(bands) {
     }
     return out;
 }
+/**
+ * Strips cut at the card's real lines of text ("lines", raven575's tap 12-09 after bands passed 9 of 28 and big 0 of
+ * 28). A row of text has many light-dark changes from left to right; plain background or a photo's soft shading has
+ * few. Each pixel row gets that change count (grey steps over STEP), rows well above the card's quiet level are ink,
+ * and touching ink rows (small gaps closed) make one text line. grey = one byte per pixel, w x h.
+ */
+export const ROW_STEP = 24, ROW_GAP = 2, MAX_TEXT_LINES = 14;
+export function textRows(grey, w, h) {
+    const energy = new Float64Array(h);
+    for (let y = 0; y < h; y++) { let n = 0; const o = y * w; for (let x = 1; x < w; x++) if (Math.abs(grey[o + x] - grey[o + x - 1]) > ROW_STEP) n++; energy[y] = n / w; }
+    const sorted = [...energy].sort((a, b) => a - b);
+    const lo = sorted[Math.floor(h * 0.1)], hi = sorted[Math.min(h - 1, Math.floor(h * 0.95))];
+    if (hi - lo < 0.01) return [];
+    const cut = lo + (hi - lo) * 0.3, minH = Math.max(3, Math.round(h * 0.012));
+    const rows = [];
+    let start = -1, quiet = 0;
+    for (let y = 0; y <= h; y++) {
+        const ink = y < h && energy[y] > cut;
+        if (ink) { if (start < 0) start = y; quiet = 0; continue; }
+        if (start < 0) continue;
+        if (++quiet <= ROW_GAP && y < h) continue;
+        const end = y - quiet + 1;
+        if (end - start >= minH) rows.push({ y0: start, y1: end });
+        start = -1; quiet = 0;
+    }
+    return rows;
+}
+/**
+ * Group text lines into strips of up to `per` lines, padded by half a line above and below, each with the scale that
+ * makes its lines about TARGET_LINE_PX tall (never shrunk, at most 4x, longest side at most BIG_MAX_SIDE).
+ */
+export const TARGET_LINE_PX = 40;
+export function lineStrips(rows, w, h, per = 2) {
+    const out = [];
+    for (let i = 0; i < rows.length; i += per) {
+        const g = rows.slice(i, i + per), tall = Math.max(...g.map(r => r.y1 - r.y0));
+        const pad = Math.round(tall * 0.5), y = Math.max(0, g[0].y0 - pad), y1 = Math.min(h, g[g.length - 1].y1 + pad);
+        const scale = Math.max(1, Math.min(4, TARGET_LINE_PX / tall, BIG_MAX_SIDE / Math.max(w, y1 - y)));
+        out.push({ x: 0, y, w, h: y1 - y, scale });
+    }
+    return out;
+}
 function enlarged(src, r) {
-    const scale = Math.min(BIG_SCALE, BIG_MAX_SIDE / Math.max(r.w, r.h));
+    const scale = r.scale || Math.min(BIG_SCALE, BIG_MAX_SIDE / Math.max(r.w, r.h));
     const c = document.createElement('canvas'); c.width = Math.round(r.w * scale); c.height = Math.round(r.h * scale);
     const ctx = c.getContext('2d'); ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(src, r.x, r.y, r.w, r.h, 0, 0, c.width, c.height);
@@ -261,12 +303,18 @@ async function readVariants(shown, ocr, mapper) {
             const scan = (canvas) => ocr.executeOCRScan(canvas.toDataURL('image/png'), { onStatus: () => {}, gate: false });
             let read;
             if (kind === 'big') read = await scan(enlarged(shown, { x: 0, y: 0, w: shown.width, h: shown.height }));
-            else if (kind === 'bands') {
+            else if (kind === 'bands' || kind === 'lines') {
+                let rects = bandRects(shown.width, shown.height);
+                if (kind === 'lines') {
+                    const rows = textRows(toGrey(px), shown.width, shown.height);
+                    // No clear lines, or so many that it's a photo's texture: fall back to fixed bands.
+                    if (rows.length && rows.length <= MAX_TEXT_LINES) rects = lineStrips(rows, shown.width, shown.height);
+                }
                 const parts = [];
-                for (const r of bandRects(shown.width, shown.height)) parts.push(await scan(enlarged(shown, r)));
+                for (const r of rects) parts.push(await scan(enlarged(shown, r)));
                 const pass = parts.filter(p => !p.failedGate);
                 read = { lines: mergeBandLines(parts.map(p => p.lines || [])), confidence: Math.round(parts.reduce((a, p) => a + (p.confidence || 0), 0) / parts.length),
-                    failedGate: pass.length ? null : { readableWords: parts.reduce((a, p) => a + ((p.failedGate && p.failedGate.readableWords) || 0), 0) } };
+                    failedGate: pass.length ? null : { readableWords: parts.reduce((a, p) => a + ((p.failedGate && p.failedGate.readableWords) || 0), 0) }, parts: rects.length };
             } else {
                 const c = document.createElement('canvas'); c.width = shown.width; c.height = shown.height;
                 c.getContext('2d').putImageData(new ImageData(variantPixels(px, kind), shown.width, shown.height), 0, 0);
@@ -274,7 +322,7 @@ async function readVariants(shown, ocr, mapper) {
             }
             const lines = mapper.classifyLines(read.lines && read.lines.length ? read.lines : read.text);
             mapper.buildFields(lines);
-            out.push({ kind, confidence: read.confidence, passed: !read.failedGate, readableWords: read.failedGate ? read.failedGate.readableWords : null,
+            out.push({ kind, confidence: read.confidence, passed: !read.failedGate, parts: read.parts, readableWords: read.failedGate ? read.failedGate.readableWords : null,
                 lines: lines.map(l => ({ text: l.text, role: l.role, check: l.check || null })) });
         } catch (e) { out.push({ kind, error: (e && e.code) || 'error' }); }
     }

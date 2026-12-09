@@ -13,7 +13,7 @@ const lab = mkdtempSync(join(tmpdir(), 'inbox-test-'));
 cpSync(join(repo, 'bench/www'), join(lab, 'bench'), { recursive: true });
 cpSync(join(repo, 'card-inbox/www'), join(lab, 'inbox'), { recursive: true });
 process.on('exit', () => rmSync(lab, { recursive: true, force: true }));
-const { sharpness, glareShare, toGrey, frameScore, pickFrames, voteLines, likeness, angleSummary, fieldTally, variantPixels, VARIANTS, appKeeps, bandRects, mergeBandLines } = await import(pathToFileURL(join(lab, 'inbox/inbox.js')).href);
+const { sharpness, glareShare, toGrey, frameScore, pickFrames, voteLines, likeness, angleSummary, fieldTally, variantPixels, VARIANTS, appKeeps, bandRects, mergeBandLines, textRows, lineStrips, TARGET_LINE_PX } = await import(pathToFileURL(join(lab, 'inbox/inbox.js')).href);
 const { scoreSample } = await import(pathToFileURL(join(lab, 'bench/bench.js')).href);
 
 const W = 32, H = 32;
@@ -128,4 +128,50 @@ test('bands cover the whole card top to bottom with overlaps; lines read twice i
     assert.ok(b[1].y < b[0].y + b[0].h && b[2].y < b[1].y + b[1].h);
     const merged = mergeBandLines([[{ text: 'Pat Example' }, { text: '555-0101' }], [{ text: '555-0101 ' }, { text: 'pat@example.com' }], []]);
     assert.deepEqual(merged.map(l => l.text), ['Pat Example', '555-0101', 'pat@example.com']);
+});
+
+// A made-up card drawn as grey pixels: background 200, text lines as stripes of 20/220 (many left-right changes).
+const drawCard = (w, h, lines, texture = false) => {
+    const g = new Uint8Array(w * h).fill(200);
+    if (texture) for (let i = 0; i < g.length; i++) g[i] = 150 + ((i * 7919) % 60);
+    for (const [y0, y1] of lines) for (let y = y0; y < y1; y++) for (let x = 20; x < w - 20; x++) g[y * w + x] = x % 4 < 2 ? 20 : 220;
+    return g;
+};
+
+test('textRows finds each line of text and skips plain background (made-up)', () => {
+    const rows = textRows(drawCard(400, 240, [[30, 50], [60, 76], [150, 170]]), 400, 240);
+    assert.deepEqual(rows.map(r => [r.y0, r.y1]), [[30, 50], [60, 76], [150, 170]]);
+    assert.deepEqual(textRows(new Uint8Array(400 * 240).fill(200), 400, 240), [], 'a blank card has no lines');
+});
+
+test('lineStrips takes two lines per strip, pads them, and scales small lettering up to about TARGET_LINE_PX', () => {
+    const strips = lineStrips([{ y0: 30, y1: 50 }, { y0: 60, y1: 76 }, { y0: 150, y1: 170 }], 400, 240);
+    assert.equal(strips.length, 2);
+    assert.deepEqual([strips[0].y, strips[0].h], [20, 66]);   // 30 - 10 .. 76 + 10
+    assert.equal(strips[0].scale, TARGET_LINE_PX / 20);
+    assert.ok(strips[1].y + strips[1].h <= 240);
+    assert.equal(lineStrips([{ y0: 0, y1: 100 }], 400, 240)[0].scale, 1, 'big lettering is never shrunk');
+});
+
+test('the report shows the vote with passing strip reads added (made-up card)', async () => {
+    const { execFileSync } = await import('node:child_process');
+    const { mkdirSync, writeFileSync } = await import('node:fs');
+    const inbox = mkdtempSync(join(tmpdir(), 'inbox-strips-'));
+    process.on('exit', () => rmSync(inbox, { recursive: true, force: true }));
+    mkdirSync(join(inbox, 'cards', 'c1'), { recursive: true });
+    const right = [{ text: 'Pat Example', role: 'name' }, { text: '555-0101', role: 'phone' }];
+    const wrong = [{ text: 'Pat Exarnple', role: 'name' }, { text: '555-0101', role: 'phone' }];
+    const rejected = (passed) => ({ build: 'abc1234', edges: true, outcome: 'OCR_UNREADABLE', failedGate: { confidence: 30, readableWords: 4, sharp: true }, error: 'x', lines: [],
+        variants: [{ kind: 'lines', passed, lines: right }, { kind: 'bands', passed: false, lines: right }] });
+    writeFileSync(join(inbox, 'cards', 'c1', 'card.json'), JSON.stringify({
+        name: 'made-up', photos: ['a', 'b', 'c'].map(h => ({ hash: h, name: h + '.jpg' })),
+        truth: { lines: right },
+        results: { a: { build: 'abc1234', edges: true, outcome: 'read', lines: wrong }, b: rejected(true), c: rejected(true) },
+    }));
+    const out = execFileSync(process.execPath, [join(repo, 'card-inbox/report/inbox-report.mjs'), inbox, lab], { encoding: 'utf8' });
+    const at = out.indexOf('Vote with strip reads counted');
+    assert.ok(at > 0);
+    const block = out.slice(at).split('\n');
+    assert.match(block.find(l => l.startsWith('name')), /^name\s+0\/1\s+0\/1\s+1\/1$/);   // only passing 'lines' reads fix the name
+    assert.match(block.find(l => l.startsWith('added')), /^added\s+0\s+0\s+2$/);
 });
