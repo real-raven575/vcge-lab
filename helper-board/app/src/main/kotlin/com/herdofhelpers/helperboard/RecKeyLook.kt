@@ -18,7 +18,8 @@ import kotlin.math.sin
 
 /**
  * The 🎙 key while recording: Team Creative's look HQ-0478 FINAL v5 (Mailbox row 22926), approved by raven575
- * 04:34:30 UTC 12-10, breath 5.10 s. A port of Creative's src/keylook.js (the one drawing model) to Canvas.
+ * 04:34:30 UTC 12-10, breath 5.10 s; v6 digits (raven575 14:46 UTC 12-10: "The digits are difficult to read"):
+ * bigger, in the small-tick colour on a dark window, with a gentle glow that drifts every 3.7 s. A port of Creative's src/keylook.js (the one drawing model) to Canvas.
  * Sunken key in a dark red that breathes; a groove with a time line that sweeps once a minute; N/E/S/W dots and
  * 5-second Nixie bars that each live 60 s (warm up, hold, slowly die); a raised red button whose colour steps each
  * minute; 2 LCD digits with the whole minutes. Sizes are dp at a 30 dp tall key, scaled by s = keyHeight / 30.
@@ -34,7 +35,7 @@ object RecKeyLook {
         c("#ffb4ab"), 0.9f, 0.24f, 0.16f, 0.55f, 0.10f)
     private val LIGHT = Rec(c("#480f0c"), c("#5d1410"), c("#ffb4ab"), c("#fff0ee"), c("#ffe9e6"), 0.36f, c("#ffc08a"), 0.18f,
         c("#ffdad6"), 0.92f, 0.26f, 0.22f, 0.38f, 0.30f)
-    private val GLOW = c("#ff5a4f"); private val NIX_GLOW = c("#ff7a3d"); private val RIM = c("#7a1712"); private val LCD = c("#1a0504")
+    private val GLOW = c("#ff5a4f"); private val NIX_GLOW = c("#ff7a3d"); private val RIM = c("#7a1712"); private val LCD_WINDOW = c("#1c0807")
     private val COUNTER = listOf("#e04c42", "#e8606e", "#ef7d8c", "#f39a9a", "#f5926a", "#f5a254", "#f4b54a", "#eec84e",
         "#e2d65e", "#c6db72", "#a8d88a").map { c(it) }
 
@@ -46,7 +47,7 @@ object RecKeyLook {
     private const val IGNITE_S = 1.6; private const val HOLD_S = 15.0; private const val DEAD_S = 57.0
     private const val LINE_FADE_S = 0.9; private const val COUNTER_FADE_S = 1.5
     private const val DOT_R = 7.9f; private const val GLOW_R = 10f
-    private const val DIGIT_W = 4.2f; private const val DIGIT_H = 7.6f; private const val SEG_T = 1.2f; private const val DIGIT_GAP = 1.1f
+    private const val DIGIT_W = 4.6f; private const val DIGIT_H = 8.4f; private const val SEG_T = 1.3f; private const val DIGIT_GAP = 1.1f
     private val DIG = mapOf('0' to "abcdef", '1' to "bc", '2' to "abged", '3' to "abgcd", '4' to "fgbc", '5' to "afgcd",
         '6' to "afgedc", '7' to "abc", '8' to "abcdefg", '9' to "abcdfg")
 
@@ -179,17 +180,20 @@ object RecKeyLook {
         p.shader = RadialGradient(sx, sy, 3.4f * s, alpha(Color.WHITE, 0.55f), 0, Shader.TileMode.CLAMP)
         cv.drawCircle(sx, sy, 3.4f * s, p); p.shader = null; cv.restore()
 
-        // LCD: a faint window, unlit "8" segments visible, lit segments dark. Whole minutes, 00 to 99.
+        // LCD (v6): a dark window; lit segments in the small-tick colour over a gently drifting glow; unlit "8" faint.
         val dw = DIGIT_W * s; val gap = DIGIT_GAP * s; val dh = DIGIT_H * s
-        val x0 = cx - (2 * dw + gap) / 2; val y0 = cy - dh / 2; val pad = 0.8f * s
+        val x0 = cx - (2 * dw + gap) / 2; val y0 = cy - dh / 2; val pad = 0.7f * s
         rect.set(x0 - pad, y0 - pad, x0 + 2 * dw + gap + pad, y0 + dh + pad)
-        p.color = alpha(Color.BLACK, 0.16f); cv.drawRoundRect(rect, 1.2f * s, 1.2f * s, p)
+        p.color = alpha(LCD_WINDOW, 0.88f); cv.drawRoundRect(rect, 1.4f * s, 1.4f * s, p)
+        val glowA = if (still) 0.50f else (0.50 + 0.12 * sin(2 * PI * t / 3.7)).toFloat()
+        val digitBlur = BlurMaskFilter(max(0.1f, 0.7f * s), BlurMaskFilter.Blur.NORMAL)
         val txt = min(99, floor(t / 60).toInt()).toString().padStart(2, '0')
-        txt.forEachIndexed { i, ch -> digit(cv, x0 + i * (dw + gap), y0, dw, dh, SEG_T * s, DIG[ch] ?: "") }
+        for (pass in 0..2) txt.forEachIndexed { i, ch -> digit(cv, x0 + i * (dw + gap), y0, dw, dh, SEG_T * s, DIG[ch] ?: "", pass, R.nixie, glowA, s, digitBlur) }
         cv.restore()
     }
 
-    private fun digit(cv: Canvas, x: Float, y: Float, w: Float, h: Float, t: Float, lit: String) {
+    /** pass 0 = unlit segments (13%), 1 = glow under the lit ones, 2 = the lit segments. */
+    private fun digit(cv: Canvas, x: Float, y: Float, w: Float, h: Float, t: Float, lit: String, pass: Int, ink: Int, glowA: Float, s: Float, blur: BlurMaskFilter) {
         val m = t / 2; val gp = t * 0.18f; val hy = y + h / 2
         fun hor(yc: Float) { path.reset(); path.moveTo(x + m + gp, yc); path.lineTo(x + 2 * m + gp, yc - m); path.lineTo(x + w - 2 * m - gp, yc - m)
             path.lineTo(x + w - m - gp, yc); path.lineTo(x + w - 2 * m - gp, yc + m); path.lineTo(x + 2 * m + gp, yc + m); path.close() }
@@ -201,7 +205,16 @@ object RecKeyLook {
                 'f' -> ver(x + m, y + m, hy); 'b' -> ver(x + w - m, y + m, hy)
                 'e' -> ver(x + m, hy, y + h - m); else -> ver(x + w - m, hy, y + h - m)
             }
-            p.color = alpha(LCD, if (seg in lit) 1f else 0.26f); cv.drawPath(path, p)
+            val on = seg in lit
+            when {
+                pass == 0 && !on -> { p.color = alpha(ink, 0.13f); cv.drawPath(path, p) }
+                pass == 1 && on -> {
+                    p.maskFilter = blur; p.color = alpha(NIX_GLOW, glowA); cv.drawPath(path, p)
+                    p.style = Paint.Style.STROKE; p.strokeJoin = Paint.Join.ROUND; p.strokeWidth = 0.8f * s
+                    p.color = alpha(NIX_GLOW, glowA * 0.5f); cv.drawPath(path, p); p.style = Paint.Style.FILL; p.maskFilter = null
+                }
+                pass == 2 && on -> { p.color = ink; cv.drawPath(path, p) }
+            }
         }
     }
 
