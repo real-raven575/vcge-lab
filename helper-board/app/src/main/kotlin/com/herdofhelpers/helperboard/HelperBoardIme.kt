@@ -202,6 +202,7 @@ class HelperBoardIme : InputMethodService() {
         if (recorder != null) stopRecording(insert = false)
         if (learnedSinceSave > 0) { learnedSinceSave = 0; prefs.nextWords = nextWords.serialize() }
         sidewaysOffer = false
+        if (logSwipes()) swipeLog.kept("kept, box closed")
         main.removeCallbacksAndMessages(repeatToken)
         hidePreview(); hideAlternates()
         super.onFinishInputView(finishingInput)
@@ -592,8 +593,8 @@ class HelperBoardIme : InputMethodService() {
         }
         lastSwiped?.let { swiped ->
             // The typed best guess comes first (lit), then the other choices; tapping one swaps it in.
-            if (swipeAlternatives.isNotEmpty()) row.addView(chip("✓ $swiped", true) { lastSwiped = null; swipeAlternatives = emptyList(); refreshSuggestions() })
-            for (alt in swipeAlternatives) row.addView(chip(alt, false) { replaceSwiped(swiped, alt) })
+            if (swipeAlternatives.isNotEmpty()) row.addView(chip("✓ $swiped", true) { if (logSwipes()) swipeLog.tappedGuess(); lastSwiped = null; swipeAlternatives = emptyList(); refreshSuggestions() })
+            swipeAlternatives.forEachIndexed { i, alt -> row.addView(chip(alt, false) { replaceSwiped(swiped, alt, i + 1) }) }
             if (swipeAlternatives.isNotEmpty()) return
         }
         val before = currentInputConnection?.getTextBeforeCursor(120, 0)?.toString() ?: ""
@@ -1238,9 +1239,10 @@ class HelperBoardIme : InputMethodService() {
             }
         }
         when (k.kind) {
-            KeyKind.MULTI -> { forgetWord(); if (!punctAfterAutoSpace(ic, k.output)) { ic.commitText(k.output, 1); autoSpace = false }; rerenderKeysIfShiftChanged() }
+            KeyKind.MULTI -> { keptSwipe(); forgetWord(); if (!punctAfterAutoSpace(ic, k.output)) { ic.commitText(k.output, 1); autoSpace = false }; rerenderKeysIfShiftChanged() }
             KeyKind.CHAR -> {
                 val out = shift.apply(k.output)
+                keptSwipe()
                 if (punctAfterAutoSpace(ic, out)) {
                     lastFix = null; swipeAlternatives = emptyList(); lastSwiped = null; typed.clear()
                     updateAutoCap(); refresh(); return
@@ -1516,6 +1518,7 @@ class HelperBoardIme : InputMethodService() {
         hideAlternates()
         if (pick == null) return
         if (act != null) { act(); return }
+        keptSwipe()
         val ic = currentInputConnection
         if (ic != null && !punctAfterAutoSpace(ic, pick)) {
             // Right after a swipe, a held-up letter starts the next word, like a tapped one.
@@ -1586,6 +1589,9 @@ class HelperBoardIme : InputMethodService() {
             }
         }.start()
     }
+
+    /** Right after a swipe, typing on (a letter or a mark) keeps the guess in the swipe log. */
+    private fun keptSwipe() { if (lastSwiped != null && logSwipes() && !swipeLog.awaitingRetype) swipeLog.kept("kept, typed on") }
 
     private fun forgetWord() { typed.clear(); lastFix = null; swipeAlternatives = emptyList(); lastSwiped = null }
 
@@ -1709,11 +1715,11 @@ class HelperBoardIme : InputMethodService() {
         return true
     }
 
-    private fun replaceSwiped(swiped: String, with: String) {
+    private fun replaceSwiped(swiped: String, with: String, choice: Int) {
         val ic = currentInputConnection ?: return
         val before = ic.getTextBeforeCursor(swiped.length, 0)?.toString()
         if (before == swiped) {
-            ic.deleteSurroundingText(swiped.length, 0); ic.commitText(with, 1); if (logSwipes()) swipeLog.picked(with)
+            ic.deleteSurroundingText(swiped.length, 0); ic.commitText(with, 1); if (logSwipes()) swipeLog.picked(with, choice)
             learnSwipe(with)
             // Remember the pick, so the same swipe offers this word first next time (never in private boxes).
             if (!policy.isPrivate) prefs.swipeTaught = (prefs.swipeTaught - swiped.lowercase()) + (swiped.lowercase() to with.lowercase())
