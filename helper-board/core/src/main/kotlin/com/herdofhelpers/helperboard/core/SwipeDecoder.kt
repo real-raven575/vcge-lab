@@ -19,7 +19,8 @@ class SwipeDecoder(private val keys: Map<Char, Pt>, private val keyWidth: Float,
      * otherwise"). [taught] maps a first guess to the word you picked instead last time: when that word fits too,
      * it comes first.
      */
-    fun decode(path: List<Pt>, max: Int = 4, taught: Map<String, String> = emptyMap(), offset: Pt = Pt(0f, 0f)): List<String> {
+    fun decode(path: List<Pt>, max: Int = 4, taught: Map<String, String> = emptyMap(), offset: Pt = Pt(0f, 0f),
+               extra: List<String> = emptyList()): List<String> {
         if (path.size < 2 || keyWidth <= 0f) return emptyList()
         // Thumbs land a little off the key's middle, the same way each time: [offset] (in key widths) is where this
         // person's swipes start and end compared with the letters they meant, learned from swipes they kept.
@@ -30,11 +31,13 @@ class SwipeDecoder(private val keys: Map<Char, Pt>, private val keyWidth: Float,
         class Fit(val word: String, val rank: Int, val location: Double, val score: Double)
         val scored = ArrayList<Fit>()
         val plains = list.plainWords
-        for ((rank, w) in list.coreWords.withIndex()) {
-            val letters = plains[rank].replace("'", "")  // "isn't" is swiped as i-s-n-t (raven575, 12-05: offer contractions)
-            if (letters.length < 2 || letters.any { it !in keys }) continue
-            if (letters.first() !in start || letters.last() !in end) continue
-            val ideal = resample(pathFor(letters) ?: continue)
+        // Your own words (My words, 12-09: "silo" swiped as "solo" three times) count as fairly common words.
+        val mine = extra.map { it.trim() }.filter { it.isNotEmpty() && (list.rankOf(it) ?: Int.MAX_VALUE) >= WordList.CORE }.distinctBy { it.lowercase() }
+        fun consider(w: String, plain: String, rank: Int) {
+            val letters = plain.replace("'", "")  // "isn't" is swiped as i-s-n-t (raven575, 12-05: offer contractions)
+            if (letters.length < 2 || letters.any { it !in keys }) return
+            if (letters.first() !in start || letters.last() !in end) return
+            val ideal = resample(pathFor(letters) ?: return)
             var sum = 0.0
             for (i in 0 until samples) sum += dist(user[i], ideal[i])
             val location = sum / samples / keyWidth
@@ -42,6 +45,9 @@ class SwipeDecoder(private val keys: Map<Char, Pt>, private val keyWidth: Float,
             val score = location + Math.log10(rank + 10.0) * 0.08
             scored.add(Fit(w, rank, location, score))
         }
+        val core = list.coreWords
+        for (i in core.indices) consider(core[i], plains[i], i)
+        for (w in mine) consider(w, WordList.plain(w.lowercase()), MINE_RANK)
         if (scored.isEmpty()) return emptyList()
         val bestFit = scored.minOf { it.location }
         val common = scored.filter { it.location <= bestFit + CLOSE }.minByOrNull { it.rank }!!
@@ -57,6 +63,8 @@ class SwipeDecoder(private val keys: Map<Char, Pt>, private val keyWidth: Float,
         const val CLOSE = 0.3
         /** How much worse a taught word's fit may be and still come first. */
         const val TAUGHT_CLOSE = 0.12
+        /** Where a word from My words ranks among common words when a swipe fits several. */
+        const val MINE_RANK = 3000
         /** The furthest a learned touch offset may move a swipe, in key widths. */
         const val MAX_OFFSET = 0.4f
     }

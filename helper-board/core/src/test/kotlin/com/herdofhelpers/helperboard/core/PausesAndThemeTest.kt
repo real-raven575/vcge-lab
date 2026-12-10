@@ -291,6 +291,9 @@ class WordsTest {
             val got = d.decode(swipe(w))
             assertTrue(w in got.take(2), "$w -> $got")
         }
+        // A word from My words that isn't among the common ones can be swiped too (12-09: silo came out solo).
+        val mine = d.decode(swipe("silo"), extra = listOf("silo"))
+        assertTrue("silo" in mine.take(2), "silo -> $mine")
     }
 
     @Test fun swipeEndingShortPicksTheCommonWordUnlessTaught() {

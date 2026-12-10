@@ -1657,7 +1657,7 @@ class HelperBoardIme : InputMethodService() {
         Thread {
             val began = SystemClock.uptimeMillis()
             val dec = SwipeDecoder(centres, keyWidth, list)
-            val found = runCatching { dec.decode(path, max = 6, taught = taught, offset = offset) }.getOrDefault(emptyList())  // best word + 5 others to pick from (raven575 11-23)
+            val found = runCatching { dec.decode(path, max = 6, taught = taught, offset = offset, extra = dict.words) }.getOrDefault(emptyList())  // best word + 5 others to pick from (raven575 11-23)
             val ms = SystemClock.uptimeMillis() - began
             main.post {
                 if (testing) TypingTest.log.swiped(found)
