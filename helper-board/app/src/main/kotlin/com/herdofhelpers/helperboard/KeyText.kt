@@ -40,25 +40,48 @@ class KeyText(context: Context) : TextView(context) {
     /** 🎙 while recording: when it began (uptime ms), 0 = not recording. The key then draws [RecKeyLook] instead. */
     var recSince = 0L
     var recDark = true
+    /** 🎙 just stopped: when (uptime ms) and the time it showed, for the stop animation. */
+    var recStopAt = 0L
+    var recStopT = 0.0
+    /** The 🎙 key draws Creative's mic instead of the 🎙 letter, in [readyInk] on [readyFill] (HQ-0478 v7). */
+    var micKey = false
+    var readyFill = 0
+    var readyInk = 0
+    /** Settings' live preview: draws as if recording for this many seconds (negative = not previewing). */
+    var previewT = -1.0
 
     override fun draw(canvas: Canvas) {
-        if (recSince > 0L) { drawRecording(canvas); return }
+        if (micKey && (recSince > 0L || previewT >= 0 || stopping())) { drawRecording(canvas); return }
         val w = wedge ?: shape ?: return super.draw(canvas)
         canvas.save(); canvas.clipPath(w); super.draw(canvas); canvas.restore()
     }
+
+    private fun stopping() = recStopAt > 0L && recSince == 0L && android.animation.ValueAnimator.areAnimatorsEnabled() &&
+        (android.os.SystemClock.uptimeMillis() - recStopAt) / 1000.0 < RecKeyLook.stopTotal()
 
     private fun drawRecording(canvas: Canvas) {
         val still = !android.animation.ValueAnimator.areAnimatorsEnabled()
         val clip = wedge ?: shape
         if (clip != null) { canvas.save(); canvas.clipPath(clip) }
-        val t = (android.os.SystemClock.uptimeMillis() - recSince).coerceAtLeast(0L) / 1000.0
-        RecKeyLook.draw(canvas, width.toFloat(), height.toFloat(), t, recDark, resources.displayMetrics.density, still)
+        val now = android.os.SystemClock.uptimeMillis()
+        val w = width.toFloat(); val h = height.toFloat(); val d = resources.displayMetrics.density
+        when {
+            previewT >= 0 -> RecKeyLook.draw(canvas, w, h, previewT, recDark, d, still)
+            recSince > 0L -> {
+                val t = (now - recSince).coerceAtLeast(0L) / 1000.0
+                // Reduced motion: no start or stop animation (Creative's guide).
+                if (!still && t < RecKeyLook.startTotal()) RecKeyLook.drawStart(canvas, w, h, t, recDark, d, readyFill, readyInk)
+                else RecKeyLook.draw(canvas, w, h, t, recDark, d, still)
+            }
+            else -> if (!still) RecKeyLook.drawStop(canvas, w, h, recStopT, (now - recStopAt) / 1000.0, recDark, d, readyFill, readyInk)
+        }
         if (clip != null) canvas.restore()
-        // About 30 frames a second while it breathes; once a second with animations off (the minutes still count).
-        postInvalidateDelayed(if (still) 1000L else 33L)
+        // About 30 frames a second while it moves; once a second with animations off (the minutes still count).
+        if (previewT < 0) postInvalidateDelayed(if (still) 1000L else 33L)
     }
 
     override fun onDraw(canvas: Canvas) {
+        if (micKey) { RecKeyLook.drawReadyMic(canvas, width.toFloat(), height.toFloat(), readyInk); return }
         // A turned fan key keeps its writing upright on screen.
         if (wedge != null && rotation != 0f) { canvas.save(); canvas.rotate(-rotation, width / 2f, height / 2f); drawFace(canvas); canvas.restore() }
         else drawFace(canvas)

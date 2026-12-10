@@ -148,6 +148,7 @@ class VaultActivity : Activity() {
     private var pal = HerdTheme.DARK
 
     private fun build() {
+        lookPreviews.clear()
         pal = KeyLook.palette(this, prefs)
         window.decorView.setBackgroundColor(pal.bg)
         window.statusBarColor = pal.bg
@@ -199,6 +200,7 @@ class VaultActivity : Activity() {
         dictionarySection()
         themeSection()
         soundSection()
+        recordingLookSection()
         takesBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         nextColumn().addView(takesBox)
         refreshTakes()
@@ -270,10 +272,11 @@ class VaultActivity : Activity() {
     private fun mostUsedSection() {
         section("⭐ Most used", "")
         layoutChoice(prefs.sideways)
-        stepper("Key height", 34, 72, prefs.keyHeightDp, "dp", 2) { prefs.keyHeightDp = it }
+        stepper("Key height", 34, 72, prefs.keyHeightDp, "dp", 2) { prefs.keyHeightDp = it; refreshLookPreviews() }
         numberChoice()
         slider("Key buzz strength (0 = off)", 0, 100, prefs.keyBuzzStrength, "%", ticks = true) { prefs.keyBuzzStrength = it; testBuzz(it) }
         choice("Colours", HerdLook.values().map { it.label to it }, prefs.herdLook) { prefs.herdLook = it }
+        keyboardPreview()
     }
 
     /** The letter layout for this screen size, upright or sideways. One thumb is only offered for sideways. */
@@ -448,6 +451,173 @@ class VaultActivity : Activity() {
         slider("Key buzz strength (0 = off)", 0, 100, prefs.keyBuzzStrength, "%", ticks = true) { prefs.keyBuzzStrength = it; testBuzz(it) }
     }
 
+    // ---------- 🎙 Recording key look (HQ-0478 v7, raven575 card "Clean, with Advanced" 21:45 UTC 12-10) ----------
+
+    private var recDarkPreview: Boolean? = null
+    private var recSpeed = 1.0
+    private var recAdvancedOpen = false
+    private var recPart = RecLook.PARTS.first()
+    private var recResetArmed = false
+
+    /** A live 🎙 key that plays ready, start, recording and stop, with theme and speed buttons under it. */
+    private fun recPreview() {
+        val dark = recDarkPreview ?: pal.dark
+        page.addView(RecPreviewView(this).apply {
+            this.dark = dark; speed = recSpeed; bg = pal.bg; label = pal.muted
+            readyFill = pal.accent; readyInk = pal.onAccent
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(0, dp(6), 0, dp(2)) })
+        val row = FlowRow(this)
+        row.addView(smallButton((if (dark) "✓ " else "") + "Dark", dark) { recDarkPreview = true; build() })
+        row.addView(smallButton((if (!dark) "✓ " else "") + "Light", !dark) { recDarkPreview = false; build() })
+        for ((name, v) in listOf("Real time" to 1.0, "¼" to 0.25, "5×" to 5.0, "30×" to 30.0))
+            row.addView(smallButton((if (v == recSpeed) "✓ " else "") + name, v == recSpeed) { recSpeed = v; build() })
+        page.addView(row)
+    }
+
+    private fun recordingLookSection() {
+        RecLook.load(this)
+        section("🎙 Recording key look", RecLook.currentLook() ?: "My own mix")
+        text("How the 🎙 key looks while it records. Changes show on the key below right away.")
+        recPreview()
+        choice("Ready-made look", RecLook.LOOKS.map { it.first to it.first }, RecLook.currentLook() ?: "") { name ->
+            RecLook.applyLook(RecLook.LOOKS.first { it.first == name }.second); RecLook.save(this)
+        }
+        val dark = recDarkPreview ?: pal.dark
+        text("Colours (for " + (if (dark) "dark" else "light") + " keyboards; switch Dark / Light above for the other):")
+        for (col in RecLook.COLOURS) colourPicks(col, dark)
+        button((if (recAdvancedOpen) "▾ " else "▸ ") + "Advanced: every number") { recAdvancedOpen = !recAdvancedOpen; build() }
+        if (!recAdvancedOpen) return
+        recPreview()
+        val spinner = android.widget.Spinner(this)
+        spinner.adapter = android.widget.ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, RecLook.PARTS)
+        spinner.setSelection(RecLook.PARTS.indexOf(recPart))
+        spinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(a: android.widget.AdapterView<*>?, v: View?, i: Int, id: Long) {
+                if (RecLook.PARTS[i] != recPart) { recPart = RecLook.PARTS[i]; build() }
+            }
+            override fun onNothingSelected(a: android.widget.AdapterView<*>?) {}
+        }
+        page.addView(TextView(this).apply { text = "Part to change"; textSize = 15f; setTextColor(pal.text); setPadding(0, dp(8), 0, 0) })
+        page.addView(spinner)
+        for (s in RecLook.SPECS.filter { it.part == recPart })
+            lockedSlider(s.label, s.min, s.max, s.step, RecLook[s.key], s.unit) { RecLook.set(s.key, it); RecLook.save(this) }
+        button("↺ Back to defaults (this part only)") { RecLook.resetPart(recPart); RecLook.save(this); build() }
+        button(if (recResetArmed) "⚠ Tap again to reset ALL recording look numbers and colours" else "↺ Reset all to defaults") {
+            if (recResetArmed) { RecLook.resetAll(); RecLook.save(this); recResetArmed = false } else recResetArmed = true
+            build()
+        }
+    }
+
+    /** A colour: the default plus a few picks, as round swatches; the picked one has a ✓. */
+    private fun colourPicks(col: RecLook.Colour, dark: Boolean) {
+        val def = if (dark) col.dark else col.light
+        val picks = listOf(def) + (if (col.key == "cKey") listOf("#7a1f22", "#3d1218", "#5e1d4a", "#1d3a5e", "#1e4d3a", "#2e2e33")
+            else listOf("#ff8a80", "#ffb37a", "#ffe08a", "#b8f0a8", "#9ad8ff", "#ffffff")).map { (0xFF000000 or it.removePrefix("#").toLong(16)).toInt() }
+                .filter { it != def }
+        val now = RecLook.colour(col.key, dark)
+        page.addView(TextView(this).apply { text = col.label; textSize = 14f; setTextColor(pal.text); setPadding(0, dp(6), 0, 0) })
+        val row = FlowRow(this)
+        for (c in picks) row.addView(Button(this).apply {
+            text = if (c == now) "✓" else ""; setTextColor(if (HerdTheme.contrast(Color.WHITE, c) > 3) Color.WHITE else Color.BLACK)
+            background = KeyLook.keyBackground(this@VaultActivity, c, 100, edge = if (c == now) pal.text else pal.border, edgeDp = if (c == now) 3 else 1)
+            minWidth = 0; minimumWidth = 0; minHeight = 0; minimumHeight = 0
+            contentDescription = col.label + if (c == def) " default" else ""
+            layoutParams = LinearLayout.LayoutParams(dp(44), dp(44)).apply { setMargins(dp(3), dp(3), dp(3), dp(3)) }
+            setOnClickListener { RecLook.setColour(col.key, dark, c); RecLook.save(this@VaultActivity); build() }
+        })
+        page.addView(row)
+    }
+
+    /**
+     * A slider that starts locked 🔒 so scrolling the page never moves it (raven575 21:46 UTC 12-10: settings changed by
+     * accident while scrolling). Tap the lock (it turns 🔓 green) to slide; one mouse-wheel notch = one [step] (Shift =
+     * 10); the number box takes a typed value on Enter (kept in range). Tap the lock again to lock it.
+     */
+    private fun lockedSlider(s: String, min: Float, max: Float, step: Float, value: Float, unit: String, set: (Float) -> Unit) {
+        val steps = Math.round((max - min) / step)
+        fun fmt(v: Float) = if (step >= 1f) Math.round(v).toString() else "%.2f".format(v).trimEnd('0').trimEnd('.')
+        var now = value
+        var open = false
+        val group = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(6), 0, 0) }
+        page.addView(group)
+        val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        head.addView(TextView(this).apply { text = s + if (unit.isNotEmpty()) " ($unit)" else ""; textSize = 15f; setTextColor(pal.text) },
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val box = EditText(this).apply {
+            setText(fmt(now)); textSize = 15f; setTextColor(pal.text); setSingleLine(); isEnabled = false; minWidth = dp(72)
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL or android.text.InputType.TYPE_NUMBER_FLAG_SIGNED
+            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_DONE
+        }
+        val lock = smallButton("🔒") {}
+        head.addView(box); head.addView(lock)
+        group.addView(head)
+        val bar = SeekBar(this).apply {
+            this.max = steps; progress = Math.round((now - min) / step); isEnabled = false; minimumHeight = dp(48); alpha = 0.45f
+        }
+        group.addView(bar)
+        fun put(v: Float, fromBar: Boolean) {
+            now = (min + Math.round((v.coerceIn(min, max) - min) / step) * step).coerceIn(min, max)
+            if (!fromBar) bar.progress = Math.round((now - min) / step)
+            box.setText(fmt(now)); set(now)
+        }
+        bar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar, p: Int, fromUser: Boolean) { if (fromUser) put(min + p * step, true) }
+            override fun onStartTrackingTouch(sb: SeekBar) {}
+            override fun onStopTrackingTouch(sb: SeekBar) {}
+        })
+        bar.setOnGenericMotionListener { _, e ->
+            if (!open || e.action != android.view.MotionEvent.ACTION_SCROLL) return@setOnGenericMotionListener false
+            val dir = Math.signum(e.getAxisValue(android.view.MotionEvent.AXIS_VSCROLL))
+            val n = if (e.metaState and android.view.KeyEvent.META_SHIFT_ON != 0) 10 else 1
+            put(now + dir * n * step, false); true
+        }
+        box.setOnEditorActionListener { _, _, _ -> box.text.toString().toFloatOrNull()?.let { put(it, false) }; false }
+        lock.setOnClickListener {
+            open = !open
+            bar.isEnabled = open; box.isEnabled = open; bar.alpha = if (open) 1f else 0.45f
+            lock.text = if (open) "🔓" else "🔒"
+            styled(lock, picked = open, size = 13f).apply { setTextColor(if (open) pal.onGood else pal.text); if (open) background =
+                KeyLook.keyBackground(this@VaultActivity, pal.good, 0, edge = pal.text, edgeDp = 2) }
+        }
+    }
+
+    /** Live keyboard previews on this page; each look change redraws them (raven575 21:47 UTC 12-10). */
+    private val lookPreviews = ArrayList<LinearLayout>()
+
+    /** A small live keyboard drawn from the current look settings: colours, shading, bubble, photo, font, key height. */
+    private fun keyboardPreview() {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(4), dp(6), dp(4), dp(6)) }
+        page.addView(TextView(this).apply { text = "Live preview:"; textSize = 14f; setTextColor(pal.muted); setPadding(0, dp(6), 0, dp(2)) })
+        page.addView(box)
+        lookPreviews += box
+        paintPreview(box)
+    }
+
+    private fun refreshLookPreviews() { for (b in lookPreviews) paintPreview(b) }
+
+    private fun paintPreview(box: LinearLayout) {
+        box.removeAllViews()
+        val p = KeyLook.palette(this, prefs)
+        box.background = KeyLook.background(this, prefs)
+        val tf = KeyLook.typeface(prefs)
+        val h = (prefs.keyHeightDp * 0.8f).toInt()
+        fun key(row: LinearLayout, label: String, weight: Float, fill: Int, ink: Int, mic: Boolean = false) {
+            val tv = (if (mic) KeyText(this).apply { micKey = true; readyFill = fill; readyInk = ink; recDark = p.dark } else TextView(this)).apply {
+                text = if (mic) "" else label; textSize = 15f; typeface = tf; setTextColor(ink); gravity = Gravity.CENTER
+                background = KeyLook.keyBackground(this@VaultActivity, fill, prefs.bubble, gradient = prefs.keyGradient, edge = p.border)
+                isClickable = false; importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }
+            row.addView(tv, LinearLayout.LayoutParams(0, dp(h), weight).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) })
+        }
+        fun row(build: (LinearLayout) -> Unit) = box.addView(LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false; build(this) })
+        row { r -> "qwertyuiop".forEach { key(r, it.toString(), 1f, p.surface, p.text) } }
+        row { r -> key(r, "", 0.5f, 0, 0); "asdfghjkl".forEach { key(r, it.toString(), 1f, p.surface, p.text) }; key(r, "", 0.5f, 0, 0) }
+        (box.getChildAt(1) as LinearLayout).let { r -> listOf(0, r.childCount - 1).forEach { r.getChildAt(it).background = null } }
+        row { r -> key(r, "⇧", 1.5f, p.sunk, p.text); "zxcvbnm".forEach { key(r, it.toString(), 1f, p.surface, p.text) }; key(r, "⌫", 1.5f, p.sunk, p.text) }
+        row { r -> key(r, "123", 1.5f, p.sunk, p.text); key(r, "space", 5f, p.surface, p.text); key(r, "🎙", 1.5f, p.accent, p.onAccent, mic = true)
+            key(r, "⏎", 2f, p.soft, p.softInk) }
+    }
+
     private fun onOff(b: Boolean) = if (b) "on" else "off"
 
     /** A short buzz while the strength slider moves, so you feel the setting. */
@@ -550,9 +720,9 @@ class VaultActivity : Activity() {
         }
         paint()
         val c = prefs.customColours
-        slider("Colour (hue)", 0, 359, c.hue, "°") { prefs.customColours = prefs.customColours.copy(hue = it); paint() }
-        slider("Colour strength", 0, 100, c.strength, "%") { prefs.customColours = prefs.customColours.copy(strength = it); paint() }
-        slider("Brightness", 0, 100, c.brightness, "%") { prefs.customColours = prefs.customColours.copy(brightness = it); paint() }
+        slider("Colour (hue)", 0, 359, c.hue, "°") { prefs.customColours = prefs.customColours.copy(hue = it); paint(); refreshLookPreviews() }
+        slider("Colour strength", 0, 100, c.strength, "%") { prefs.customColours = prefs.customColours.copy(strength = it); paint(); refreshLookPreviews() }
+        slider("Brightness", 0, 100, c.brightness, "%") { prefs.customColours = prefs.customColours.copy(brightness = it); paint(); refreshLookPreviews() }
         page.addView(sample, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             setMargins(0, dp(6), 0, dp(6))
         })
@@ -613,6 +783,7 @@ class VaultActivity : Activity() {
 
     private fun themeSection() {
         section("🎨 Look (all free)", "${prefs.herdLook.label} · ${prefs.keyFont.lowercase()} font")
+        keyboardPreview()
         choice("Colours", HerdLook.values().map { it.label to it }, prefs.herdLook) { prefs.herdLook = it }
         if (prefs.herdLook == HerdLook.CUSTOM) customColoursEditor()
         toggle("Shaded keys (gradient)", prefs.keyGradient) { prefs.keyGradient = it }
@@ -625,7 +796,7 @@ class VaultActivity : Activity() {
         }
         if (prefs.themePhoto.exists()) {
             button("Remove photo") { prefs.themePhoto.delete(); build() }
-            slider("Photo strength", 0, 100, prefs.themeOpacity, "%") { prefs.themeOpacity = it }
+            slider("Photo strength", 0, 100, prefs.themeOpacity, "%") { prefs.themeOpacity = it; refreshLookPreviews() }
             toggle("Tile the photo", prefs.themeTile) { prefs.themeTile = it }
             choice("Photo position", listOf("Top" to "TOP", "Middle" to "CENTER", "Bottom" to "BOTTOM"), prefs.themeAlign) {
                 prefs.themeAlign = it
@@ -633,7 +804,7 @@ class VaultActivity : Activity() {
             choice("Photo tint (Herd colours)", listOf("None" to "NONE", "Teal" to "ACCENT", "Green" to "GOOD",
                 "Gold" to "WARN", "Coral" to "STOP"), prefs.themeTint) { prefs.themeTint = it }
         }
-        slider("Bubble look", 0, 100, prefs.bubble, "%") { prefs.bubble = it }
+        slider("Bubble look", 0, 100, prefs.bubble, "%") { prefs.bubble = it; refreshLookPreviews() }
         choice("Key font", listOf("Standard" to "DEFAULT", "Serif" to "SERIF", "Mono" to "MONO", "Bold" to "BOLD"),
             prefs.keyFont) { prefs.keyFont = it }
         text("A dyslexia-friendly key font comes next.")
@@ -996,27 +1167,9 @@ class VaultActivity : Activity() {
         setOnCheckedChangeListener { _: CompoundButton, v: Boolean -> set(v) }
     })
 
-    /** For feel values with no "right number" (buzz, photo strength). [ticks] marks every tenth. */
-    private fun slider(s: String, min: Int, max: Int, value: Int, unit: String, ticks: Boolean = false, set: (Int) -> Unit) {
-        val group = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        page.addView(group)
-        val label = TextView(this).apply { text = "$s: $value $unit"; textSize = 15f; setTextColor(pal.text) }
-        group.addView(label)
-        group.addView(SeekBar(this).apply {
-            this.max = max - min; progress = value - min
-            minimumHeight = dp(48)
-            if (ticks) tickMark = android.graphics.drawable.ShapeDrawable(android.graphics.drawable.shapes.OvalShape()).apply {
-                intrinsicWidth = dp(4); intrinsicHeight = dp(4); paint.color = pal.muted
-            }
-            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(sb: SeekBar, p: Int, fromUser: Boolean) {
-                    label.text = "$s: ${p + min} $unit"; if (fromUser) set(p + min)
-                }
-                override fun onStartTrackingTouch(sb: SeekBar) {}
-                override fun onStopTrackingTouch(sb: SeekBar) {}
-            })
-        })
-    }
+    /** For feel values with no "right number" (buzz, photo strength). Locked 🔒 until you tap the lock (raven575 12-10). */
+    private fun slider(s: String, min: Int, max: Int, value: Int, unit: String, ticks: Boolean = false, set: (Int) -> Unit) =
+        lockedSlider(s, min.toFloat(), max.toFloat(), 1f, value.toFloat(), unit) { set(Math.round(it)) }
 
     /** Options as buttons. The picked one is filled in the Herd accent with a ✓ and a bold edge, so it shows on every look. */
     private fun <T> choice(s: String, options: List<Pair<String, T>>, current: T, set: (T) -> Unit) {
@@ -1040,9 +1193,19 @@ class VaultActivity : Activity() {
         val shown = TextView(this).apply { textSize = 16f; setTextColor(pal.text); gravity = Gravity.CENTER; minWidth = dp(88) }
         fun show() { shown.text = "$now $unit".trim() }
         show()
-        row.addView(smallButton("−") { now = (now - step).coerceAtLeast(min); set(now); show() }.apply { minWidth = dp(64); minimumWidth = dp(64) })
-        row.addView(shown)
-        row.addView(smallButton("+") { now = (now + step).coerceAtMost(max); set(now); show() }.apply { minWidth = dp(64); minimumWidth = dp(64) })
+        val minus = smallButton("−") { now = (now - step).coerceAtLeast(min); set(now); show() }.apply { minWidth = dp(64); minimumWidth = dp(64) }
+        val plus = smallButton("+") { now = (now + step).coerceAtMost(max); set(now); show() }.apply { minWidth = dp(64); minimumWidth = dp(64) }
+        // Locked 🔒 until the lock is tapped, so a scroll that lands on − or + changes nothing (raven575 21:46 UTC 12-10).
+        var open = false
+        fun look() { minus.isEnabled = open; plus.isEnabled = open; minus.alpha = if (open) 1f else 0.45f; plus.alpha = minus.alpha }
+        val lock = smallButton("🔒") {}
+        lock.setOnClickListener {
+            open = !open; look(); lock.text = if (open) "🔓" else "🔒"
+            styled(lock, picked = false, size = 13f)
+            if (open) { lock.setTextColor(pal.onGood); lock.background = KeyLook.keyBackground(this, pal.good, 0, edge = pal.text, edgeDp = 2) }
+        }
+        look()
+        row.addView(minus); row.addView(shown); row.addView(plus); row.addView(lock)
         page.addView(row)
     }
 

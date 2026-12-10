@@ -79,6 +79,9 @@ class HelperBoardIme : InputMethodService() {
     private var micLabel: TextView? = null
     /** When this recording began (uptime ms), 0 when not recording: the 🎙 key's ring and minutes run from it. */
     private var recStartedAt = 0L
+    /** When the last recording stopped (uptime ms) and how long it ran (s): the 🎙 key's stop animation. */
+    private var recStoppedAt = 0L
+    private var recStoppedT = 0.0
     private val main = Handler(Looper.getMainLooper())
 
     private var recorder: TakeRecorder? = null
@@ -1032,6 +1035,13 @@ class HelperBoardIme : InputMethodService() {
         else -> k.label
     }
 
+    /** The 🎙 key draws Creative's look (HQ-0478 v7): ready mic, start, recording and stop, from the saved tuning. */
+    private fun micLook(tv: KeyText, p: com.herdofhelpers.helperboard.core.HerdPalette) {
+        RecLook.load(this)
+        tv.micKey = true; tv.readyFill = p.accent; tv.readyInk = p.onAccent; tv.recDark = p.dark
+        tv.recSince = recStartedAt; tv.recStopAt = recStoppedAt; tv.recStopT = recStoppedT
+    }
+
     private fun keyColors(k: Key, p: com.herdofhelpers.helperboard.core.HerdPalette): Pair<Int, Int> {
         val capsOn = (k.kind == KeyKind.SHIFT && shift.state != Shift.OFF) ||
             (k.kind == KeyKind.CAPS_LOCK && shift.state == Shift.LOCKED)
@@ -1060,7 +1070,7 @@ class HelperBoardIme : InputMethodService() {
             if (k.kind == KeyKind.SHIFT || k.kind == KeyKind.CAPS_LOCK || k.kind == KeyKind.MIC) {
                 val (c, ink) = keyColors(k, p)
                 tv.setTextColor(ink)
-                if (k.kind == KeyKind.MIC && tv is KeyText) { tv.recSince = recStartedAt; tv.recDark = p.dark; tv.invalidate() }
+                if (k.kind == KeyKind.MIC && tv is KeyText) { micLook(tv, p); tv.invalidate() }
                 if (!tv.isPressed) tv.background = KeyLook.keyBackground(this, c, prefs.bubble, gradient = prefs.keyGradient, edge = p.border)
             }
         }
@@ -1104,7 +1114,7 @@ class HelperBoardIme : InputMethodService() {
         if (prefs.holdHints && k.kind == KeyKind.UNDO) { tv.holdMark = "↷"; tv.hintColor = p.muted }
         if (prefs.holdHints && k.kind == KeyKind.MULTI && !isStarKey(k)) { tv.holdMark = k.items?.getOrNull(1); tv.hintColor = p.muted }
         tv.background = KeyLook.keyBackground(this, keyColors(k, p).first, prefs.bubble, gradient = prefs.keyGradient, edge = p.border)
-        if (k.kind == KeyKind.MIC) { tv.recSince = recStartedAt; tv.recDark = p.dark }
+        if (k.kind == KeyKind.MIC) micLook(tv, p)
         tv.contentDescription = when (k.kind) {
             KeyKind.SPACE -> "space"; KeyKind.BACKSPACE -> "delete"; KeyKind.ENTER -> "enter"
             KeyKind.MIC -> "voice typing"; KeyKind.SHIFT -> "shift"; KeyKind.UNDO -> "undo"
@@ -1892,6 +1902,8 @@ class HelperBoardIme : InputMethodService() {
         val rec = recorder ?: return
         val take = recordingTake ?: return
         rec.stop()
+        val now = SystemClock.uptimeMillis()
+        if (recStartedAt > 0L) { recStoppedAt = now; recStoppedT = (now - recStartedAt) / 1000.0 }
         recorder = null; recordingTake = null; recStartedAt = 0L
         // Only recording's timers: clearing every timer here froze the note and Teach-chip timers, so they never left (12-10).
         main.removeCallbacksAndMessages(recToken)

@@ -121,6 +121,11 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putInt("laughStyle", v).apply()
 
     /** "Say it, spell it once": lines "sounds like = spelled" (core SpellOnce). Stays on the phone with My words. */
+    /** 🎙 recording look tuning (RecLook), key=value lines; empty = the saved defaults. */
+    var recLook: String
+        get() = sp.getString("recLook", "") ?: ""
+        set(v) = sp.edit().putString("recLook", v).apply()
+
     var spellOnce: String
         get() = sp.getString("spellOnce", "") ?: ""
         set(v) = sp.edit().putString("spellOnce", v).apply()
