@@ -238,7 +238,9 @@ class CalcPadTest {
         // The pad's left column, its ⌫/⏎ column and the undo column are straight lines down.
         for ((r, l) in listOf(1 to "4", 2 to "1", 3 to "␣")) org.junit.Assert.assertEquals(startOf(0, "7"), startOf(r, l), 0.01f)
         org.junit.Assert.assertEquals(startOf(0, "⌫"), startOf(1, "⏎"), 0.01f)
-        for ((r, l) in listOf(1 to "↷", 2 to "🎙", 3 to "ABC")) org.junit.Assert.assertEquals(startOf(0, "↶"), startOf(r, l), 0.01f)
+        for ((r, l) in listOf(1 to "↷", 2 to "🎙")) org.junit.Assert.assertEquals(startOf(0, "↶"), startOf(r, l), 0.01f)
+        // ABC sits bottom-left, the same spot as 123 on the letters page (raven575 12-10).
+        org.junit.Assert.assertEquals(0f, startOf(3, "ABC"), 0.01f)
         // The arrow cross: ▲ and ▼ sit over the gap between ◀ and ▶.
         org.junit.Assert.assertEquals(startOf(1, "▲"), startOf(3, "▼"), 0.01f)
         org.junit.Assert.assertEquals(startOf(2, "◀") + 1f, startOf(1, "▲"), 0.01f)

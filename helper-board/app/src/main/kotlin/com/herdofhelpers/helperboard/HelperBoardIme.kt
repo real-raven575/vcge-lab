@@ -887,7 +887,8 @@ class HelperBoardIme : InputMethodService() {
 
     /** [rowDp] and [fullUnits] come from a Layout Lab layout: its row height, and the widest row so short rows end in space. */
     private fun keyRow(keys: List<Key>, rowDp: Int? = null, fullUnits: Float? = null): View {
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        // Not lined up by text baseline: a key with smaller words (123) was pushed lower than its row (raven575 12-10).
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false }
         val gap = KeyLook.dp(this, prefs.rowGapDp)
         val h = rowDp?.let { KeyLook.dp(this, it) - gap } ?: KeyLook.dp(this, prefs.keyHeightDp)
         fun space(w: Float) = row.addView(View(this), LinearLayout.LayoutParams(0, h, w))
@@ -924,7 +925,7 @@ class HelperBoardIme : InputMethodService() {
         val talls = ArrayList<Tall>()
         val nudged = ArrayList<Pair<View, Key>>()
         com.herdofhelpers.helperboard.core.LabLayout.place(rows).forEachIndexed { r, slots ->
-            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false }
             val h = KeyLook.dp(this, heightsDp.getOrElse(r) { 48 }) - gap
             fun space(w: Float) = row.addView(View(this), LinearLayout.LayoutParams(0, h, w))
             // Arc bends every Lab row but the space row: the number row and ⌫ ⏎ follow the curve too (raven575, 12-07).
@@ -1070,6 +1071,9 @@ class HelperBoardIme : InputMethodService() {
     // deleting fast in a long text and froze the keyboard (raven575, 12-01). Now the strip and Shift catch up once
     // the keys go quiet for a moment, so a burst of presses makes one ask, not one per key.
     private val suggestToken = Any()
+    /** Recording's own timers (clock tick, snip-after-pause): stopping clears only these, so notes keep their timers. */
+    private val recToken = Any()
+    private val teachToken = Any()
     private val capsToken = Any()
     private fun suggestSoon() {
         main.removeCallbacksAndMessages(suggestToken)
@@ -1816,9 +1820,9 @@ class HelperBoardIme : InputMethodService() {
                 rollUpTo = range.last + 1
                 // No new words for 2.5 s: snip here and tidy it while you're quiet.
                 val n = ++rollParts
-                main.postDelayed({
+                main.postAtTime({
                     if (rollParts == n && recorder != null) currentInputConnection?.getTextBeforeCursor(WHOLE, 0)?.toString()?.let { rollAt(it, SNIP_PAUSE_MS) }
-                }, SNIP_PAUSE_MS)
+                }, recToken, SystemClock.uptimeMillis() + SNIP_PAUSE_MS)
             }, laugh).also { it.start() }
         }
         render()
@@ -1829,7 +1833,7 @@ class HelperBoardIme : InputMethodService() {
         val rec = recorder ?: return
         // The key draws its own ring and minutes (RecKeyLook); the time is still read out for screen readers.
         micLabel?.contentDescription = "recording, " + clock(rec.dataBytes.toLong() / 32_000) + ", tap to stop"
-        main.postDelayed({ tick() }, 250)
+        main.postAtTime({ tick() }, recToken, SystemClock.uptimeMillis() + 250)
     }
 
     /**
@@ -1870,11 +1874,12 @@ class HelperBoardIme : InputMethodService() {
         autoSpace = true
         if (!policy.isPrivate) teachWords = (teachWords + Regex("[\\p{L}']{2,}").findAll(clean).map { it.value })
             .distinctBy { it.lowercase() }.takeLast(10)
-        // The Teach and "Did you mean" chips leave on their own after 15 s unless you're picking (raven575 12-09).
-        val teachNow = teachWords
-        main.postDelayed({
-            if (teachWords === teachNow && !teachPicking) { teachWords = emptyList(); spellNotes = emptyList(); refreshSuggestions() }
-        }, 15_000)
+        // The Teach and "Did you mean" chips leave on their own 15 s after the LAST words unless you're picking
+        // (raven575 12-09, 12-10: each new part now restarts the one timer instead of piling up checks that never matched).
+        main.removeCallbacksAndMessages(teachToken)
+        main.postAtTime({
+            if (!teachPicking) { teachWords = emptyList(); spellNotes = emptyList(); refreshSuggestions() }
+        }, teachToken, SystemClock.uptimeMillis() + 15_000)
         refreshSuggestions()
         if (spell.changed.isNotEmpty() || spell.askAbout.isNotEmpty()) {
             spellNotes = spell.changed.map { (heard, spelled) -> SpellNote(spelled, heard, sure = true) } +
@@ -1888,7 +1893,8 @@ class HelperBoardIme : InputMethodService() {
         val take = recordingTake ?: return
         rec.stop()
         recorder = null; recordingTake = null; recStartedAt = 0L
-        main.removeCallbacksAndMessages(null)
+        // Only recording's timers: clearing every timer here froze the note and Teach-chip timers, so they never left (12-10).
+        main.removeCallbacksAndMessages(recToken)
         val audio = takes.audio(take.id)
 
         val lt = live
@@ -1905,7 +1911,8 @@ class HelperBoardIme : InputMethodService() {
                 if (policy.saveTakes) {
                     take.text = text; take.status = Take.STATUS_DONE; takes.save(take); takes.applyRetention(prefs)
                 }
-                notice = if (lt.emptyParts > 0) "⚠ ${lt.emptyParts} of ${lt.parts} parts had no text. Play the take or tap Re-listen." else null
+                notice = null
+                if (lt.emptyParts > 0) timedNotice("⚠ ${lt.emptyParts} of ${lt.parts} parts had no text. Play the take or tap Re-listen.", 12_000)
                 // Whisper reads what the as-you-go re-reads haven't yet (the whole take if none ran) and swaps in its
                 // words if you haven't typed since (12-08, 12-09).
                 val finalFix = {
@@ -1933,6 +1940,7 @@ class HelperBoardIme : InputMethodService() {
     /** Text before the cursor when live voice started: the live words are everything typed after it. */
     private var liveStartBefore: String? = null
     private val WHOLE = 20_000
+    private val WHISPER_READING = "✨ Whisper is re-reading your take…"
 
     /**
      * Live voice typed the phone engine's words as you talked. Now offline Whisper reads the whole take (it keeps the
@@ -1950,9 +1958,8 @@ class HelperBoardIme : InputMethodService() {
         stopRolling()
         if (!Whisper.canRead(this, take.language, audio)) { if (!keep) audio.delete(); return }
         val spellings = runCatching { com.herdofhelpers.helperboard.core.SpellOnce.parse(prefs.spellOnce).map { it.second }.distinct().take(40) }.getOrDefault(emptyList())
-        val before = notice
         val fix = if (start != null && endBefore != null && endBefore.startsWith(start)) PendingFix(start, endBefore).also { pendingFixes += it } else null
-        notice = "✨ Whisper is re-reading your take…"; refreshSuggestions()
+        notice = WHISPER_READING; refreshSuggestions()
         Thread({
             val began = SystemClock.uptimeMillis()
             val text = Whisper.read(this, audio, spellings)
@@ -1960,7 +1967,9 @@ class HelperBoardIme : InputMethodService() {
             main.post {
                 pendingFixes.remove(fix)
                 if (!keep) audio.delete()
-                if (text == null) { notice = before ?: Whisper.problem?.let { "⚠ $it" }; refreshSuggestions(); return@post }
+                // The "re-reading" note always leaves once the read ends, whatever came of it (raven575 12-10).
+                if (notice == WHISPER_READING) notice = null
+                if (text == null) { Whisper.problem?.let { timedNotice("⚠ $it", 10_000) }; refreshSuggestions(); return@post }
                 if (keep) { take.text = text; take.status = Take.STATUS_DONE; takes.save(take) }
                 val ic = currentInputConnection
                 val now = ic?.getTextBeforeCursor(WHOLE, 0)?.toString()

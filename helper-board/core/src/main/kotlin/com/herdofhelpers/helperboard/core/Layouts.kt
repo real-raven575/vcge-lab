@@ -238,8 +238,9 @@ object Layouts {
                 Key("⏎", kind = KeyKind.ENTER, weight = p, tall = 3f), Key("↷", kind = KeyKind.REDO, weight = p, gap = g)),
             listOf(Key("◀", kind = KeyKind.LEFT), Key("▶", kind = KeyKind.RIGHT, gap = 1f), n("1", g), n("2"), n("3"),
                 Key("🎙", kind = KeyKind.MIC, weight = p, gap = g)),
-            listOf(Key("▼", kind = KeyKind.DOWN, gap = 1f), Key("␣", " ", kind = KeyKind.SPACE, weight = p, gap = 1f + g + p + g),
-                n("0"), n("."), Key("ABC", kind = KeyKind.MODE_ABC, weight = p, gap = g)),
+            // ABC sits bottom-left, where 123 is on the letters page, so the same thumb goes back (raven575 12-10).
+            listOf(Key("ABC", kind = KeyKind.MODE_ABC), Key("▼", kind = KeyKind.DOWN), Key("␣", " ", kind = KeyKind.SPACE, weight = p, gap = 1f + g + p + g),
+                n("0"), n(".")),
         )
     }
 
