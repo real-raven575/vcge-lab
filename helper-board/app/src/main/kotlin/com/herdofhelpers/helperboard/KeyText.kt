@@ -37,9 +37,25 @@ class KeyText(context: Context) : TextView(context) {
         return super.dispatchTouchEvent(e)
     }
 
+    /** 🎙 while recording: when it began (uptime ms), 0 = not recording. The key then draws [RecKeyLook] instead. */
+    var recSince = 0L
+    var recDark = true
+
     override fun draw(canvas: Canvas) {
+        if (recSince > 0L) { drawRecording(canvas); return }
         val w = wedge ?: shape ?: return super.draw(canvas)
         canvas.save(); canvas.clipPath(w); super.draw(canvas); canvas.restore()
+    }
+
+    private fun drawRecording(canvas: Canvas) {
+        val still = !android.animation.ValueAnimator.areAnimatorsEnabled()
+        val clip = wedge ?: shape
+        if (clip != null) { canvas.save(); canvas.clipPath(clip) }
+        val t = (android.os.SystemClock.uptimeMillis() - recSince).coerceAtLeast(0L) / 1000.0
+        RecKeyLook.draw(canvas, width.toFloat(), height.toFloat(), t, recDark, resources.displayMetrics.density, still)
+        if (clip != null) canvas.restore()
+        // About 30 frames a second while it breathes; once a second with animations off (the minutes still count).
+        postInvalidateDelayed(if (still) 1000L else 33L)
     }
 
     override fun onDraw(canvas: Canvas) {

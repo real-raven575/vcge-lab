@@ -77,6 +77,8 @@ class HelperBoardIme : InputMethodService() {
     private fun logSwipes() = prefs.swipeLog && !policy.isPrivate
     private var suggestionRow: LinearLayout? = null
     private var micLabel: TextView? = null
+    /** When this recording began (uptime ms), 0 when not recording: the 🎙 key's ring and minutes run from it. */
+    private var recStartedAt = 0L
     private val main = Handler(Looper.getMainLooper())
 
     private var recorder: TakeRecorder? = null
@@ -1019,7 +1021,8 @@ class HelperBoardIme : InputMethodService() {
         KeyKind.CHAR -> shift.apply(k.label)
         KeyKind.SHIFT -> when (shift.state) { Shift.OFF -> "⇧"; Shift.ONCE -> "⬆"; Shift.LOCKED -> "⇪" }
         // Recording: just the time; the key turns red, and tapping it stops (raven575 12-09: "⏹ 0:02" ran off the key).
-        KeyKind.MIC -> if (recorder != null) clock((recorder?.dataBytes ?: 0L).toLong() / 32_000) else "🎙"
+        // Recording draws Creative's look (RecKeyLook) in place of the label (raven575 12-10: the boxed timer looked broken).
+        KeyKind.MIC -> "🎙"
         KeyKind.CAPS_LOCK -> if (shift.state == Shift.LOCKED) "⇪ ON" else k.label
         KeyKind.TAB -> "⇥"
         // ✦ only opens its list (raven575, 12-05): it never types on its own. A multi-key with its own label (the @ key:
@@ -1056,6 +1059,7 @@ class HelperBoardIme : InputMethodService() {
             if (k.kind == KeyKind.SHIFT || k.kind == KeyKind.CAPS_LOCK || k.kind == KeyKind.MIC) {
                 val (c, ink) = keyColors(k, p)
                 tv.setTextColor(ink)
+                if (k.kind == KeyKind.MIC && tv is KeyText) { tv.recSince = recStartedAt; tv.recDark = p.dark; tv.invalidate() }
                 if (!tv.isPressed) tv.background = KeyLook.keyBackground(this, c, prefs.bubble, gradient = prefs.keyGradient, edge = p.border)
             }
         }
@@ -1096,6 +1100,7 @@ class HelperBoardIme : InputMethodService() {
         if (prefs.holdHints && k.kind == KeyKind.UNDO) { tv.holdMark = "↷"; tv.hintColor = p.muted }
         if (prefs.holdHints && k.kind == KeyKind.MULTI && !isStarKey(k)) { tv.holdMark = k.items?.getOrNull(1); tv.hintColor = p.muted }
         tv.background = KeyLook.keyBackground(this, keyColors(k, p).first, prefs.bubble, gradient = prefs.keyGradient, edge = p.border)
+        if (k.kind == KeyKind.MIC) { tv.recSince = recStartedAt; tv.recDark = p.dark }
         tv.contentDescription = when (k.kind) {
             KeyKind.SPACE -> "space"; KeyKind.BACKSPACE -> "delete"; KeyKind.ENTER -> "enter"
             KeyKind.MIC -> "voice typing"; KeyKind.SHIFT -> "shift"; KeyKind.UNDO -> "undo"
@@ -1797,7 +1802,7 @@ class HelperBoardIme : InputMethodService() {
         if (policy.saveTakes) takes.save(take)
         rec.start()
         rec.error?.let { notice = "🎙 $it"; render(); return }
-        recorder = rec; recordingTake = take
+        recorder = rec; recordingTake = take; recStartedAt = SystemClock.uptimeMillis()
         // Live voice: text appears while you talk; the whole take is still saved first, as always.
         val tr = Transcriber(this)
         if (prefs.liveVoice && tr.available()) {
@@ -1822,7 +1827,8 @@ class HelperBoardIme : InputMethodService() {
 
     private fun tick() {
         val rec = recorder ?: return
-        micLabel?.text = clock(rec.dataBytes.toLong() / 32_000)   // the wave above the keys draws itself every frame
+        // The key draws its own ring and minutes (RecKeyLook); the time is still read out for screen readers.
+        micLabel?.contentDescription = "recording, " + clock(rec.dataBytes.toLong() / 32_000) + ", tap to stop"
         main.postDelayed({ tick() }, 250)
     }
 
@@ -1881,7 +1887,7 @@ class HelperBoardIme : InputMethodService() {
         val rec = recorder ?: return
         val take = recordingTake ?: return
         rec.stop()
-        recorder = null; recordingTake = null
+        recorder = null; recordingTake = null; recStartedAt = 0L
         main.removeCallbacksAndMessages(null)
         val audio = takes.audio(take.id)
 
