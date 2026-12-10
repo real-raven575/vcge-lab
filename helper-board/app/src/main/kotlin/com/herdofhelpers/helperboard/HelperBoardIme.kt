@@ -494,7 +494,7 @@ class HelperBoardIme : InputMethodService() {
     /** With the fan up, only its strip takes touches; the app keeps the whole screen and shows beside it. */
     override fun onComputeInsets(outInsets: Insets) {
         super.onComputeInsets(outInsets)
-        val f = fanFrame ?: return
+        val f = fanFrame ?: return notesFloat(outInsets)
         if (!f.isAttachedToWindow || f.height == 0) return
         val loc = IntArray(2); f.getLocationInWindow(loc)
         val bottom = loc[1] + f.height
@@ -502,6 +502,25 @@ class HelperBoardIme : InputMethodService() {
         outInsets.touchableRegion.set(fanStrip.first, loc[1], fanStrip.second, bottom)
         outInsets.contentTopInsets = bottom
         outInsets.visibleTopInsets = bottom
+    }
+
+    /**
+     * Notes above the suggestion strip come and go every few seconds. If they counted as keyboard, the app would
+     * shrink and grow each time and the text box would jump around (raven575 12-10). So the app is told the keyboard
+     * starts at the strip: notes float over the app for their few seconds, and stay tappable.
+     */
+    private fun notesFloat(outInsets: Insets) {
+        val box = toastBox ?: return
+        if (!box.isAttachedToWindow || box.visibility != View.VISIBLE || box.height == 0) return
+        val loc = IntArray(2); box.getLocationInWindow(loc)
+        val top = outInsets.visibleTopInsets
+        val below = loc[1] + box.height
+        if (below <= top) return
+        val win = window?.window?.decorView ?: return
+        outInsets.contentTopInsets = maxOf(outInsets.contentTopInsets, below)
+        outInsets.visibleTopInsets = below
+        outInsets.touchableInsets = Insets.TOUCHABLE_INSETS_REGION
+        outInsets.touchableRegion.set(0, top, win.width, win.height)
     }
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
