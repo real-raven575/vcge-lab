@@ -154,7 +154,7 @@ class VaultActivity : Activity() {
         window.decorView.setBackgroundColor(pal.bg)
         window.statusBarColor = pal.bg
         window.navigationBarColor = pal.bg
-        root.removeAllViews(); page = root; cardCount = 0; cards.clear(); listButtons.clear()
+        root.removeAllViews(); page = root; cardCount = 0; cards.clear(); listButtons.clear(); subButtons.clear(); groupFirst.clear()
         title("Helper Board")
         text("Types what you meant. Keeps what you said. Never goes online. (Prototype ${versionName()})")
         searchBox()
@@ -225,7 +225,8 @@ class VaultActivity : Activity() {
             intent.removeExtra(EXTRA_OPEN)  // jump once, not on every return to this page
             val card = cards.firstOrNull { it.key == jump }?.view
             val sv = root.parent as? ScrollView
-            if (card != null && sv != null) sv.post {
+            if (paneList != null) showPane(jump)
+            else if (card != null && sv != null) sv.post {
                 var y = 0; var v: View? = card
                 while (v != null && v !== root) { y += v.top; v = v.parent as? View }
                 sv.scrollTo(0, y)
@@ -1111,6 +1112,18 @@ class VaultActivity : Activity() {
                        val head: TextView, val summary: TextView, var open: Boolean)
     private val cards = ArrayList<Card>()
     private val listButtons = HashMap<String, Button>()
+    /** Wide screens: a part's button under its open category, and each category's first card. */
+    private val subButtons = HashMap<String, Button>()
+    private val groupFirst = HashMap<String, String>()
+
+    /** Which category a card belongs to in the wide-screen list (a card alone is its own category). */
+    private fun groupOf(key: String): String = when {
+        key.startsWith("⌨") || key.startsWith("✍") || key.startsWith("📖") -> "⌨ Keyboard and typing"
+        key.startsWith("🎨") || key.startsWith("🔊") -> "🎨 Look and sound"
+        key.startsWith("🎙") -> "🎙 Voice"
+        key.startsWith("🧪") || key.startsWith("🗂") || key.startsWith("💾") || key.startsWith("📦") -> "🧪 Testing"
+        else -> key
+    }
     /** Wide screens: the list on the left (null on a phone). */
     private var paneList: LinearLayout? = null
     /** Wide screens: the right side's own scroller, and the list + right side pair. */
@@ -1132,8 +1145,16 @@ class VaultActivity : Activity() {
     }
 
     /** After a pick in the list: the right side starts at its top, and the page scrolls so the pair is all on screen. */
-    private fun showPane() {
-        detailPane?.scrollTo(0, 0)
+    private fun showPane(card: String? = null) {
+        val target = card?.let { k -> cards.firstOrNull { it.key == k }?.view }
+        detailPane?.let { pane ->
+            if (target == null) { pane.scrollTo(0, 0); return@let }
+            pane.post {
+                var y = 0; var v: View? = target
+                while (v != null && v !== pane) { y += v.top; v = v.parent as? View }
+                pane.smoothScrollTo(0, y)
+            }
+        }
         val sv = root.parent as? ScrollView ?: return
         split?.let { sv.smoothScrollTo(0, it.top) }
     }
@@ -1176,14 +1197,28 @@ class VaultActivity : Activity() {
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(dp(4), dp(6), dp(4), dp(6)) })
         cards.removeAll { it.key == key }; cards += c
         paneList?.let { list ->
-            val b = listButtons[key] ?: styled(Button(this)).apply {
+            // Wide screen (raven575 12-11): the list holds categories; the picked one opens like an accordion to show
+            // its parts, the right side shows the whole category, and a part jumps to its spot there.
+            val group = groupOf(key)
+            groupFirst.putIfAbsent(group, key)
+            val g = listButtons[group] ?: styled(Button(this)).apply {
                 gravity = Gravity.START or Gravity.CENTER_VERTICAL; minHeight = dp(56)
-                setOnClickListener { opened.edit().putString(PANE, key).apply(); applyFilter(); showPane() }
+                setOnClickListener { opened.edit().putString(PANE, groupFirst[group] ?: key).apply(); applyFilter(); showPane() }
                 list.addView(this, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
                     .apply { setMargins(0, dp(3), 0, dp(3)) })
-                listButtons[key] = this
+                listButtons[group] = this
             }
-            b.text = if (summary.isEmpty()) s else "$s\n$summary"
+            if (group == key) g.text = if (summary.isEmpty()) s else "$s\n$summary" else if (g.text.isNullOrEmpty()) g.text = group
+            if (group != key) {
+                val sub = subButtons[key] ?: styled(Button(this), size = 13f).apply {
+                    gravity = Gravity.START or Gravity.CENTER_VERTICAL; minHeight = dp(44); minimumHeight = dp(44)
+                    setOnClickListener { opened.edit().putString(PANE, key).apply(); applyFilter(); showPane(key) }
+                    list.addView(this, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                        .apply { setMargins(dp(20), dp(1), 0, dp(1)) })
+                    subButtons[key] = this
+                }
+                sub.text = "↳ " + s
+            }
         }
         page = body
     }
@@ -1206,10 +1241,11 @@ class VaultActivity : Activity() {
         val q = query.trim().lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
         val wideMode = paneList != null
         val picked = opened.getString(PANE, null)?.takeIf { k -> cards.any { it.key == k } } ?: cards.firstOrNull()?.key
+        val pickedGroup = picked?.let { groupOf(it) }
         for (c in cards) {
             if (q.isEmpty()) {
                 for (i in 0 until c.body.childCount) c.body.getChildAt(i).visibility = View.VISIBLE
-                c.view.visibility = if (!wideMode || c.key == picked) View.VISIBLE else View.GONE
+                c.view.visibility = if (!wideMode || groupOf(c.key) == pickedGroup) View.VISIBLE else View.GONE
                 if (!wideMode) {
                     c.body.visibility = if (c.open) View.VISIBLE else View.GONE
                     c.summary.visibility = if (!c.open && c.summary.text.isNotEmpty()) View.VISIBLE else View.GONE
@@ -1227,7 +1263,12 @@ class VaultActivity : Activity() {
                 c.body.visibility = View.VISIBLE; c.summary.visibility = View.GONE
             }
         }
-        for ((k, b) in listButtons) styled(b, picked = q.isEmpty() && k == picked)
+        for ((k, b) in listButtons) styled(b, picked = q.isEmpty() && k == pickedGroup)
+        // Only the open category shows its parts; the part on screen is marked.
+        for ((k, b) in subButtons) {
+            b.visibility = if (q.isEmpty() && groupOf(k) == pickedGroup) View.VISIBLE else View.GONE
+            styled(b, picked = k == picked, size = 13f)
+        }
     }
 
     private fun textOf(v: View): String = when (v) {
