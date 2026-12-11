@@ -78,6 +78,7 @@ class VaultActivity : Activity() {
                 v.post { showFocused() }
                 insets
             }
+            addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> post { fitPanes() } }
             // Tapping another box while the keyboard is already up: bring that one into view too.
             viewTreeObserver.addOnGlobalFocusChangeListener { _, _ -> post { showFocused() } }
         })
@@ -164,12 +165,18 @@ class VaultActivity : Activity() {
             val split = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 0, dp(8), 0) }
             val detail = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            split.addView(list, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.36f))
-            split.addView(detail, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.64f))
-            root.addView(split); paneList = list; columns = listOf(detail)
+            // Each side scrolls on its own, and the pair fills the screen (raven575 22:46 UTC 12-10: a card picked low
+            // in the list opened at the top of the right side, out of sight). Nested scrolling hands a side's leftover
+            // swipe to the page, so the title above still scrolls away.
+            fun pane(v: View) = ScrollView(this).apply { isNestedScrollingEnabled = true; isFillViewport = true; addView(v) }
+            val listPane = pane(list); val detailPane = pane(detail)
+            split.addView(listPane, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.36f))
+            split.addView(detailPane, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.64f))
+            root.addView(split, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, paneHeight()))
+            paneList = list; columns = listOf(detail); this.detailPane = detailPane; this.split = split
         } else {
             val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            root.addView(column); paneList = null; columns = listOf(column)
+            root.addView(column); paneList = null; columns = listOf(column); detailPane = null; split = null
         }
         openAll = intent.hasExtra(EXTRA_ROBOT)
         // The emulator test opens straight to the keyboard test, so the box is on screen.
@@ -477,55 +484,91 @@ class VaultActivity : Activity() {
     private fun recordingLookSection() {
         RecLook.load(this)
         section("🎙 Recording key look", RecLook.currentLook() ?: "My own mix")
-        text("How the 🎙 key looks while it records. Changes show on the key below right away.")
+        text("How the 🎙 key looks while it records. Every change shows on this key right away.")
+        // One preview for both tabs (raven575 22:46 UTC 12-10: Advanced drew a second one further down).
         recPreview()
+        val body = page
+        val simple = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val adv = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(8), 0, dp(4)) }
+        val tabSimple = styled(Button(this)).apply { text = "Simple" }
+        val tabAdv = styled(Button(this)).apply { text = "Advanced: every number" }
+        fun show() {
+            simple.visibility = if (recAdvancedOpen) View.GONE else View.VISIBLE
+            adv.visibility = if (recAdvancedOpen) View.VISIBLE else View.GONE
+            styled(tabSimple, picked = !recAdvancedOpen); styled(tabAdv, picked = recAdvancedOpen)
+            if (recAdvancedOpen && adv.childCount == 0) fillRecAdvanced(adv)
+        }
+        tabSimple.setOnClickListener { recAdvancedOpen = false; show() }
+        tabAdv.setOnClickListener { recAdvancedOpen = true; show() }
+        for (t in listOf(tabSimple, tabAdv)) tabs.addView(t, LinearLayout.LayoutParams(0, dp(48), 1f).apply { setMargins(dp(2), 0, dp(2), 0) })
+        body.addView(tabs); body.addView(simple); body.addView(adv)
+        page = simple
         choice("Ready-made look", RecLook.LOOKS.map { it.first to it.first }, RecLook.currentLook() ?: "") { name ->
             RecLook.applyLook(RecLook.LOOKS.first { it.first == name }.second); RecLook.save(this)
         }
         val dark = recDarkPreview ?: pal.dark
-        text("Colours (for " + (if (dark) "dark" else "light") + " keyboards; switch Dark / Light above for the other):")
+        page.addView(small("Colours for " + (if (dark) "dark" else "light") + " keyboards (switch Dark / Light above for the other):")
+            .apply { setPadding(0, dp(8), 0, dp(2)) })
         for (col in RecLook.COLOURS) colourPicks(col, dark)
-        button((if (recAdvancedOpen) "▾ " else "▸ ") + "Advanced: every number") { recAdvancedOpen = !recAdvancedOpen; build() }
-        if (!recAdvancedOpen) return
-        recPreview()
-        val spinner = android.widget.Spinner(this)
-        spinner.adapter = android.widget.ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, RecLook.PARTS)
-        spinner.setSelection(RecLook.PARTS.indexOf(recPart))
-        spinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(a: android.widget.AdapterView<*>?, v: View?, i: Int, id: Long) {
-                if (RecLook.PARTS[i] != recPart) { recPart = RecLook.PARTS[i]; build() }
-            }
-            override fun onNothingSelected(a: android.widget.AdapterView<*>?) {}
-        }
-        page.addView(TextView(this).apply { text = "Part to change"; textSize = 15f; setTextColor(pal.text); setPadding(0, dp(8), 0, 0) })
-        page.addView(spinner)
-        for (s in RecLook.SPECS.filter { it.part == recPart })
-            lockedSlider(s.label, s.min, s.max, s.step, RecLook[s.key], s.unit) { RecLook.set(s.key, it); RecLook.save(this) }
-        button("↺ Back to defaults (this part only)") { RecLook.resetPart(recPart); RecLook.save(this); build() }
-        button(if (recResetArmed) "⚠ Tap again to reset ALL recording look numbers and colours" else "↺ Reset all to defaults") {
-            if (recResetArmed) { RecLook.resetAll(); RecLook.save(this); recResetArmed = false } else recResetArmed = true
-            build()
-        }
+        page = body
+        show()
     }
 
-    /** A colour: the default plus a few picks, as round swatches; the picked one has a ✓. */
+    /** The Advanced tab: part chips, then that part's numbers (two to a row on a wide screen), then the resets. */
+    private fun fillRecAdvanced(box: LinearLayout) {
+        val real = page
+        box.removeAllViews(); page = box
+        try {
+            page.addView(small("Part to change:").apply { setPadding(0, dp(6), 0, 0) })
+            val chips = FlowRow(this)
+            for (part in RecLook.PARTS) chips.addView(smallButton(part, part == recPart) { recPart = part; fillRecAdvanced(box) })
+            page.addView(chips)
+            val specs = RecLook.SPECS.filter { it.part == recPart }
+            val perRow = if (paneList != null) 2 else 1
+            for (pair in specs.chunked(perRow)) {
+                val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false }
+                box.addView(row)
+                for (s in pair) {
+                    val slot = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(2), 0, dp(6), 0) }
+                    row.addView(slot, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                    page = slot
+                    lockedSlider(s.label, s.min, s.max, s.step, RecLook[s.key], s.unit) { RecLook.set(s.key, it); RecLook.save(this) }
+                    page = box
+                }
+                if (pair.size < perRow) row.addView(View(this), LinearLayout.LayoutParams(0, 0, 1f))
+            }
+            val resets = FlowRow(this)
+            resets.addView(smallButton("↺ This part back to defaults") { RecLook.resetPart(recPart); RecLook.save(this); fillRecAdvanced(box) })
+            resets.addView(smallButton(if (recResetArmed) "⚠ Tap again: reset ALL numbers and colours" else "↺ Reset all", recResetArmed) {
+                if (recResetArmed) { RecLook.resetAll(); RecLook.save(this); recResetArmed = false; build() } else { recResetArmed = true; fillRecAdvanced(box) }
+            })
+            page.addView(resets)
+        } finally { page = real }
+    }
+
+    /** A colour on one line: its name, then round swatches (the default first); the picked one has a ✓. */
     private fun colourPicks(col: RecLook.Colour, dark: Boolean) {
         val def = if (dark) col.dark else col.light
         val picks = listOf(def) + (if (col.key == "cKey") listOf("#7a1f22", "#3d1218", "#5e1d4a", "#1d3a5e", "#1e4d3a", "#2e2e33")
             else listOf("#ff8a80", "#ffb37a", "#ffe08a", "#b8f0a8", "#9ad8ff", "#ffffff")).map { (0xFF000000 or it.removePrefix("#").toLong(16)).toInt() }
                 .filter { it != def }
         val now = RecLook.colour(col.key, dark)
-        page.addView(TextView(this).apply { text = col.label; textSize = 14f; setTextColor(pal.text); setPadding(0, dp(6), 0, 0) })
+        val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; isBaselineAligned = false }
+        line.addView(TextView(this).apply { text = col.label; textSize = 13f; setTextColor(pal.text) },
+            LinearLayout.LayoutParams(dp(110), ViewGroup.LayoutParams.WRAP_CONTENT))
         val row = FlowRow(this)
-        for (c in picks) row.addView(Button(this).apply {
-            text = if (c == now) "✓" else ""; setTextColor(if (HerdTheme.contrast(Color.WHITE, c) > 3) Color.WHITE else Color.BLACK)
+        for (c in picks) row.addView(TextView(this).apply {
+            text = if (c == now) "✓" else ""; textSize = 15f; gravity = Gravity.CENTER
+            setTextColor(if (HerdTheme.contrast(Color.WHITE, c) > 3) Color.WHITE else Color.BLACK)
             background = KeyLook.keyBackground(this@VaultActivity, c, 100, edge = if (c == now) pal.text else pal.border, edgeDp = if (c == now) 3 else 1)
-            minWidth = 0; minimumWidth = 0; minHeight = 0; minimumHeight = 0
-            contentDescription = col.label + if (c == def) " default" else ""
-            layoutParams = LinearLayout.LayoutParams(dp(44), dp(44)).apply { setMargins(dp(3), dp(3), dp(3), dp(3)) }
+            contentDescription = col.label + (if (c == def) " default" else "") + if (c == now) ", picked" else ""
+            isClickable = true; isFocusable = true
+            layoutParams = ViewGroup.MarginLayoutParams(dp(36), dp(36)).apply { setMargins(dp(3), dp(3), dp(3), dp(3)) }
             setOnClickListener { RecLook.setColour(col.key, dark, c); RecLook.save(this@VaultActivity); build() }
         })
-        page.addView(row)
+        line.addView(row, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        page.addView(line)
     }
 
     /**
@@ -541,7 +584,7 @@ class VaultActivity : Activity() {
         val group = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(6), 0, 0) }
         page.addView(group)
         val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        head.addView(TextView(this).apply { text = s + if (unit.isNotEmpty()) " ($unit)" else ""; textSize = 15f; setTextColor(pal.text) },
+        head.addView(TextView(this).apply { text = s + if (unit.isNotEmpty()) " ($unit)" else ""; textSize = 13f; setTextColor(pal.text) },
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         val box = EditText(this).apply {
             setText(fmt(now)); textSize = 15f; setTextColor(pal.text); setSingleLine(); isEnabled = false; minWidth = dp(72)
@@ -1030,6 +1073,30 @@ class VaultActivity : Activity() {
     private val listButtons = HashMap<String, Button>()
     /** Wide screens: the list on the left (null on a phone). */
     private var paneList: LinearLayout? = null
+    /** Wide screens: the right side's own scroller, and the list + right side pair. */
+    private var detailPane: ScrollView? = null
+    private var split: LinearLayout? = null
+
+    /** The list + right side are as tall as the visible page, so each side scrolls inside the screen. */
+    private fun paneHeight(): Int {
+        val sv = root.parent as? ScrollView
+        val h = if (sv != null && sv.height > 0) sv.height - sv.paddingTop - sv.paddingBottom else resources.displayMetrics.heightPixels - dp(120)
+        return (h - root.paddingBottom).coerceAtLeast(dp(320))
+    }
+
+    /** Keeps the pair as tall as the screen when the keyboard or a turn changes the visible height. */
+    private fun fitPanes() {
+        val sp = split ?: return
+        val h = paneHeight()
+        if (sp.layoutParams.height != h) { sp.layoutParams.height = h; sp.requestLayout() }
+    }
+
+    /** After a pick in the list: the right side starts at its top, and the page scrolls so the pair is all on screen. */
+    private fun showPane() {
+        detailPane?.scrollTo(0, 0)
+        val sv = root.parent as? ScrollView ?: return
+        split?.let { sv.smoothScrollTo(0, it.top) }
+    }
     /** A card to open on this drawing (the ✏ Teach jump, the try-it box). */
     private var forceOpen: String? = null
     private var query = ""
@@ -1071,7 +1138,7 @@ class VaultActivity : Activity() {
         paneList?.let { list ->
             val b = listButtons[key] ?: styled(Button(this)).apply {
                 gravity = Gravity.START or Gravity.CENTER_VERTICAL; minHeight = dp(56)
-                setOnClickListener { opened.edit().putString(PANE, key).apply(); applyFilter() }
+                setOnClickListener { opened.edit().putString(PANE, key).apply(); applyFilter(); showPane() }
                 list.addView(this, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
                     .apply { setMargins(0, dp(3), 0, dp(3)) })
                 listButtons[key] = this

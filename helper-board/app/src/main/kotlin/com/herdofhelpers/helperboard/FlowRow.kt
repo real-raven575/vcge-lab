@@ -16,7 +16,9 @@ class FlowRow(context: Context) : ViewGroup(context) {
             val c = getChildAt(i); if (c.visibility == View.GONE) continue
             val lp = c.layoutParams as MarginLayoutParams
             val room = (max - lp.leftMargin - lp.rightMargin).coerceAtLeast(0)
-            c.measure(MeasureSpec.makeMeasureSpec(room, MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
+            // A child with a set size (a 36 dp colour swatch) gets exactly that; the rest are as wide as their words.
+            c.measure(if (lp.width >= 0) MeasureSpec.makeMeasureSpec(minOf(lp.width, room), MeasureSpec.EXACTLY) else MeasureSpec.makeMeasureSpec(room, MeasureSpec.AT_MOST),
+                if (lp.height >= 0) MeasureSpec.makeMeasureSpec(lp.height, MeasureSpec.EXACTLY) else MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
             val w = c.measuredWidth + lp.leftMargin + lp.rightMargin; val h = c.measuredHeight + lp.topMargin + lp.bottomMargin
             if (x > 0 && x + w > max) { y += line; x = 0; line = 0 }
             x += w; line = maxOf(line, h); widest = maxOf(widest, x)
