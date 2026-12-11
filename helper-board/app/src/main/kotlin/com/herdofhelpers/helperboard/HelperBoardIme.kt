@@ -136,7 +136,20 @@ class HelperBoardIme : InputMethodService() {
         takes = TakeStore(this)
         dict = prefs.loadDictionary()
         CrashLog.install(this); CrashLog.watchFreezes(this)
+        instance = this
     }
+
+    companion object {
+        /** The running keyboard, so the "recording" notification's Stop can reach it. */
+        @Volatile var instance: HelperBoardIme? = null
+    }
+
+    /** The keyboard hid while recording, and the take kept going (raven575 12-11). Its words go only to the Take Vault. */
+    private var wentHidden = false
+    private val floater by lazy { FloatingRecorder(this, prefs) { stopFromOutside() } }
+
+    /** Stop from the floating key or the notification: the take is kept, nothing is typed into whatever box is open. */
+    fun stopFromOutside() = main.post { if (recorder != null) stopRecording(insert = false) }
 
     override fun onCreateInputView(): View {
         val r = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -168,6 +181,7 @@ class HelperBoardIme : InputMethodService() {
 
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        floater.hide()  // the keyboard is back; its own 🎙 key shows the take is still recording
         dict = prefs.loadDictionary()
         policy = FieldPolicy.from(info.inputType, info.imeOptions, prefs.allowPrivateSaving)
         shift.doubleTapMs = 350
@@ -181,6 +195,9 @@ class HelperBoardIme : InputMethodService() {
     }
 
     override fun onDestroy() {
+        if (recorder != null) stopRecording(insert = false)
+        floater.hide(); RecordingService.stop(this)
+        if (instance === this) instance = null
         Thread { Whisper.release() }.start()   // waits for any reading in progress, so never on the main thread
         super.onDestroy()
     }
@@ -191,7 +208,7 @@ class HelperBoardIme : InputMethodService() {
      */
     override fun onUpdateSelection(oldSelStart: Int, oldSelEnd: Int, newSelStart: Int, newSelEnd: Int, candidatesStart: Int, candidatesEnd: Int) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
-        if (recorder == null || oldSelStart <= 0 || newSelStart != 0 || newSelEnd != 0) return
+        if (recorder == null || wentHidden || oldSelStart <= 0 || newSelStart != 0 || newSelEnd != 0) return
         val ic = currentInputConnection ?: return
         val empty = ic.getTextBeforeCursor(1, 0).isNullOrEmpty() && ic.getTextAfterCursor(1, 0).isNullOrEmpty()
         if (empty) stopRecording(insert = false)
@@ -199,12 +216,20 @@ class HelperBoardIme : InputMethodService() {
 
     /** A new box in the same app (some apps start fresh after Send): the mic stops too. */
     override fun onStartInput(attribute: android.view.inputmethod.EditorInfo?, restarting: Boolean) {
-        if (recorder != null && !restarting) stopRecording(insert = false)
+        if (recorder != null && !restarting && !wentHidden) stopRecording(insert = false)
         super.onStartInput(attribute, restarting)
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
-        if (recorder != null) stopRecording(insert = false)
+        if (recorder != null) {
+            if (prefs.floatingRecorder > 0) {
+                // Keep talking: the take goes on, its words now go to the Take Vault only (the box may be gone), and
+                // the recording key floats over other apps (tap it, or the notification's Stop, to stop).
+                wentHidden = true; liveInsert = false; heldMark = null
+                val p = KeyLook.palette(this, prefs)
+                floater.show(recStartedAt, p.dark, p.accent, p.onAccent)
+            } else stopRecording(insert = false)
+        }
         if (learnedSinceSave > 0) { learnedSinceSave = 0; prefs.nextWords = nextWords.serialize() }
         sidewaysOffer = false
         if (logSwipes()) swipeLog.kept("kept, box closed")
@@ -1819,6 +1844,8 @@ class HelperBoardIme : InputMethodService() {
         recorder = rec; recordingTake = take; recStartedAt = SystemClock.uptimeMillis()
         // The screen stays on while you talk, and only then (raven575 12-11: it dimmed and timed out mid-take).
         window?.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        wentHidden = false
+        if (prefs.floatingRecorder > 0) RecordingService.start(this)
         // Live voice: text appears while you talk; the whole take is still saved first, as always.
         val tr = Transcriber(this)
         if (prefs.liveVoice && tr.available()) {
@@ -1900,8 +1927,14 @@ class HelperBoardIme : InputMethodService() {
         }
     }
 
+    @Suppress("NAME_SHADOWING")
     private fun stopRecording(insert: Boolean) {
         val rec = recorder ?: return
+        // After the keyboard hid mid-take, the rest of the words are in the Take Vault only: don't type a late tail
+        // into whatever box is open now.
+        val insert = insert && !wentHidden
+        wentHidden = false
+        floater.hide(); RecordingService.stop(this)
         val take = recordingTake ?: return
         rec.stop()
         val now = SystemClock.uptimeMillis()

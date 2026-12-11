@@ -161,6 +161,21 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("swipeTrail", true)
         set(v) = sp.edit().putBoolean("swipeTrail", v).apply()
 
+    /**
+     * When the keyboard hides mid-take (raven575 12-11): 0 = stop recording (the old way); 1-3 = keep recording and
+     * float the recording key over other apps (small, keyboard-size, big). Default keyboard-size.
+     */
+    var floatingRecorder: Int
+        get() = sp.getInt("floatingRecorder", 2)
+        set(v) = sp.edit().putInt("floatingRecorder", v).apply()
+    /** Where the floating recording key was last dragged to (px; -1 = bottom left). */
+    var floatX: Int
+        get() = sp.getInt("floatX", -1)
+        set(v) = sp.edit().putInt("floatX", v).apply()
+    var floatY: Int
+        get() = sp.getInt("floatY", -1)
+        set(v) = sp.edit().putInt("floatY", v).apply()
+
     /** Live voice: words appear while you talk (offline), instead of after you stop. */
     var liveVoice: Boolean
         get() = sp.getBoolean("liveVoice", true)

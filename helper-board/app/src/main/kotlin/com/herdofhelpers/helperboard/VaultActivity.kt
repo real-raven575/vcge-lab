@@ -208,6 +208,7 @@ class VaultActivity : Activity() {
         themeSection()
         soundSection()
         recordingLookSection()
+        hiddenRecordingSection()
         takesBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         nextColumn().addView(takesBox)
         refreshTakes()
@@ -561,6 +562,29 @@ class VaultActivity : Activity() {
             })
             page.addView(resets)
         } finally { page = real }
+    }
+
+    /** Keep recording when the keyboard hides (raven575 12-11), with a floating recording key and a Stop notice. */
+    private fun hiddenRecordingSection() {
+        val float = FloatingRecorder.allowed(this)
+        val notice = android.os.Build.VERSION.SDK_INT < 33 ||
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        val names = listOf("Stop recording", "Keep recording, small key", "Keep recording, keyboard-size key", "Keep recording, big key")
+        section("🎙 When the keyboard hides mid-take", names[prefs.floatingRecorder.coerceIn(0, 3)])
+        text("If the keyboard goes away while you talk, the take can keep going. The recording key then floats over " +
+            "your apps: drag it anywhere, tap it to stop. A \"recording\" notice with Stop shows too. The words from " +
+            "then on go to the Take Vault, not into a box.")
+        choice("When the keyboard hides", names.mapIndexed { i, n -> n to i }, prefs.floatingRecorder) { prefs.floatingRecorder = it }
+        if (prefs.floatingRecorder > 0) {
+            text((if (float) "✅" else "⬜") + " Floating key: " + (if (float) "allowed" else "needs \"Display over other apps\""))
+            if (!float) button("Allow the floating key") {
+                startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:$packageName")))
+            }
+            text((if (notice) "✅" else "⬜") + " Recording notice: " + (if (notice) "allowed" else "needs notifications on"))
+            if (!notice && android.os.Build.VERSION.SDK_INT >= 33) button("Allow the recording notice") {
+                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), ASK_NOTICE)
+            }
+        }
     }
 
     /** A colour on one line: its name, then round swatches (the default first); the picked one has a ✓. */
@@ -1313,6 +1337,7 @@ class VaultActivity : Activity() {
             "space" to listOf("space", "storage"), "trash" to listOf("trash"), "font" to listOf("font"), "icon" to listOf("icon"),
         )
         private const val PICK_PHOTO = 7
+        private const val ASK_NOTICE = 31
         private const val SAVE_SETTINGS = 8
         private const val SAVE_SWIPES = 10
         private const val SAVE_CRASHES = 11
