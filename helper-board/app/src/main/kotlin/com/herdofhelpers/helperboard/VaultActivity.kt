@@ -216,6 +216,7 @@ class VaultActivity : Activity() {
         crashHistorySection()
         backupSection()
         if (enabled && micOk && isDefault) setupSection(enabled, micOk, isDefault)
+        updatePackSection()
         page = root
         text("© 2026 raven575, Herd of Helpers (claude) & gemini. No internet permission. Nothing leaves your phone.")
         applyFilter()
@@ -229,6 +230,21 @@ class VaultActivity : Activity() {
                 sv.scrollTo(0, y)
             }
         }
+    }
+
+    /**
+     * Beta only, remove before shipping (raven575 12-11): the easy button before installing a new test build. One
+     * share sheet with the settings file, the swipe log and every take still in the Take Vault (audio + words).
+     * Delete takes you don't want sent first; pick Drive and the usual folder.
+     */
+    private fun updatePackSection() {
+        val keep = takes.all().filter { it.trashedAtMs == null && takes.audio(it.id).exists() }
+        val swipes = SwipeLog(this).count()
+        section("📦 Get ready to update (testing)", "${keep.size} takes, $swipes swipes")
+        text("One button saves everything a new test build needs: your settings, the swipe log ($swipes swipes) and " +
+            "all ${keep.size} takes still in the Take Vault (audio and words). Delete any take you don't want sent first. " +
+            "Then pick Drive and the usual folder.")
+        button("📦 Save settings, swipe log and takes") { startActivity(TakeShare.packIntent(this, keep, swipes > 0)) }
     }
 
     private fun isDefaultKeyboard(): Boolean =
