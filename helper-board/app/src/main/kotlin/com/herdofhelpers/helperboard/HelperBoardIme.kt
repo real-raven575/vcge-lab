@@ -1817,6 +1817,8 @@ class HelperBoardIme : InputMethodService() {
         rec.start()
         rec.error?.let { notice = "🎙 $it"; render(); return }
         recorder = rec; recordingTake = take; recStartedAt = SystemClock.uptimeMillis()
+        // The screen stays on while you talk, and only then (raven575 12-11: it dimmed and timed out mid-take).
+        window?.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         // Live voice: text appears while you talk; the whole take is still saved first, as always.
         val tr = Transcriber(this)
         if (prefs.liveVoice && tr.available()) {
@@ -1905,6 +1907,7 @@ class HelperBoardIme : InputMethodService() {
         val now = SystemClock.uptimeMillis()
         if (recStartedAt > 0L) { recStoppedAt = now; recStoppedT = (now - recStartedAt) / 1000.0 }
         recorder = null; recordingTake = null; recStartedAt = 0L
+        window?.window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         // Only recording's timers: clearing every timer here froze the note and Teach-chip timers, so they never left (12-10).
         main.removeCallbacksAndMessages(recToken)
         val audio = takes.audio(take.id)
