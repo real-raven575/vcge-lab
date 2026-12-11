@@ -7,6 +7,7 @@ import android.os.Bundle
 import android.provider.Settings
 import android.text.Editable
 import android.text.TextWatcher
+import android.util.Log
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -88,6 +89,7 @@ class HomeActivity : Activity() {
     // ---------------------------------------------------------------- views
 
     private fun render() {
+        Log.i(TAG, "render firstRun=${store.firstRun} mode=$mode drawer=$drawerOpen")
         val body = when {
             previewMode == null && store.firstRun -> welcomeView()
             mode == Store.Mode.EASY -> easyView()
@@ -124,6 +126,7 @@ class HomeActivity : Activity() {
             startActivity(Intent(this@HomeActivity, EasyPickerActivity::class.java))
         }, Ui.wide(context, 10))
         addView(Ui.button(context, "🔷  Full: all my apps, my way", Ui.BLUE) {
+            Log.i(TAG, "welcome: Full chosen")
             store.mode = Store.Mode.FULL
             pinStarterApps()
             render()
@@ -307,4 +310,6 @@ class HomeActivity : Activity() {
     private fun scroll(v: View) = ScrollView(this).apply { isFillViewport = true; addView(v) }
 
     private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_LONG).show()
+
+    private companion object { const val TAG = "HLTEST" }
 }

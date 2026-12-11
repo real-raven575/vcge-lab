@@ -7,7 +7,14 @@ SHOTS="${2:-shots}"
 PKG=com.herdofhelpers.helperlauncher.proto
 HOME_ACT="$PKG/com.herdofhelpers.helperlauncher.HomeActivity"
 mkdir -p "$SHOTS"
-trap 'echo "--- recent app log ---"; adb logcat -d | grep -iE "helperlauncher|AndroidRuntime" | tail -60 || true' ERR
+# On any failure: what crashed, what the app logged, and what Android did with the taps.
+diagnose() {
+  echo "--- crash buffer ---"; adb logcat -d -b crash | tail -60 || true
+  echo "--- app and system log ---"
+  adb logcat -d | grep -iE "HLTEST|helperlauncher|AndroidRuntime|InputDispatcher|ActivityTaskManager" | tail -80 || true
+  shot fail-screen
+}
+trap diagnose ERR
 
 step() { echo; echo "=== $* ==="; }
 shot() { adb exec-out screencap -p > "$SHOTS/$1.png" || true; }
@@ -19,7 +26,7 @@ expect() {
     if grep -q -- "$1" <<<"$xml"; then echo "OK: on screen: $1"; return 0; fi
     sleep 2
   done
-  echo "::error::Not on screen: $1"; screen_xml | tr '>' '\n' | grep -oE '(text|content-desc)="[^"]+"' | head -40; exit 1
+  echo "::error::Not on screen: $1"; diagnose; screen_xml | tr '>' '\n' | grep -oE '(text|content-desc)="[^"]+"' | head -40; exit 1
 }
 # Taps the middle of the first element whose text or description contains $1.
 tap() {
@@ -28,13 +35,14 @@ tap() {
   b=$(tr '>' '\n' <<<"$xml" | grep -E "(text|content-desc)=\"[^\"]*$1" | head -1 \
     | grep -o 'bounds="\[[0-9]*,[0-9]*\]\[[0-9]*,[0-9]*\]"' | tr -c '0-9\n' ' ' || true)
   read -r X1 Y1 X2 Y2 <<<"$b"
-  [[ -n "${Y2:-}" ]] || { echo "::error::Nothing to tap for: $1"; exit 1; }
+  [[ -n "${Y2:-}" ]] || { echo "::error::Nothing to tap for: $1"; diagnose; exit 1; }
+  echo "tap \"$1\" at $(((X1+X2)/2)),$(((Y1+Y2)/2))"
   adb shell input tap $(((X1+X2)/2)) $(((Y1+Y2)/2))
 }
 no_crash() {
   local crashes; crashes=$(adb logcat -d -b crash || true)
   if grep -q "$PKG" <<<"$crashes"; then
-    echo "::error::Helper Launcher crashed"; adb logcat -d -b crash | tail -40; exit 1
+    echo "::error::Helper Launcher crashed"; diagnose; exit 1
   fi
 }
 
