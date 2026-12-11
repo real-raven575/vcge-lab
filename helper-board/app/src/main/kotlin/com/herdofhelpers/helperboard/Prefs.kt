@@ -116,6 +116,10 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putString("multiKeyItems", v.joinToString("\n")).apply()
 
     /** Laughter markers style (index into core LaughMarks.STYLES), or -1 for off. On by default (raven575, 11-24). */
+    /** Settings "How easily laughs are caught", 1..10 (core LaughMarks.threshold); 7 catches chuckles (raven575 12-11). */
+    var laughEasy: Int
+        get() = sp.getInt("laughEasy", com.herdofhelpers.helperboard.core.LaughMarks.EASINESS_DEFAULT)
+        set(v) = sp.edit().putInt("laughEasy", v).apply()
     var laughStyle: Int
         get() = sp.getInt("laughStyle", 0)
         set(v) = sp.edit().putInt("laughStyle", v).apply()

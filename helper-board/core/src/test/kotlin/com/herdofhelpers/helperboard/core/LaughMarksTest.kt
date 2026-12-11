@@ -12,6 +12,10 @@ class LaughMarksTest {
         assertEquals(LaughMarks.Kind.LAUGH, LaughMarks.kind(scores(LaughMarks.LAUGHTER to 0.6f, LaughMarks.GIGGLE to 0.3f)))
         assertEquals(LaughMarks.Kind.GIGGLE, LaughMarks.kind(scores(LaughMarks.CHUCKLE to 0.4f)))
         assertNull(LaughMarks.kind(scores(LaughMarks.LAUGHTER to 0.1f)))                 // too faint
+        // a quiet chuckle spread over the giggle family still counts (raven575 12-11)
+        assertEquals(LaughMarks.Kind.GIGGLE, LaughMarks.kind(scores(LaughMarks.CHUCKLE to 0.07f, LaughMarks.SNICKER to 0.05f), LaughMarks.threshold(7)))
+        assertNull(LaughMarks.kind(scores(LaughMarks.CHUCKLE to 0.07f, LaughMarks.SNICKER to 0.05f), LaughMarks.threshold(1)))
+        assertEquals(0.155f, LaughMarks.threshold(7), 1e-4f)
     }
 
     @Test fun placesOneMarker() {

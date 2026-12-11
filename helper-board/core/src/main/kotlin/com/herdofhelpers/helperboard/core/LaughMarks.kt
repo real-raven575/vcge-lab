@@ -16,17 +16,30 @@ object LaughMarks {
     /** Marker styles for Settings: the laugh word and the giggle word. */
     val STYLES = listOf("(ha-ha) and (giggle)" to ("(ha-ha)" to "(giggle)"), "(laughs)" to ("(laughs)" to "(laughs)"), "😂 and 🤭" to ("😂" to "🤭"))
 
-    /** The strongest laughing score of any kind in one window. */
+    /** The giggle family (giggle, snicker, chuckle, baby laughter) added up: a quiet chuckle spreads its score over them. */
+    fun giggleScore(scores: FloatArray): Float =
+        listOf(GIGGLE, SNICKER, CHUCKLE, BABY_LAUGHTER).sumOf { scores.getOrElse(it) { 0f }.toDouble() }.toFloat().coerceAtMost(1f)
+
+    /** How much easier a giggle counts than a big laugh: quiet sounds score lower (raven575 12-11: chuckles never caught). */
+    const val GIGGLE_EASIER = 0.6f
+
+    /** The strongest laughing score in one window, scaled to the big-laugh [threshold] (giggles count [GIGGLE_EASIER] easier). */
     fun score(scores: FloatArray): Float =
-        listOf(LAUGHTER, BABY_LAUGHTER, GIGGLE, SNICKER, BELLY_LAUGH, CHUCKLE).maxOf { scores.getOrElse(it) { 0f } }
+        maxOf(scores.getOrElse(LAUGHTER) { 0f }, scores.getOrElse(BELLY_LAUGH) { 0f }, giggleScore(scores) / GIGGLE_EASIER)
+
+    /** Settings "How easily laughs are caught", 1 (only big laughs) .. 10 (the faintest chuckle), to a big-laugh threshold. */
+    fun threshold(easiness: Int): Float = (0.40f - 0.035f * easiness.coerceIn(1, 10))
+    const val EASINESS_DEFAULT = 7
 
     /** One ~1 s window's scores (521 classes) to a laugh kind, or null when no laughing was heard. */
     fun kind(scores: FloatArray, threshold: Float = 0.25f): Kind? {
         fun s(i: Int) = scores.getOrElse(i) { 0f }
         val laugh = maxOf(s(LAUGHTER), s(BELLY_LAUGH))
-        val giggle = maxOf(s(GIGGLE), s(SNICKER), s(CHUCKLE), s(BABY_LAUGHTER))
-        if (maxOf(laugh, giggle) < threshold) return null
-        return if (laugh >= giggle) Kind.LAUGH else Kind.GIGGLE
+        val giggle = giggleScore(scores)
+        val laughHeard = laugh >= threshold
+        val giggleHeard = giggle >= threshold * GIGGLE_EASIER
+        if (!laughHeard && !giggleHeard) return null
+        return if (laughHeard && laugh >= giggle) Kind.LAUGH else Kind.GIGGLE
     }
 
     /**

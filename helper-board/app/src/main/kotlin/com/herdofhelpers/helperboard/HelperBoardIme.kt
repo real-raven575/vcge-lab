@@ -93,7 +93,7 @@ class HelperBoardIme : InputMethodService() {
     private var noticeTap: (() -> Unit)? = null
 
     /** Short notes, one per line above the suggestions; each leaves on its own after 5 to 15 s (raven575 12-09). */
-    private class Toast(val text: String, val tap: (() -> Unit)?)
+    private class Toast(val text: String, val tap: (() -> Unit)?) { var view: View? = null }
     private val toasts = ArrayList<Toast>()
     private var toastBox: LinearLayout? = null
 
@@ -102,15 +102,26 @@ class HelperBoardIme : InputMethodService() {
         toasts.removeAll { it.text == text }
         val t = Toast(text, tap); toasts += t
         while (toasts.size > 3) toasts.removeAt(0)
-        val stay = if (ms > 0) ms else (5000L + 60L * text.length).coerceAtMost(15_000L)
-        main.postDelayed({ if (toasts.remove(t)) showToasts() }, stay)
+        // Shorter than before (raven575 12-11: the voice notes stayed too long): 3 s plus a little per letter, 9 s at most.
+        val stay = if (ms > 0) ms else (3000L + 40L * text.length).coerceAtMost(9_000L)
+        main.postDelayed({ dismissToast(t) }, stay)
         showToasts()
+    }
+
+    /** A note leaves with a short shrink and fade, never just vanishing (raven575 12-11). */
+    private fun dismissToast(t: Toast) {
+        if (t !in toasts) return
+        val v = t.view
+        if (v == null || !v.isAttachedToWindow) { toasts.remove(t); showToasts(); return }
+        v.animate().alpha(0f).scaleX(0.92f).scaleY(0.92f).setDuration(260)
+            .setInterpolator(android.view.animation.AccelerateInterpolator())
+            .withEndAction { if (toasts.remove(t)) showToasts() }.start()
     }
 
     private fun showToasts() {
         val box = toastBox ?: return
         box.removeAllViews()
-        for (t in toasts) box.addView(chip(t.text, false) { toasts.remove(t); showToasts(); t.tap?.invoke() }.apply {
+        for (t in toasts) box.addView(chip(t.text, false) { dismissToast(t); t.tap?.invoke() }.also { t.view = it }.apply {
             maxLines = 3; gravity = Gravity.CENTER_VERTICAL or Gravity.START
             val pad = KeyLook.dp(this@HelperBoardIme, 6); setPadding(pad * 2, pad, pad * 2, pad)
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
@@ -1852,7 +1863,8 @@ class HelperBoardIme : InputMethodService() {
             liveInsert = true
             liveStartBefore = currentInputConnection?.getTextBeforeCursor(WHOLE, 0)?.toString()
             val laughWords = com.herdofhelpers.helperboard.core.LaughMarks.STYLES.getOrNull(prefs.laughStyle)?.second
-            val laugh = laughWords?.let { w -> (laughDetector ?: LaughDetector(this).also { laughDetector = it }) to w }
+            val laugh = laughWords?.let { w -> (laughDetector ?: LaughDetector(this).also { laughDetector = it })
+                .also { it.threshold = com.herdofhelpers.helperboard.core.LaughMarks.threshold(prefs.laughEasy) } to w }
             startRolling(take, liveStartBefore)
             live = LiveTranscriber(tr, takes.audio(take.id), take.language, { text, gapMs, range ->
                 insertDictation(text, liveInsert, gapMs, hold = true) { seam -> rollAt(seam, gapMs) }
@@ -2169,7 +2181,7 @@ class HelperBoardIme : InputMethodService() {
     private fun laughOnly(take: Take, audio: java.io.File, insert: Boolean, keep: Boolean, then: () -> Unit) {
         fun finish() { if (!keep) audio.delete(); then() }
         val words = com.herdofhelpers.helperboard.core.LaughMarks.STYLES.getOrNull(prefs.laughStyle)?.second ?: return finish()
-        val det = laughDetector ?: LaughDetector(this).also { laughDetector = it }
+        val det = (laughDetector ?: LaughDetector(this).also { laughDetector = it }).also { it.threshold = com.herdofhelpers.helperboard.core.LaughMarks.threshold(prefs.laughEasy) }
         if (!det.available) { notice = "$notice (Laughter model not loaded: ${det.loadError})"; return finish() }
         Thread {
             val bytes = (audio.length() - com.herdofhelpers.helperboard.core.Wav.HEADER_BYTES).coerceAtLeast(0)
@@ -2180,7 +2192,7 @@ class HelperBoardIme : InputMethodService() {
                     notice = null
                     if (keep && audio.exists()) { take.text = mark; take.status = Take.STATUS_DONE; takes.save(take) }
                     insertDictation(mark, insert)
-                } else notice = "$notice No laughing heard either (strongest ${"%.2f".format(det.lastPeak)}, needs 0.25" +
+                } else notice = "$notice No laughing heard either (strongest ${"%.2f".format(det.lastPeak)}, needs ${"%.2f".format(det.threshold)}, giggles ${"%.2f".format(det.threshold * com.herdofhelpers.helperboard.core.LaughMarks.GIGGLE_EASIER)}" +
                     (det.lastProblem?.let { "; $it" } ?: "") + ")."
                 finish()
             }

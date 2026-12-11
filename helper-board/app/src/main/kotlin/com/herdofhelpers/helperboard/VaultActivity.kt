@@ -157,6 +157,7 @@ class VaultActivity : Activity() {
         root.removeAllViews(); page = root; cardCount = 0; cards.clear(); listButtons.clear(); subButtons.clear(); groupFirst.clear()
         title("Helper Board")
         text("Types what you meant. Keeps what you said. Never goes online. (Prototype ${versionName()})")
+        dialHowTo()
         searchBox()
         // Phone: one column of cards, tap a heading to open it. Wide screen (inner screen, tablet): a list on the
         // left and the picked part on the right, which stays still instead of two columns jumping (CRTV-0119).
@@ -343,6 +344,7 @@ class VaultActivity : Activity() {
         choice("Mark laughter in live voice (offline sound model)",
             listOf("Off" to -1) + com.herdofhelpers.helperboard.core.LaughMarks.STYLES.mapIndexed { i, st -> st.first to i },
             prefs.laughStyle) { prefs.laughStyle = it }
+        if (prefs.laughStyle >= 0) slider("How easily laughs are caught (1 big laughs only, 10 faintest chuckle)", 1, 10, prefs.laughEasy, "") { prefs.laughEasy = it }
         text("Laughter is heard by YAMNet (Google) running in TensorFlow Lite, both Apache-2.0, on this phone only. " +
             "Full notice: MODEL-NOTICE.txt in the app.")
         text("Words are read by Whisper (OpenAI) running in whisper.cpp, both MIT, on this phone only. " +
@@ -481,7 +483,9 @@ class VaultActivity : Activity() {
     private var recDarkPreview: Boolean? = null
     private var recSpeed = 1.0
     private var recAdvancedOpen = false
-    private var recPart = RecLook.PARTS.first()
+    private var recGroup = 0
+    /** The option picked in the dropdown; -1 = all of the group. */
+    private var recOpt = 0
     private var recResetArmed = false
 
     /** A live 🎙 key that plays ready, start, recording and stop, with theme and speed buttons under it. */
@@ -533,31 +537,49 @@ class VaultActivity : Activity() {
         show()
     }
 
-    /** The Advanced tab: part chips, then that part's numbers (two to a row on a wide screen), then the resets. */
+    /**
+     * The Advanced tab (raven575 16:26 + 17:30 UTC 12-11, as in the dial playground): three kinds of setting as chips,
+     * a dropdown of that kind's options grouped by what they change, then that option's dials. A wide screen can show
+     * the whole kind at once ("All in this group").
+     */
     private fun fillRecAdvanced(box: LinearLayout) {
         val real = page
         box.removeAllViews(); page = box
         try {
-            page.addView(small("Part to change:").apply { setPadding(0, dp(6), 0, 0) })
             val chips = FlowRow(this)
-            for (part in RecLook.PARTS) chips.addView(smallButton(part, part == recPart) { recPart = part; fillRecAdvanced(box) })
+            RecLook.GROUPS.forEachIndexed { i, g -> chips.addView(smallButton(g.name, i == recGroup) { recGroup = i; recOpt = if (paneList != null) -1 else 0; fillRecAdvanced(box) }) }
             page.addView(chips)
-            val specs = RecLook.SPECS.filter { it.part == recPart }
-            val perRow = if (paneList != null) 2 else 1
-            for (pair in specs.chunked(perRow)) {
-                val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false }
-                box.addView(row)
-                for (s in pair) {
-                    val slot = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(2), 0, dp(6), 0) }
-                    row.addView(slot, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-                    page = slot
-                    lockedSlider(s.label, s.min, s.max, s.step, RecLook[s.key], s.unit) { RecLook.set(s.key, it); RecLook.save(this) }
-                    page = box
+            val group = RecLook.GROUPS[recGroup]
+            val names = group.options.map { "${it.name} (${it.keys.size})" } + "All in this group (${group.options.sumOf { it.keys.size }})"
+            val pick = android.widget.Spinner(this)
+            pick.adapter = object : android.widget.ArrayAdapter<String>(this, android.R.layout.simple_spinner_item, names) {
+                private fun look(v: View) = (v as TextView).apply { setTextColor(pal.text); textSize = 15f; setPadding(dp(10), dp(10), dp(10), dp(10)); setBackgroundColor(pal.surface) }
+                override fun getView(i: Int, c: View?, p: ViewGroup) = look(super.getView(i, c, p))
+                override fun getDropDownView(i: Int, c: View?, p: ViewGroup) = look(super.getDropDownView(i, c, p))
+            }
+            val at = if (recOpt < 0) names.size - 1 else recOpt.coerceAtMost(group.options.size - 1)
+            pick.setSelection(at, false)
+            pick.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+                override fun onItemSelected(p: android.widget.AdapterView<*>?, v: View?, i: Int, id: Long) {
+                    val o = if (i == names.size - 1) -1 else i
+                    if (o != recOpt) { recOpt = o; fillRecAdvanced(box) }
                 }
-                if (pair.size < perRow) row.addView(View(this), LinearLayout.LayoutParams(0, 0, 1f))
+                override fun onNothingSelected(p: android.widget.AdapterView<*>?) {}
+            }
+            val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            line.addView(small(group.pick + ":").apply { setPadding(dp(2), 0, dp(8), 0) })
+            line.addView(pick, LinearLayout.LayoutParams(0, dp(48), 1f))
+            page.addView(line)
+            val shown = if (recOpt < 0) group.options else listOf(group.options[recOpt.coerceAtMost(group.options.size - 1)])
+            for (o in shown) {
+                if (shown.size > 1) page.addView(small(o.name).apply { setPadding(dp(2), dp(8), 0, 0); setTypeface(typeface, Typeface.BOLD) })
+                for (k in o.keys) {
+                    val s = RecLook.spec(k) ?: continue
+                    lockedSlider(RecLook.shortLabel(s), s.min, s.max, s.step, RecLook[s.key], s.unit) { RecLook.set(s.key, it); RecLook.save(this) }
+                }
             }
             val resets = FlowRow(this)
-            resets.addView(smallButton("↺ This part back to defaults") { RecLook.resetPart(recPart); RecLook.save(this); fillRecAdvanced(box) })
+            resets.addView(smallButton("↺ These dials back to defaults") { RecLook.resetKeys(shown.flatMap { it.keys }); RecLook.save(this); fillRecAdvanced(box) })
             resets.addView(smallButton(if (recResetArmed) "⚠ Tap again: reset ALL numbers and colours" else "↺ Reset all", recResetArmed) {
                 if (recResetArmed) { RecLook.resetAll(); RecLook.save(this); recResetArmed = false; build() } else { recResetArmed = true; fillRecAdvanced(box) }
             })
@@ -613,56 +635,53 @@ class VaultActivity : Activity() {
     }
 
     /**
-     * A slider that starts locked 🔒 so scrolling the page never moves it (raven575 21:46 UTC 12-10: settings changed by
-     * accident while scrolling). Tap the lock (it turns 🔓 green) to slide; one mouse-wheel notch = one [step] (Shift =
-     * 10); the number box takes a typed value on Enter (kept in range). Tap the lock again to lock it.
+     * A dial that starts locked 🔒 so scrolling the page never moves it (raven575 21:46 UTC 12-10), drawn by [DialView]
+     * (Creative HQ-0486; raven575 17:30 UTC 12-11 "change the interface to more dials"). Dials side by side fill a grid
+     * that wraps: two across on the cover screen, more on wider screens. Tap the number to type an exact value.
      */
     private fun lockedSlider(s: String, min: Float, max: Float, step: Float, value: Float, unit: String, set: (Float) -> Unit) {
-        val steps = Math.round((max - min) / step)
-        fun fmt(v: Float) = if (step >= 1f) Math.round(v).toString() else "%.2f".format(v).trimEnd('0').trimEnd('.')
-        var now = value
-        var open = false
-        val group = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(6), 0, 0) }
-        page.addView(group)
-        val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        head.addView(TextView(this).apply { text = s + if (unit.isNotEmpty()) " ($unit)" else ""; textSize = 13f; setTextColor(pal.text) },
-            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        val box = EditText(this).apply {
-            setText(fmt(now)); textSize = 15f; setTextColor(pal.text); setSingleLine(); isEnabled = false; minWidth = dp(72)
-            inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL or android.text.InputType.TYPE_NUMBER_FLAG_SIGNED
-            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_DONE
+        fun fmt(v: Float) = (if (step >= 1f) Math.round(v).toString() else "%.2f".format(v).trimEnd('0').trimEnd('.')) +
+            if (unit.isNotEmpty()) " $unit" else ""
+        val grid = (page.getChildAt(page.childCount - 1) as? FlowRow)?.takeIf { it.tag == DIAL_GRID }
+            ?: FlowRow(this).also { it.tag = DIAL_GRID; page.addView(it) }
+        val cell = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; setPadding(dp(4), dp(4), dp(4), dp(2))
+            background = KeyLook.keyBackground(this@VaultActivity, pal.surface, 0, edge = pal.border, edgeDp = 1)
+            layoutParams = ViewGroup.MarginLayoutParams(dp(DIAL_CELL_DP), ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(dp(3), dp(3), dp(3), dp(3)) }
         }
-        val lock = smallButton("🔒") {}
-        head.addView(box); head.addView(lock)
-        group.addView(head)
-        val bar = SeekBar(this).apply {
-            this.max = steps; progress = Math.round((now - min) / step); isEnabled = false; minimumHeight = dp(48); alpha = 0.45f
+        cell.addView(TextView(this).apply { text = s; textSize = 12f; setTextColor(pal.text); gravity = Gravity.CENTER; maxLines = 2
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO })
+        val num = TextView(this).apply { textSize = 15f; setTypeface(typeface, Typeface.BOLD); setTextColor(pal.text); gravity = Gravity.CENTER
+            minHeight = dp(40); minWidth = dp(72); contentDescription = "Type a number for $s" }
+        val dial = DialView(this, min, max, step, value.coerceIn(min, max), unit, pal, value) { v -> num.text = fmt(v); set(v) }
+        dial.contentDescription = s
+        num.text = fmt(dial.value)
+        num.setOnClickListener {
+            val box = EditText(this).apply {
+                setText(if (step >= 1f) Math.round(dial.value).toString() else "%.2f".format(dial.value)); setSelectAllOnFocus(true)
+                inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL or android.text.InputType.TYPE_NUMBER_FLAG_SIGNED
+            }
+            android.app.AlertDialog.Builder(this).setTitle(s).setMessage("From ${fmt(min)} to ${fmt(max)}").setView(box)
+                .setPositiveButton("Use") { _, _ -> box.text.toString().toFloatOrNull()?.let { dial.setValueFromOutside(it) } }
+                .setNegativeButton("Cancel", null).show()
         }
-        group.addView(bar)
-        fun put(v: Float, fromBar: Boolean) {
-            now = (min + Math.round((v.coerceIn(min, max) - min) / step) * step).coerceIn(min, max)
-            if (!fromBar) bar.progress = Math.round((now - min) / step)
-            box.setText(fmt(now)); set(now)
-        }
-        bar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(sb: SeekBar, p: Int, fromUser: Boolean) { if (fromUser) put(min + p * step, true) }
-            override fun onStartTrackingTouch(sb: SeekBar) {}
-            override fun onStopTrackingTouch(sb: SeekBar) {}
-        })
-        bar.setOnGenericMotionListener { _, e ->
-            if (!open || e.action != android.view.MotionEvent.ACTION_SCROLL) return@setOnGenericMotionListener false
-            val dir = Math.signum(e.getAxisValue(android.view.MotionEvent.AXIS_VSCROLL))
-            val n = if (e.metaState and android.view.KeyEvent.META_SHIFT_ON != 0) 10 else 1
-            put(now + dir * n * step, false); true
-        }
-        box.setOnEditorActionListener { _, _, _ -> box.text.toString().toFloatOrNull()?.let { put(it, false) }; false }
-        lock.setOnClickListener {
-            open = !open
-            bar.isEnabled = open; box.isEnabled = open; bar.alpha = if (open) 1f else 0.45f
-            lock.text = if (open) "🔓" else "🔒"
-            styled(lock, picked = open, size = 13f).apply { setTextColor(if (open) pal.onGood else pal.text); if (open) background =
-                KeyLook.keyBackground(this@VaultActivity, pal.good, 0, edge = pal.text, edgeDp = 2) }
-        }
+        cell.addView(dial); cell.addView(num)
+        grid.addView(cell)
+    }
+
+    /** The note at the top of Settings: how the dials move, for the kind of pointer the phone says it has (raven575 16:41 UTC 12-11). */
+    private fun dialHowTo() {
+        val im = getSystemService(android.hardware.input.InputManager::class.java)
+        val mouse = im?.inputDeviceIds?.any { id -> im.getInputDevice(id)?.let { !it.isVirtual && it.supportsSource(android.view.InputDevice.SOURCE_MOUSE) } == true } == true
+        val touch = packageManager.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)
+        val lines = ArrayList<String>()
+        if (touch || !mouse) lines += "✋ Touch: tap a dial's 🔒 to unlock it. 1 finger swipe = fine and slow. 2 fingers = fast. Right or up = more."
+        if (mouse) lines += "🖱 Mouse: click 🔒 to unlock. Drag = fine. Shift + drag = fast. Wheel = 1 step (Shift = 10)."
+        lines += "Tap a dial's number to type one. Tap 🔓 again to lock it."
+        page.addView(TextView(this).apply {
+            text = lines.joinToString("\n"); textSize = 13f; setTextColor(pal.text); setPadding(dp(12), dp(8), dp(10), dp(8))
+            background = KeyLook.keyBackground(this@VaultActivity, pal.surface, 0, edge = pal.accent, edgeDp = 2)
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(0, dp(4), 0, dp(6)) })
     }
 
     /** Live keyboard previews on this page; each look change redraws them (raven575 21:47 UTC 12-10). */
@@ -1378,6 +1397,8 @@ class VaultActivity : Activity() {
             "space" to listOf("space", "storage"), "trash" to listOf("trash"), "font" to listOf("font"), "icon" to listOf("icon"),
         )
         private const val PICK_PHOTO = 7
+        private const val DIAL_GRID = "dialGrid"
+        private const val DIAL_CELL_DP = 140
         private const val ASK_NOTICE = 31
         private const val SAVE_SETTINGS = 8
         private const val SAVE_SWIPES = 10

@@ -88,6 +88,35 @@ object RecLook {
     val PARTS: List<String> = SPECS.map { it.part }.distinct()
     private val BY_KEY = SPECS.associateBy { it.key }
 
+    /** One dropdown option: the numbers that change the same thing (dial playground, raven575 16:26 UTC 12-11). */
+    class Option(val name: String, val keys: List<String>)
+    /** A kind of setting (a chip) with its dropdown of options. Every one of the 66 numbers is in exactly one option. */
+    class Group(val name: String, val pick: String, val options: List<Option>)
+    val GROUPS = listOf(
+        Group("🎬 Animations", "Animation", listOf(
+            Option("Start (tap to record)", listOf("stMicIn", "stCol", "stBits", "stBitsFrom", "stBitsPk")),
+            Option("Stop: timing", listOf("stHold", "stPlain", "stReady", "stMic")),
+            Option("Stop: mic bounce", listOf("stMicPk", "stMicFrom", "stMicPkK")),
+            Option("Breath and red outline", listOf("breath", "outHi", "outLo", "outW")),
+            Option("Recording light pulse", listOf("recDot", "recLow", "recHigh")),
+            Option("Digits changing each minute", listOf("digitGlow", "digitSwing", "digitGlowTime", "segOut", "segInDelay", "segIn")),
+            Option("5-second lights and time line", listOf("ignite", "hold", "dead", "lineFade")),
+            Option("Cardinal dots and counter colour", listOf("glowPeak", "glowTime", "counterFade")))),
+        Group("📍 Place", "Place", listOf(
+            Option("Ready mic", listOf("rmX", "rmY", "rmS", "rmR", "rmA")),
+            Option("Clock face and recording light", listOf("lcdX", "lcdY", "lcdS", "recX", "recY")),
+            Option("Side mic (wide key)", listOf("sideX", "sideY", "sideS", "sideR")),
+            Option("Mic relief behind the screen", listOf("relief", "relX", "relY", "relS", "relR")))),
+        Group("✨ Detail", "Detail", listOf(
+            Option("Ready mic inner shadow", listOf("shAng", "shDist", "shA", "shTone", "shBlur")),
+            Option("Side mic relief and outline", listOf("sideD", "sideSh", "sideHi", "sideOW", "sideOA", "sideOT")),
+            Option("1-second ticks and screen grain", listOf("tickA", "tickW", "tickL", "lcdNoise")))),
+    )
+    fun spec(key: String): Spec? = BY_KEY[key]
+    /** The label without what the dropdown already says ("Ready mic: size" -> "size", capitalised). */
+    fun shortLabel(s: Spec): String = s.label.substringAfterLast(": ").replaceFirstChar { it.uppercase() }
+    fun resetKeys(keys: List<String>) { keys.forEach { values.remove(it) }; version++ }
+
     /** Colours per theme: key (the red), digits, time line, recording light, red outline. */
     class Colour(val key: String, val label: String, val dark: Int, val light: Int)
     private fun c(hex: String) = (0xFF000000 or hex.removePrefix("#").toLong(16)).toInt()

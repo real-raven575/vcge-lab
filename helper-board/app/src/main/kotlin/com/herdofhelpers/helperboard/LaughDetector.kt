@@ -29,9 +29,12 @@ class LaughDetector(context: Context) {
     /** Why the last listen gave no scores (the audio couldn't be read, or the model refused it), else null. */
     @Volatile var lastProblem: String? = null; private set
 
+    /** The big-laugh score a window needs (Settings "How easily laughs are caught"); giggles need less. */
+    @Volatile var threshold = 0.25f
+
     /** Laugh kind for each window of the PCM byte [range] (after the WAV header) of [audio]. Call off the main thread. */
     @Synchronized
-    fun listen(audio: File, range: LongRange): List<LaughMarks.Kind?> {
+    fun listen(audio: File, range: LongRange, threshold: Float = this.threshold): List<LaughMarks.Kind?> {
         val model = interpreter ?: return emptyList()
         lastProblem = null; lastPeak = 0f
         val pcm = runCatching {
@@ -54,7 +57,7 @@ class LaughDetector(context: Context) {
             runCatching { model.run(input, scores) }.onFailure {
                 lastProblem = "model: ${it.javaClass.simpleName}: ${it.message}".take(120); return out
             }
-            out += LaughMarks.kind(scores[0])
+            out += LaughMarks.kind(scores[0], threshold)
             peak = maxOf(peak, LaughMarks.score(scores[0]))
             lastPeak = peak
             start += HOP
@@ -66,6 +69,7 @@ class LaughDetector(context: Context) {
     companion object {
         const val MODEL = "yamnet.tflite"
         const val WINDOW = 15_600
-        const val HOP = 8_000
+        /** A new window every quarter second, so a short chuckle lands whole in one (was half a second until 12-11). */
+        const val HOP = 4_000
     }
 }

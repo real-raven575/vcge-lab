@@ -32,4 +32,14 @@ class VoiceWaveTest {
         assertEquals(1f, h[5])
         assertEquals(6, w.frames)
     }
+
+    @Test fun meterIsATrueFixedScale() {
+        val w = VoiceWave()
+        w.add(intArrayOf(33, 330, 3300, 32767))
+        val m = w.meter(4)
+        assertEquals(0f, m[0], 0.01f)          // about -60 dB: silent room
+        assertEquals(0.37f, m[1], 0.02f)       // about -40 dB: background noise shows
+        assertEquals(0.74f, m[2], 0.02f)       // about -20 dB: talking
+        assertEquals(1f, m[3], 0.01f)
+    }
 }
