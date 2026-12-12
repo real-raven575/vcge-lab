@@ -55,14 +55,27 @@ class SwipeDecoder(private val keys: Map<Char, Pt>, private val keyWidth: Float,
         // A taught word only wins when it fits this swipe about as well as the best one. (raven575 12-07: "not" and
         // "bit" each taught to the other kept swapping places, whichever key the swipe started on.)
         val pick = taught[ordered[0].lowercase()]?.let { t -> scored.firstOrNull { it.word.equals(t, ignoreCase = true) && it.location <= bestFit + TAUGHT_CLOSE }?.word }
-        return (if (pick != null) listOf(pick) + ordered.filter { it != pick } else ordered).take(max)
+        val first = pick ?: ordered[0]
+        // Same letters, different word ("well" / "we'll", "were" / "we're"): the swipe can't tell them apart, so the
+        // twin is the first choice to tap (raven575's 12-11 log had it 2nd or 3rd, behind "el" and "ere").
+        val firstPlain = WordList.plain(first.lowercase()).replace("'", "")
+        val twins = scored.filter { it.word != first && WordList.plain(it.word.lowercase()).replace("'", "") == firstPlain }
+            .sortedBy { it.rank }.map { it.word }
+        // Rare short words ("tp", "tpp", "ere") filled the choices ahead of the word meant ("to" came 4th, 12-11 log).
+        // They can still be the guess when nothing else fits; words from My words always stay.
+        val mineSet = mine.map { it.lowercase() }.toSet()
+        val rest = ordered.filter { it != first && it !in twins }
+            .filter { w -> w.lowercase() in mineSet || !(w.replace("'", "").length <= 3 && (list.rankOf(w) ?: 0) > RARE_SHORT_RANK) }
+        return (listOf(first) + twins + rest).take(max)
     }
 
     companion object {
         /** How much worse (in key widths, on average along the path) a common word's fit may be and still come first. */
         const val CLOSE = 0.3
         /** How much worse a taught word's fit may be and still come first. */
-        const val TAUGHT_CLOSE = 0.12
+        const val TAUGHT_CLOSE = 0.45
+        /** Short words (3 letters or fewer) rarer than this are left out of the choices: mostly letter strings, not words. */
+        const val RARE_SHORT_RANK = 16_000
         /** Where a word from My words ranks among common words when a swipe fits several. */
         const val MINE_RANK = 3000
         /** The furthest a learned touch offset may move a swipe, in key widths. */

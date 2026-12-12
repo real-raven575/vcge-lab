@@ -325,6 +325,27 @@ class WordsTest {
         assertEquals("not", d.decode(path, max = 6, taught = mapOf("not" to "bit")).first())
     }
 
+    @Test fun swipeChoicesPutTheTwinFirstAndSkipRareShortWords() {
+        val keys = HashMap<Char, Pt>()
+        listOf("qwertyuiop" to 0f, "asdfghjkl" to 25f, "zxcvbnm" to 75f).forEachIndexed { r, (row, off) ->
+            row.forEachIndexed { c, ch -> keys[ch] = Pt(off + c * 100f + 50f, r * 100f + 50f) }
+        }
+        val d = SwipeDecoder(keys, 100f, en)
+        val w = keys['w']!!; val e = keys['e']!!; val l = keys['l']!!; val r = keys['r']!!
+        // 12-11 log: "We'll" and "We're" came 2nd or 3rd, behind "el" and "ere".
+        val well = d.decode(listOf(w, e, l), max = 6)
+        if ("well" in well && "we'll" in well) assertEquals(1, kotlin.math.abs(well.indexOf("well") - well.indexOf("we'll")), "$well")
+        val were = d.decode(listOf(w, e, r, e), max = 6)
+        if ("were" in were && "we're" in were) assertEquals(1, kotlin.math.abs(were.indexOf("were") - were.indexOf("we're")), "$were")
+        // 12-11 log: "to" came 4th behind "tip", "tp" and "tpp" when the swipe ran past o.
+        val t = keys['t']!!; val o = keys['o']!!
+        val to = d.decode(listOf(t, o, Pt(o.x + 80f, o.y)), max = 6)
+        for (junk in listOf("tp", "tpp")) assertTrue(junk !in to.drop(1), "$to")
+        assertTrue("to" in to.take(4), "$to")
+        // Once "to" was picked over the guess, it wins even when the swipe ran most of the way to p.
+        assertEquals("to", d.decode(listOf(t, o, Pt(o.x + 80f, o.y)), max = 6, taught = mapOf(to.first() to "to")).first())
+    }
+
     @Test fun aLearnedTouchOffsetMovesTheSwipeBackOntoItsKeys() {
         val keys = HashMap<Char, Pt>()
         listOf("qwertyuiop" to 0f, "asdfghjkl" to 25f, "zxcvbnm" to 75f).forEachIndexed { r, (row, off) ->

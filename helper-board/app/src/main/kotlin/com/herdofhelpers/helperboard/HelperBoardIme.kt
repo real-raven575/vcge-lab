@@ -1816,7 +1816,11 @@ class HelperBoardIme : InputMethodService() {
             ic.deleteSurroundingText(swiped.length, 0); ic.commitText(with, 1); if (logSwipes()) swipeLog.picked(with, choice)
             learnSwipe(with)
             // Remember the pick, so the same swipe offers this word first next time (never in private boxes).
-            if (!policy.isPrivate) prefs.swipeTaught = (prefs.swipeTaught - swiped.lowercase()) + (swiped.lowercase() to with.lowercase())
+            // A pick undoes the opposite one ("not" taught as "bit" and "bit" as "not" kept swapping, 12-07).
+            if (!policy.isPrivate) {
+                val s = swiped.lowercase(); val w = with.lowercase()
+                prefs.swipeTaught = prefs.swipeTaught.filterNot { (k, v) -> k == s || (k == w && v == s) } + (s to w)
+            }
         }
         // The picked word is now the swiped word: a letter typed next still starts a new word (raven575 12-08).
         lastSwiped = if (before == swiped) with else null; swipeAlternatives = emptyList()
