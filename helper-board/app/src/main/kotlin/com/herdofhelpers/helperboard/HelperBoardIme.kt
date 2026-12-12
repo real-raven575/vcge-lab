@@ -207,12 +207,12 @@ class HelperBoardIme : InputMethodService() {
     /**
      * Creative's Keycap Buddy art for a note (HQ-0494, 12-12), or null to keep the emoji. 📖 re-reading loops,
      * ✅ draws its crayon check once (a redraw shows the still), 🚫 is the no-text icon. Removed animations in the
-     * phone's settings always get the still. Picks are Creative's v1 defaults until raven575 chooses on their page.
+     * phone's settings always get the still. v2 (HQ-0495): raven575 picked the magnifier; check = chalk erase (Crayon's lean) until raven575 picks A or B.
      */
     private fun noticeArt(t: Toast): Int? {
         val key = when {
-            t.text.startsWith("📖") -> "reading_scan"
-            t.text.startsWith("✅") -> "check_fade"
+            t.text.startsWith("📖") -> "reading_glass_v2"
+            t.text.startsWith("✅") -> "check_chalk_v2"
             t.text.startsWith("🚫") -> "icon_notext"
             else -> return null
         }
