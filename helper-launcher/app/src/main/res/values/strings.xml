@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Helper Launcher</string>
+    <string name="settings_title">Helper Launcher settings</string>
+    <string name="easy_picker_title">What do you want on your home screen?</string>
+</resources>

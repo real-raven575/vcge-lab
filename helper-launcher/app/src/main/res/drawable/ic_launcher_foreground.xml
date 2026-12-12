@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Placeholder icon drawn by us: a house with four tiles (home screen + add-ons). Team Creative will replace it. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FFFFFF" android:pathData="M54,26 L82,50 L76,50 L76,80 L32,80 L32,50 L26,50 Z" />
+    <path android:fillColor="#E6261F" android:pathData="M40,54h12v10h-12z" />
+    <path android:fillColor="#00A05A" android:pathData="M56,54h12v10h-12z" />
+    <path android:fillColor="#FFB400" android:pathData="M40,66h12v10h-12z" />
+    <path android:fillColor="#0A5CFF" android:pathData="M56,66h12v10h-12z" />
+</vector>

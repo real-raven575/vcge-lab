@@ -1,0 +1,119 @@
+#!/usr/bin/env bash
+# Smoke test on an emulator: install Helper Launcher, make it the home app, press Home, walk the welcome, Full,
+# All apps, Easy and Settings screens, and fail if the app crashed or a screen did not show. Screenshots go to $2.
+set -euo pipefail
+APK="$1"
+SHOTS="${2:-shots}"
+PKG=com.herdofhelpers.helperlauncher.proto
+HOME_ACT="$PKG/com.herdofhelpers.helperlauncher.HomeActivity"
+mkdir -p "$SHOTS"
+# On any failure: what crashed, what the app logged, and what Android did with the taps.
+diagnose() {
+  echo "--- focused window ---"; adb shell dumpsys window | tr -d '\r' | grep -E "mCurrentFocus|mFocusedApp" || true
+  echo "--- crash buffer ---"; adb logcat -d -b crash | tail -60 || true
+  echo "--- app and system log ---"
+  adb logcat -d | grep -v AppsFilter | grep -iE "HLTEST|helperlauncher|AndroidRuntime|InputDispatcher|ActivityTaskManager" | tail -80 || true
+  shot fail-screen
+}
+trap diagnose ERR
+
+step() { echo; echo "=== $* ==="; }
+shot() { adb exec-out screencap -p > "$SHOTS/$1.png" || true; }
+screen_xml() { adb shell uiautomator dump /sdcard/ui.xml >/dev/null; adb shell cat /sdcard/ui.xml | tr -d '\r'; }
+# Fails unless some text or description on screen contains $1.
+expect() {
+  for i in 1 2 3 4 5; do
+    local xml; xml=$(screen_xml)
+    if grep -q -- "$1" <<<"$xml"; then echo "OK: on screen: $1"; return 0; fi
+    sleep 2
+  done
+  echo "::error::Not on screen: $1"; diagnose; screen_xml | tr '>' '\n' | grep -oE '(text|content-desc)="[^"]+"' | head -40; exit 1
+}
+# Android drops a tap sent before the window has input focus (both failed runs on PR #99 lost the very first tap
+# after Home, with no click logged by the app). Wait until a Helper Launcher window is focused before tapping.
+wait_focus() {
+  local f=""
+  for i in $(seq 1 20); do
+    f=$(adb shell dumpsys window | tr -d '\r' | grep -m1 "mCurrentFocus" || true)
+    if grep -q "helperlauncher" <<<"$f"; then return 0; fi
+    sleep 1
+  done
+  echo "Focused window is not Helper Launcher: $f"
+}
+# Taps the middle of the first element whose text or description contains $1.
+tap() {
+  wait_focus
+  local b
+  local xml; xml=$(screen_xml)
+  b=$(tr '>' '\n' <<<"$xml" | grep -E "(text|content-desc)=\"[^\"]*$1" | head -1 \
+    | grep -o 'bounds="\[[0-9]*,[0-9]*\]\[[0-9]*,[0-9]*\]"' | tr -c '0-9\n' ' ' || true)
+  read -r X1 Y1 X2 Y2 <<<"$b"
+  [[ -n "${Y2:-}" ]] || { echo "::error::Nothing to tap for: $1"; diagnose; exit 1; }
+  echo "tap \"$1\" at $(((X1+X2)/2)),$(((Y1+Y2)/2))"
+  adb shell input tap $(((X1+X2)/2)) $(((Y1+Y2)/2))
+}
+no_crash() {
+  local crashes; crashes=$(adb logcat -d -b crash || true)
+  if grep -q "$PKG" <<<"$crashes"; then
+    echo "::error::Helper Launcher crashed"; diagnose; exit 1
+  fi
+}
+
+step "1 of 7: install"
+adb install -r -g "$APK"
+adb logcat -c; adb logcat -b crash -c || true
+
+step "2 of 7: make Helper Launcher the home app and press Home"
+adb shell cmd role add-role-holder android.app.role.HOME "$PKG" 0 || adb shell cmd package set-home-activity "$HOME_ACT"
+sleep 2
+adb shell input keyevent KEYCODE_HOME
+sleep 3
+TOP=$(adb shell dumpsys activity activities | tr -d '\r' | grep -E "topResumedActivity|mResumedActivity" || true)
+echo "$TOP"
+grep -q "HomeActivity" <<<"$TOP"
+expect "Welcome to Helper Launcher"
+shot 1-welcome
+no_crash
+
+step "3 of 7: choose Full, like a person would"
+tap "Full: all my apps"
+sleep 2
+expect "All apps"
+shot 2-full-home
+no_crash
+
+step "4 of 7: open All apps and search"
+tap "All apps"
+sleep 2
+expect "Search apps"
+shot 3-all-apps
+tap "Search apps"
+sleep 1
+adb shell input text "set"
+sleep 2
+expect "Settings"
+shot 4-search
+no_crash
+
+step "5 of 7: Home closes the drawer"
+adb shell input keyevent KEYCODE_HOME
+sleep 2
+expect "Good "
+no_crash
+
+step "6 of 7: Easy preview (big buttons)"
+adb shell am start -W -n "$HOME_ACT" --es previewMode easy
+sleep 2
+expect "Phone"
+shot 5-easy-home
+no_crash
+
+step "7 of 7: Settings open locked"
+tap "Settings"
+sleep 2
+expect "Locked: hold here to unlock"
+# raven575's phone showed the mouse note on a touch screen (12-12); a touch screen must get the touch note.
+expect "Touch: tap a setting"
+shot 6-settings-locked
+no_crash
+echo; echo "Smoke test passed."
