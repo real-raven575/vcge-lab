@@ -44,6 +44,10 @@ class VaultActivity : Activity() {
     private lateinit var page: LinearLayout
     /** The scrolling page itself: title on top, then the cards in one column (phone) or two (wide screens). */
     private lateinit var root: LinearLayout
+    private lateinit var bar: LinearLayout
+    /** The live preview pinned in [bar] while a look dial is open; null when this page has no preview. */
+    private var pinnedPreview: LinearLayout? = null
+    private var openDials = 0
     private var columns: List<LinearLayout> = emptyList()
     private var cardCount = 0
     /** While only the Take Vault is redrawn, its cards go here instead of into a column. */
@@ -63,25 +67,35 @@ class VaultActivity : Activity() {
         if (savedInstanceState == null && !intent.hasExtra(EXTRA_OPEN)) opened.edit().remove(PANE).apply()
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            val p = dp(16); setPadding(p, p, p, p)
+            // narrow screens (cover screen) keep less edge so two dials fit side by side
+            val p = dp(if (resources.configuration.screenWidthDp < 400) 10 else 16); setPadding(p, p, p, p)
         }
         page = root
         // Android 15 draws apps edge to edge, so adjustResize no longer shrinks the page for the keyboard
         // (raven575 11-23 phone shots: the test box sat under the keyboard). Pad the page by the keyboard
         // and system bars ourselves; the focused box then scrolls into view above the keys.
-        setContentView(ScrollView(this).apply {
+        // A bar pinned above the page (raven575 20:43 UTC 12-12): the "Go to" menu to move between parts, and a live
+        // preview that stays in sight while a look dial is turning. The page scrolls under it.
+        bar = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(10), dp(4), dp(10), dp(4)) }
+        val sv = ScrollView(this)
+        val outer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        outer.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        outer.addView(sv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        if (android.os.Build.VERSION.SDK_INT >= 30) outer.setOnApplyWindowInsetsListener { v, insets ->
+            val t = android.view.WindowInsets.Type.ime() or android.view.WindowInsets.Type.systemBars()
+            val i = insets.getInsets(t)
+            v.setPadding(i.left, i.top, i.right, 0)
+            sv.setPadding(0, 0, 0, i.bottom)
+            sv.post { showFocused() }
+            insets
+        }
+        setContentView(outer)
+        sv.apply {
             addView(root)
-            if (android.os.Build.VERSION.SDK_INT >= 30) setOnApplyWindowInsetsListener { v, insets ->
-                val t = android.view.WindowInsets.Type.ime() or android.view.WindowInsets.Type.systemBars()
-                val i = insets.getInsets(t)
-                v.setPadding(i.left, i.top, i.right, i.bottom)
-                v.post { showFocused() }
-                insets
-            }
             addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> post { fitPanes() } }
             // Tapping another box while the keyboard is already up: bring that one into view too.
             viewTreeObserver.addOnGlobalFocusChangeListener { _, _ -> post { showFocused() } }
-        })
+        }
     }
 
     /**
@@ -173,6 +187,7 @@ class VaultActivity : Activity() {
         text("Types what you meant. Keeps what you said. Never goes online. (Prototype ${versionName()})")
         dialHowTo()
         searchBox()
+        root.post { buildBar() }
         // Phone: one column of cards, tap a heading to open it. Wide screen (inner screen, tablet): a list on the
         // left and the picked part on the right, which stays still instead of two columns jumping (CRTV-0119).
         val wide = resources.configuration.screenWidthDp >= 600
@@ -690,12 +705,11 @@ class VaultActivity : Activity() {
     private fun lockedSlider(s: String, min: Float, max: Float, step: Float, value: Float, unit: String, set: (Float) -> Unit) {
         fun fmt(v: Float) = (if (step >= 1f) Math.round(v).toString() else "%.2f".format(v).trimEnd('0').trimEnd('.')) +
             if (unit.isNotEmpty()) " $unit" else ""
-        val grid = (page.getChildAt(page.childCount - 1) as? FlowRow)?.takeIf { it.tag == DIAL_GRID }
-            ?: FlowRow(this).also { it.tag = DIAL_GRID; page.addView(it) }
+        val grid = (page.getChildAt(page.childCount - 1) as? DialGrid)
+            ?: DialGrid(this).also { page.addView(it, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(0, dp(3), 0, dp(3)) }) }
         val cell = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; setPadding(dp(4), dp(4), dp(4), dp(2))
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; setPadding(dp(2), dp(4), dp(2), dp(2))
             background = KeyLook.keyBackground(this@VaultActivity, pal.surface, 0, edge = pal.border, edgeDp = 1)
-            layoutParams = ViewGroup.MarginLayoutParams(dp(DIAL_CELL_DP), ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(dp(3), dp(3), dp(3), dp(3)) }
         }
         cell.addView(TextView(this).apply { text = s; textSize = 12f; setTextColor(pal.text); gravity = Gravity.CENTER; maxLines = 2
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO })
@@ -703,6 +717,7 @@ class VaultActivity : Activity() {
             minHeight = dp(40); minWidth = dp(72); contentDescription = "Type a number for $s" }
         val dial = DialView(this, min, max, step, value.coerceIn(min, max), unit, pal, value) { v -> num.text = fmt(v); set(v) }
         dial.contentDescription = s
+        dial.onLock = { o -> dialOpened(dial, o) }
         num.text = fmt(dial.value)
         num.setOnClickListener {
             val box = EditText(this).apply {
@@ -715,6 +730,62 @@ class VaultActivity : Activity() {
         }
         cell.addView(dial); cell.addView(num)
         grid.addView(cell)
+    }
+
+    /** The pinned bar: on a phone, "☰ Go to" opens a drop-down of every part; a picked part opens and scrolls into view. */
+    private fun buildBar() {
+        bar.removeAllViews(); bar.setBackgroundColor(pal.bg)
+        pinnedPreview = null; openDials = 0
+        if (paneList == null && cards.isNotEmpty()) {
+            val go = styled(Button(this)).apply {
+                text = "☰  Go to a part of Settings"; minHeight = dp(48)
+                contentDescription = "Go to a part of Settings"
+                setOnClickListener { v ->
+                    val menu = android.widget.PopupMenu(this@VaultActivity, v)
+                    cards.forEachIndexed { i, c -> menu.menu.add(0, i, i, c.title) }
+                    menu.setOnMenuItemClickListener { item -> cards.getOrNull(item.itemId)?.let { goTo(it) }; true }
+                    menu.show()
+                }
+            }
+            bar.addView(go, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+        if (lookPreviews.isNotEmpty()) {
+            val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(4), dp(4), dp(4), dp(4)); visibility = View.GONE }
+            bar.addView(box, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            pinnedPreview = box
+        }
+    }
+
+    /** Opens [c] (closing nothing else) and scrolls the page so its heading is at the top. */
+    private fun goTo(c: Card) {
+        if (query.isNotEmpty()) return
+        c.open = true; c.body.visibility = View.VISIBLE; c.summary.visibility = View.GONE
+        c.head.text = "▾  " + c.title
+        opened.edit().putBoolean(c.key, true).apply()
+        val sv = root.parent as? ScrollView ?: return
+        sv.post {
+            var y = 0; var v: View? = c.view
+            while (v != null && v !== root) { y += v.top; v = v.parent as? View }
+            sv.smoothScrollTo(0, y + root.top)
+        }
+    }
+
+    /**
+     * While a dial in a part with a live preview is unlocked, the preview is pinned above the page so the change is
+     * always in sight, even when the part's own preview has scrolled away (raven575 20:43 UTC 12-12).
+     */
+    private fun dialOpened(dial: View, open: Boolean) {
+        val pin = pinnedPreview ?: return
+        val card = cards.firstOrNull { isInside(dial, it.view) } ?: return
+        if (lookPreviews.none { isInside(it, card.view) }) return
+        openDials = (openDials + if (open) 1 else -1).coerceAtLeast(0)
+        if (openDials > 0) { paintPreview(pin); pin.visibility = View.VISIBLE } else { pin.visibility = View.GONE; pin.removeAllViews() }
+    }
+
+    private fun isInside(v: View, parent: View): Boolean {
+        var p: View? = v
+        while (p != null) { if (p === parent) return true; p = p.parent as? View }
+        return false
     }
 
     /** The note at the top of Settings: how the dials move, for the kind of pointer the phone says it has (raven575 16:41 UTC 12-11). */
@@ -744,7 +815,7 @@ class VaultActivity : Activity() {
         paintPreview(box)
     }
 
-    private fun refreshLookPreviews() { for (b in lookPreviews) paintPreview(b) }
+    private fun refreshLookPreviews() { for (b in lookPreviews) paintPreview(b); pinnedPreview?.takeIf { it.visibility == View.VISIBLE }?.let { paintPreview(it) } }
 
     private fun paintPreview(box: LinearLayout) {
         box.removeAllViews()
@@ -1257,7 +1328,7 @@ class VaultActivity : Activity() {
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = KeyLook.keyBackground(this@VaultActivity, pal.surface, 0, edge = pal.border)
-            val p = dp(14); setPadding(p, dp(4), p, dp(10))
+            val p = dp(if (resources.configuration.screenWidthDp < 400) 10 else 14); setPadding(p, dp(4), p, dp(10))
         }
         val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val isOpen = wideMode || openAll || forceOpen == key || opened.getBoolean(key, key.startsWith("⭐") || key == SET_UP)
@@ -1463,8 +1534,6 @@ class VaultActivity : Activity() {
             "space" to listOf("space", "storage"), "trash" to listOf("trash"), "font" to listOf("font"), "icon" to listOf("icon"),
         )
         private const val PICK_PHOTO = 7
-        private const val DIAL_GRID = "dialGrid"
-        private const val DIAL_CELL_DP = 150
         private const val ASK_NOTICE = 31
         private const val SAVE_SETTINGS = 8
         private const val SAVE_SWIPES = 10

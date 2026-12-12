@@ -4,8 +4,12 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.DashPathEffect
+import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.RadialGradient
 import android.graphics.RectF
+import android.graphics.Shader
+import android.graphics.Typeface
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioManager
@@ -72,7 +76,9 @@ class DialView(
     private val jumpR get() = max((90 + 12) * k, fineR + 0.35f * (coarseR - fineR))
     private val boxDp get() = max(sizeDp, 2 * coarseR)
 
-    override fun onMeasure(w: Int, h: Int) { val s = (boxDp * d).roundToInt(); setMeasuredDimension(resolveSize(s, w), resolveSize(s, h)) }
+    // A narrow cell can trim the touch box (never the drawing): the box stays square and inside the cell, so it
+    // never reaches a neighbour (spec 2).
+    override fun onMeasure(w: Int, h: Int) { val s = resolveSize((boxDp * d).roundToInt(), w); setMeasuredDimension(s, resolveSize(s, h)) }
 
     fun setOpen(o: Boolean) { if (o == open) return; open = o; lockAnimStart = SystemClock.uptimeMillis(); onLock?.invoke(o); announce(); invalidate() }
     fun setValueFromOutside(v: Float) { raw = v.coerceIn(min, max); put(raw, feel = false) }
@@ -97,53 +103,79 @@ class DialView(
         val u = k * d                                   // one spec unit in px
         val sat = if (open) 1f else 0.45f
         fun col(x: Int) = if (open) x else DialColours.desaturate(x, sat)
-        p.pathEffect = null; p.shader = null
-        // plate
-        p.style = Paint.Style.FILL; p.color = col(colours.plate); c.drawCircle(cx, cy, 136 * u, p)
-        p.style = Paint.Style.STROKE; p.strokeWidth = 2 * u; p.color = col(colours.rim); c.drawCircle(cx, cy, 135 * u, p)
-        // enamel scale band + ticks (270°, 7:30 to 4:30)
-        val bandR = 112 * u
-        p.strokeWidth = 10 * u; p.strokeCap = Paint.Cap.BUTT
-        oval.set(cx - bandR, cy - bandR, cx + bandR, cy + bandR)
-        val n = colours.enamel.size
-        for (i in 0 until n) { p.color = col(colours.enamel[i]); c.drawArc(oval, Math.toDegrees(A0.toDouble()).toFloat() + 270f * i / n, 270f / n + 0.5f, false, p) }
-        p.strokeWidth = max(1f, 1.4f * u); p.color = col(colours.ink)
-        for (i in 0..40) {
-            val a = A0 + SW * i / 40f; val long = i % 4 == 0
-            val r0 = 108 * u; val r1 = (if (long) 121 else 116) * u
+        p.pathEffect = null; p.shader = null; p.strokeCap = Paint.Cap.BUTT
+        val m1 = col(colours.metalHi); val m2 = col(colours.plate); val m3 = col(colours.metalLo)
+        val grey = Color.rgb(0x8C, 0x8F, 0x91)
+        val acc = if (open) colours.pointer else grey; val fineC = if (open) colours.fine else grey
+        // plate: domed metal (light from upper left) with a lit top rim and shaded bottom rim
+        p.style = Paint.Style.FILL; p.shader = face(cx, cy, 134 * u, m1, m2, m3); c.drawCircle(cx, cy, 134 * u, p); p.shader = null
+        rim(c, cx, cy, 133.5f * u, 2.5f * u)
+        // Herd enamel: the scale filled in crayon colours (dim while locked)
+        val inlayR = 113 * u
+        oval.set(cx - inlayR, cy - inlayR, cx + inlayR, cy + inlayR)
+        p.style = Paint.Style.STROKE; p.strokeWidth = 10 * u
+        val n = colours.enamel.size; val gap = Math.toDegrees(0.01).toFloat()
+        for (i in 0 until n) {
+            p.color = col(colours.enamel[i]); if (!open) p.alpha = 115
+            c.drawArc(oval, Math.toDegrees(A0.toDouble()).toFloat() + 270f * i / n + gap, 270f / n - 2 * gap, false, p)
+        }
+        p.alpha = 255
+        // engraved ticks: a dark cut with a light lip just under it; big at each number, mid at halves
+        p.strokeCap = Paint.Cap.ROUND
+        for (i in 0..60) {
+            val a = A0 + SW * i / 60f; val big = i % 10 == 0; val mid = i % 5 == 0
+            val r0 = 108 * u; val r1 = (108 + if (big) 10 else if (mid) 7 else 4) * u
+            p.strokeWidth = (if (big) 2.2f else 1.2f) * u
+            p.color = Color.argb(89, 255, 255, 255)
+            c.drawLine(cx + r0 * cos(a), cy + r0 * sin(a) + 0.8f * u, cx + r1 * cos(a), cy + r1 * sin(a) + 0.8f * u, p)
+            p.color = col(colours.ink); p.alpha = if (big) 242 else 153
             c.drawLine(cx + r0 * cos(a), cy + r0 * sin(a), cx + r1 * cos(a), cy + r1 * sin(a), p)
         }
-        // numbers (fewer when small; text never below readable)
-        p.style = Paint.Style.FILL; p.textAlign = Paint.Align.CENTER
-        p.textSize = 11 * u * max(1f, 0.75f / k); p.color = col(colours.ink)
-        val marks = if (sizeDp < 200) listOf(0, 3, 6) else (0..10).toList()
-        for (i in marks) { if (sizeDp >= 200 && i % 1 != 0) continue
-            val f = if (sizeDp < 200) i / 6f else i / 10f
-            val a = A0 + SW * f; val r = 126 * u
-            if (sizeDp < 200 || i % 2 == 0) c.drawText(fmtShort(min + span * f), cx + r * cos(a), cy + r * sin(a) + p.textSize / 3, p) }
-        // value trail (dashed while locked) + default ◆
+        p.alpha = 255
+        // numbers (bold, engraved colour); fewer when small, text never below readable
+        val big = max(1f, 0.75f / k)
+        p.style = Paint.Style.FILL; p.textAlign = Paint.Align.CENTER; p.typeface = Typeface.DEFAULT_BOLD
+        p.textSize = 13 * u * big; p.color = col(colours.ink)
+        for (i in if (sizeDp < 200) listOf(0, 3, 6) else (0..6).toList()) {
+            val a = A0 + SW * i / 6f; val r = (124 - (big - 1) * 4) * u
+            c.drawText(fmtShort(min + span * i / 6f), cx + r * cos(a), cy + r * sin(a) + 4.5f * u * big, p)
+        }
+        // value trail just inside the scale (dashed while locked) over a faint groove, + default ◆
         val trailR = 103 * u
         oval.set(cx - trailR, cy - trailR, cx + trailR, cy + trailR)
-        p.style = Paint.Style.STROKE; p.strokeWidth = 3.5f * u; p.strokeCap = Paint.Cap.ROUND; p.color = col(colours.pointer)
-        p.pathEffect = if (open) null else DashPathEffect(floatArrayOf(4 * u, 5 * u), 0f)
+        p.style = Paint.Style.STROKE; p.strokeWidth = 5 * u
+        p.color = Color.argb(46, 0, 0, 0); c.drawArc(oval, Math.toDegrees(A0.toDouble()).toFloat(), 270f, false, p)
+        p.color = acc; p.pathEffect = if (open) null else DashPathEffect(floatArrayOf(3 * u, 5 * u), 0f)
         val sweep = 270f * frac(value)
         if (sweep > 0.5f) c.drawArc(oval, Math.toDegrees(A0.toDouble()).toFloat(), sweep, false, p)
         p.pathEffect = null
         val ad = angOf(def); val dx = cx + trailR * cos(ad); val dy = cy + trailR * sin(ad)
-        p.style = Paint.Style.FILL; p.color = col(colours.ink)
-        c.save(); c.rotate(45f, dx, dy); c.drawRect(dx - 3.5f * u, dy - 3.5f * u, dx + 3.5f * u, dy + 3.5f * u, p); c.restore()
-        // outer knob (coarse): knurled edge turns with the value, notch marks it
+        c.save(); c.rotate(45f, dx, dy)
+        p.style = Paint.Style.FILL; p.color = m1; c.drawRect(dx - 4 * u, dy - 4 * u, dx + 4 * u, dy + 4 * u, p)
+        p.style = Paint.Style.STROKE; p.strokeWidth = 1.5f * u; p.color = col(colours.ink); c.drawRect(dx - 4 * u, dy - 4 * u, dx + 4 * u, dy + 4 * u, p)
+        c.restore()
+        // outer knob (coarse): shadow, brushed metal, knurled grip that turns with the value, pointer notch
         val av = angOf(value)
-        knob(c, cx, cy, 90 * u, 92 * u, 100 * u, av, 48, col(colours.metalHi), col(colours.metalLo))
-        p.style = Paint.Style.STROKE; p.strokeWidth = 3 * u; p.color = col(colours.pointer)
-        c.drawLine(cx + 80 * u * cos(av), cy + 80 * u * sin(av), cx + 100 * u * cos(av), cy + 100 * u * sin(av), p)
-        // inner knob (fine): turns 10× faster, marker dot in the complementary colour
+        shadow(c, cx, cy, 101 * u, 2 * u, 71)
+        p.style = Paint.Style.FILL; p.shader = brushed(cx, cy, 100 * u, m1, m2, m3); c.drawCircle(cx, cy, 100 * u, p); p.shader = null
+        knurl(c, cx, cy, 92 * u, 100 * u, 72, av, m1, m3, u)
+        rim(c, cx, cy, 100 * u, 1.5f * u)
+        p.style = Paint.Style.STROKE; p.strokeCap = Paint.Cap.ROUND; p.strokeWidth = (if (open) 7 else 5) * u; p.color = acc
+        c.drawLine(cx + 81 * u * cos(av), cy + 81 * u * sin(av), cx + 100 * u * cos(av), cy + 100 * u * sin(av), p)
+        // inner knob (fine): smaller, finer knurl, turns 10× faster, marker dot in the complementary colour
         val ai = A0 + SW * frac(value) * 10f
-        knob(c, cx, cy, 64 * u, 67 * u, 74 * u, ai, 36, col(colours.metalLo), col(colours.metalHi))
-        p.style = Paint.Style.FILL; p.color = col(colours.fine); c.drawCircle(cx + 58 * u * cos(ai), cy + 58 * u * sin(ai), 4 * u, p)
-        // centre cap: number, "seconds", padlock
-        p.color = col(colours.cap); c.drawCircle(cx, cy, 44 * u, p)
-        p.style = Paint.Style.STROKE; p.strokeWidth = 1.5f * u; p.color = col(colours.rim); c.drawCircle(cx, cy, 44 * u, p)
+        shadow(c, cx, cy, 75 * u, 2 * u, 77)
+        p.style = Paint.Style.FILL; p.shader = face(cx, cy, 74 * u, m1, m2, m3); c.drawCircle(cx, cy, 74 * u, p); p.shader = null
+        knurl(c, cx, cy, 67 * u, 74 * u, 60, ai, m1, m3, u)
+        rim(c, cx, cy, 74 * u, 1.5f * u)
+        val fr = (if (open) 6.5f else 5f) * u; val fx = cx + 61 * u * cos(ai); val fy = cy + 61 * u * sin(ai)
+        p.style = Paint.Style.FILL; p.color = fineC; c.drawCircle(fx, fy, fr, p)
+        p.style = Paint.Style.STROKE; p.strokeWidth = 1.5f * u; p.color = m1; c.drawCircle(fx, fy, fr, p)
+        // centre cap: shadow, domed cap, ring in the accent colour while open
+        shadow(c, cx, cy, 45 * u, 2 * u, 77)
+        p.style = Paint.Style.FILL; p.shader = capShader(cx, cy, 44 * u, m1, col(colours.cap), m3); c.drawCircle(cx, cy, 44 * u, p); p.shader = null
+        p.style = Paint.Style.STROKE; p.strokeWidth = (if (open) 3f else 1.5f) * u; p.color = if (open) colours.pointer else m3; c.drawCircle(cx, cy, 44 * u, p)
+        p.strokeCap = Paint.Cap.BUTT
         val now = SystemClock.uptimeMillis()
         if (holdStart > 0) {   // gold ring fills while holding
             val t = ((now - holdStart) / HOLD_MS.toFloat()).coerceIn(0f, 1f)
@@ -155,10 +187,11 @@ class DialView(
             val ja = angOf(jumpTo); p.color = GOLD; p.style = Paint.Style.STROKE; p.strokeWidth = 3 * u
             c.drawCircle(cx + 112 * u * cos(ja), cy + 112 * u * sin(ja), 8 * u * t, p); postInvalidateOnAnimation()
         }
-        p.style = Paint.Style.FILL; p.color = colours.capInk; p.textAlign = Paint.Align.CENTER
-        p.textSize = 15 * u * max(1f, 0.75f / k)
-        c.drawText(fmtShort(value), cx, cy + 10 * u, p)
-        if (sizeDp >= 160 && unit.isNotEmpty()) { p.textSize = 8 * u; c.drawText(unitWord(), cx, cy + 22 * u, p) }
+        p.style = Paint.Style.FILL; p.color = colours.capInk; p.textAlign = Paint.Align.CENTER; p.typeface = Typeface.DEFAULT_BOLD
+        p.textSize = minOf(30f, 22 * max(1f, 0.7f / k)) * u
+        c.drawText(fmtShort(value), cx, cy + (if (sizeDp < 160) 20 else 16) * u, p)
+        p.typeface = Typeface.DEFAULT
+        if (sizeDp >= 160 && unit.isNotEmpty()) { p.textSize = 9.5f * u; p.alpha = 204; c.drawText(unitWord(), cx, cy + 29 * u, p); p.alpha = 255 }
         padlock(c, cx, cy - 18 * u * max(1f, 0.75f / k), u * max(1f, 0.75f / k), now)
         // unlock flash
         val la = now - lockAnimStart
@@ -176,15 +209,33 @@ class DialView(
         }
     }
 
-    private fun knob(c: Canvas, cx: Float, cy: Float, ring: Float, k0: Float, k1: Float, turn: Float, teeth: Int, hi: Int, lo: Int) {
-        p.style = Paint.Style.FILL; p.color = HerdTheme.blend(hi, lo, 0.35); c.drawCircle(cx, cy, k1, p)
-        p.style = Paint.Style.STROKE; p.strokeWidth = max(1f, (k1 - k0) * 0.45f)
+    // Shaders copied from Creative's v3.3 page: "face" (domed, lit upper left), "brush" (diagonal brushed bands),
+    // "cap" (domed cap), and a rim that is lit on top and shaded underneath.
+    private fun face(cx: Float, cy: Float, r: Float, m1: Int, m2: Int, m3: Int) =
+        RadialGradient(cx - r + 0.76f * r, cy - r + 0.60f * r, 1.6f * r, intArrayOf(m1, m2, m3), floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
+    private fun brushed(cx: Float, cy: Float, r: Float, m1: Int, m2: Int, m3: Int) =
+        LinearGradient(cx - r, cy - r, cx + r, cy + r, intArrayOf(m1, m3, m1, m2, m3), floatArrayOf(0f, 0.28f, 0.5f, 0.72f, 1f), Shader.TileMode.CLAMP)
+    private fun capShader(cx: Float, cy: Float, r: Float, m1: Int, cap: Int, m3: Int) =
+        RadialGradient(cx - r + 0.8f * r, cy - r + 0.64f * r, 1.5f * r, intArrayOf(Color.argb(140, Color.red(m1), Color.green(m1), Color.blue(m1)), cap, m3), floatArrayOf(0f, 0.6f, 1f), Shader.TileMode.CLAMP)
+    private fun rim(c: Canvas, cx: Float, cy: Float, r: Float, w: Float) {
+        p.style = Paint.Style.STROKE; p.strokeWidth = w
+        p.shader = LinearGradient(cx, cy - r, cx, cy + r, intArrayOf(Color.argb(217, 255, 255, 255), Color.argb(0, 255, 255, 255), Color.argb(115, 0, 0, 0)), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
+        c.drawCircle(cx, cy, r, p); p.shader = null
+    }
+    private fun shadow(c: Canvas, cx: Float, cy: Float, r: Float, dy: Float, alpha: Int) {
+        p.style = Paint.Style.FILL; p.color = Color.argb(alpha, 0, 0, 0); c.drawCircle(cx, cy + dy, r, p)
+    }
+    /** Knurled grip: many short ridges, a light one then a dark one, that turn with the knob. */
+    private fun knurl(c: Canvas, cx: Float, cy: Float, r0: Float, r1: Float, teeth: Int, turn: Float, lt: Int, dk: Int, u: Float) {
+        p.style = Paint.Style.STROKE; p.strokeWidth = max(0.6f, 1.6f * u); p.strokeCap = Paint.Cap.BUTT
+        val half = (PI / teeth).toFloat()
         for (i in 0 until teeth) {
             val a = turn + (2 * PI * i / teeth).toFloat()
-            p.color = if (i % 2 == 0) hi else lo
-            c.drawLine(cx + k0 * cos(a), cy + k0 * sin(a), cx + k1 * cos(a), cy + k1 * sin(a), p)
+            p.color = lt; p.alpha = 179; c.drawLine(cx + r0 * cos(a), cy + r0 * sin(a), cx + r1 * cos(a), cy + r1 * sin(a), p)
+            val b = a + half
+            p.color = dk; p.alpha = 140; c.drawLine(cx + r0 * cos(b), cy + r0 * sin(b), cx + r1 * cos(b), cy + r1 * sin(b), p)
         }
-        p.style = Paint.Style.FILL; p.color = HerdTheme.blend(hi, lo, 0.55); c.drawCircle(cx, cy, ring, p)
+        p.alpha = 255
     }
 
     /** The padlock (spec section 6): J-shaped shackle behind a body; open = swung round the long leg, slid 5 dp right. */
@@ -437,25 +488,28 @@ class DialColours(val plate: Int, val rim: Int, val metalHi: Int, val metalLo: I
         private fun c(h: String) = Color.parseColor(h)
         private val HERD_ENAMEL = listOf("#26807A", "#3E6BAA", "#7A5BA6", "#C2477A", "#E0B43A", "#B85A12").map { c(it) }
 
+        // Fields map to Creative's v3.3 page: metalHi = m1, plate = m2, metalLo = m3, rim = k, capInk = capT,
+        // ink = engr (engraving), pointer = acc. Only Herd enamel has the crayon inlay on its scale.
         fun of(s: DialStyle, pal: HerdPalette): DialColours {
-            val base = when (s.finish) {
-                "STEEL" -> DialColours(c("#D9DDE0"), c("#9AA3A8"), c("#F4F6F7"), c("#AEB6BB"), c("#E9ECEE"), c("#1B2226"), c("#2B3438"), c("#1F6F69"), c("#B85A12"), HERD_ENAMEL)
-                "BRASS" -> DialColours(c("#C9A25A"), c("#8C6A2C"), c("#F0D79A"), c("#A47E3C"), c("#E3C47E"), c("#2A1E08"), c("#3A2A0C"), c("#155F59"), c("#A8361A"), HERD_ENAMEL)
-                else -> DialColours(c("#3A4148"), c("#22282D"), c("#7C868F"), c("#4A535B"), c("#2C3338"), c("#F2F4F5"), c("#E9EEF0"), c("#6CC9C1"), c("#F2A066"), HERD_ENAMEL)
+            if (!s.followTheme) return when (s.finish) {
+                "STEEL" -> DialColours(c("#BCC4C9"), c("#8E989F"), c("#F6F8F9"), c("#6B767E"), c("#E9EDEF"), c("#22292E"), c("#2F383E"), c("#1F6F69"), c("#B85A12"), emptyList())
+                "BRASS" -> DialColours(c("#DDB85E"), c("#B08B37"), c("#FFF3CC"), c("#8A671C"), c("#F3E2AE"), c("#3A2808"), c("#4A3410"), c("#155F59"), c("#A8361A"), emptyList())
+                else -> DialColours(c("#4E575E"), c("#6A747B"), c("#9AA4AC"), c("#22282D"), c("#30373D"), c("#F6EFE2"), c("#EDE6D8"), c("#6CC9C1"), c("#F2A066"), HERD_ENAMEL)
             }
-            if (!s.followTheme) return base
             val hsv = FloatArray(3); Color.colorToHSV(pal.accent, hsv); val h = hsv[0].toInt()
-            fun hsl(hue: Int, sat: Double, l: Double) = HerdTheme.hsl(((hue % 360) + 360) % 360, sat, l)
-            val dark = s.finish == "ENAMEL"
-            val warm = s.finish == "BRASS"
-            val mh = if (warm) (h + ((45 - h + 540) % 360 - 180) * 0.45).toInt() else h
-            val (lHi, lMid, lLo) = if (dark) Triple(0.62, 0.30, 0.13) else Triple(0.95, 0.74, 0.40)
-            val enamel = (0 until 6).map { i -> hsl(h - 35 + i * 18, 0.52, 0.58) }
-            return DialColours(
-                plate = hsl(mh, 0.14, lMid), rim = hsl(mh, 0.14, lLo), metalHi = hsl(mh, 0.10, lHi), metalLo = hsl(mh, 0.12, (lMid + lLo) / 2),
-                cap = hsl(mh, 0.14, if (dark) 0.20 else 0.88), capInk = if (dark) c("#F2F4F5") else c("#1B2226"),
-                ink = if (dark) hsl(mh, 0.15, 0.92) else hsl(mh, 0.25, 0.18),
-                pointer = hsl(h + 15, 0.55, if (dark) 0.68 else 0.36), fine = hsl(h + 180, 0.70, if (dark) 0.66 else 0.40), enamel = enamel)
+            val sat = hsv[1].toDouble().coerceIn(0.35, 0.75)
+            fun hsl(hue: Int, sa: Int, l: Int) = HerdTheme.hsl(((hue % 360) + 360) % 360, sa / 100.0, l / 100.0)
+            fun hslS(hue: Int, l: Int) = HerdTheme.hsl(((hue % 360) + 360) % 360, sat, l / 100.0)
+            return when (s.finish) {
+                "STEEL" -> DialColours(plate = hsl(h, 20, 74), rim = hsl(h, 18, 60), metalHi = hsl(h, 30, 95), metalLo = hsl(h, 24, 40),
+                    cap = hsl(h, 30, 90), capInk = hsl(h, 45, 14), ink = hsl(h, 40, 18), pointer = hslS(h, 36), fine = hslS(h + 180, 42), enamel = emptyList())
+                "BRASS" -> { val hb = (h + ((45 - h + 540) % 360 - 180) * 0.45).toInt()
+                    DialColours(plate = hsl(hb, 45, 62), rim = hsl(hb, 40, 48), metalHi = hsl(hb, 62, 90), metalLo = hsl(hb, 45, 30),
+                        cap = hsl(hb, 50, 82), capInk = hsl(hb, 55, 12), ink = hsl(hb, 55, 16), pointer = hslS(h, 32), fine = hslS(h + 180, 40), enamel = emptyList()) }
+                else -> DialColours(plate = hsl(h, 24, 30), rim = hsl(h, 20, 45), metalHi = hsl(h, 18, 62), metalLo = hsl(h, 30, 13),
+                    cap = hsl(h, 24, 20), capInk = hsl(h + 30, 40, 94), ink = hsl(h + 30, 45, 90), pointer = hsl(h + 25, 55, 70), fine = hsl(h + 180, 55, 70),
+                    enamel = listOf(-35, -15, 0, 15, 35, 55).map { hsl(h + it, 52, 58) })
+            }
         }
 
         fun desaturate(x: Int, s: Float): Int {
