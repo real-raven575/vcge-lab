@@ -9,9 +9,10 @@ HOME_ACT="$PKG/com.herdofhelpers.helperlauncher.HomeActivity"
 mkdir -p "$SHOTS"
 # On any failure: what crashed, what the app logged, and what Android did with the taps.
 diagnose() {
+  echo "--- focused window ---"; adb shell dumpsys window | tr -d '\r' | grep -E "mCurrentFocus|mFocusedApp" || true
   echo "--- crash buffer ---"; adb logcat -d -b crash | tail -60 || true
   echo "--- app and system log ---"
-  adb logcat -d | grep -iE "HLTEST|helperlauncher|AndroidRuntime|InputDispatcher|ActivityTaskManager" | tail -80 || true
+  adb logcat -d | grep -v AppsFilter | grep -iE "HLTEST|helperlauncher|AndroidRuntime|InputDispatcher|ActivityTaskManager" | tail -80 || true
   shot fail-screen
 }
 trap diagnose ERR
@@ -28,8 +29,20 @@ expect() {
   done
   echo "::error::Not on screen: $1"; diagnose; screen_xml | tr '>' '\n' | grep -oE '(text|content-desc)="[^"]+"' | head -40; exit 1
 }
+# Android drops a tap sent before the window has input focus (both failed runs on PR #99 lost the very first tap
+# after Home, with no click logged by the app). Wait until a Helper Launcher window is focused before tapping.
+wait_focus() {
+  local f=""
+  for i in $(seq 1 20); do
+    f=$(adb shell dumpsys window | tr -d '\r' | grep -m1 "mCurrentFocus" || true)
+    if grep -q "helperlauncher" <<<"$f"; then return 0; fi
+    sleep 1
+  done
+  echo "Focused window is not Helper Launcher: $f"
+}
 # Taps the middle of the first element whose text or description contains $1.
 tap() {
+  wait_focus
   local b
   local xml; xml=$(screen_xml)
   b=$(tr '>' '\n' <<<"$xml" | grep -E "(text|content-desc)=\"[^\"]*$1" | head -1 \
