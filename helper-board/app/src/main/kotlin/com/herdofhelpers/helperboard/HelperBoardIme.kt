@@ -98,6 +98,25 @@ class HelperBoardIme : InputMethodService() {
     private var toastBox: LinearLayout? = null
 
     /** A note that clears itself (raven575 12-09: notes piled up and each needed a tap). Longer notes stay longer. */
+    /**
+     * Hold ⏎: press the box's Send (or Go, Done, Search, Next) even in a chat box where a tap of ⏎ makes a new line.
+     * Apps say what their box's action is in imeOptions, also when they ask the keyboard not to show it on ⏎
+     * (IME_FLAG_NO_ENTER_ACTION, common in messengers). With no action at all, it types a new line.
+     */
+    private fun holdEnter() {
+        val ic = currentInputConnection ?: return
+        val action = (currentInputEditorInfo?.imeOptions ?: 0) and EditorInfo.IME_MASK_ACTION
+        val custom = currentInputEditorInfo?.actionId ?: 0
+        val sends = action in listOf(EditorInfo.IME_ACTION_SEND, EditorInfo.IME_ACTION_GO, EditorInfo.IME_ACTION_DONE,
+            EditorInfo.IME_ACTION_SEARCH, EditorInfo.IME_ACTION_NEXT)
+        when {
+            sends -> { ic.finishComposingText(); ic.performEditorAction(action) }
+            custom != 0 -> { ic.finishComposingText(); ic.performEditorAction(custom) }
+            else -> { ic.commitText("\n", 1); timedNotice("This box has no Send for the keyboard to press, so holding ⏎ made a new line.") }
+        }
+        updateAutoCap(); refresh()
+    }
+
     private fun timedNotice(text: String, ms: Long = 0, tap: (() -> Unit)? = null) {
         toasts.removeAll { it.text == text }
         val t = Toast(text, tap); toasts += t
@@ -1249,8 +1268,9 @@ class HelperBoardIme : InputMethodService() {
                 KeyKind.UNDO -> { redo(); buzz(tv); true }
                 KeyKind.MODE_NUMBERS, KeyKind.MODE_ABC, KeyKind.MODE_SYMBOLS -> { showModeMenu(tv, p); true }
                 KeyKind.SETTINGS -> { openSettings(); true }
-                // Hold ⏎ for a new line without sending (v2.2).
-                KeyKind.ENTER -> { currentInputConnection?.commitText("\n", 1); buzz(tv); true }
+                // Hold ⏎ to press the box's own Send (raven575 01:12 UTC 12-12: no reaching up for the app's send button,
+                // or waiting for a note that covers it). A box with no Send of its own gets a new line, as before (v2.2).
+                KeyKind.ENTER -> { holdEnter(); buzz(tv); true }
                 KeyKind.CHAR, KeyKind.MULTI -> {
                     val upper = shift.state != Shift.OFF
                     val options = if (k.kind == KeyKind.MULTI) k.items ?: prefs.multiKeyItems else Alternates.forKey(k.label, upper, k.hold)
