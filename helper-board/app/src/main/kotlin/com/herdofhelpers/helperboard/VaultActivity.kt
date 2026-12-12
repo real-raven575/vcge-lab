@@ -255,13 +255,21 @@ class VaultActivity : Activity() {
      * Delete takes you don't want sent first; pick Drive and the usual folder.
      */
     private fun updatePackSection() {
-        val keep = takes.all().filter { it.trashedAtMs == null && takes.audio(it.id).exists() }
-        val swipes = SwipeLog(this).count()
-        section("📦 Get ready to update (testing)", "${keep.size} takes, $swipes swipes")
-        text("One button saves everything a new test build needs: your settings, the swipe log ($swipes swipes) and " +
-            "all ${keep.size} takes still in the Take Vault (audio and words). Delete any take you don't want sent first. " +
-            "Then pick Drive and the usual folder.")
-        button("📦 Save settings, swipe log and takes") { startActivity(TakeShare.packIntent(this, keep, swipes > 0)) }
+        val since = prefs.lastPackAt
+        val all = takes.all().filter { it.trashedAtMs == null && takes.audio(it.id).exists() }
+        val keep = all.filter { it.createdAtMs > since }
+        val log = SwipeLog(this).text()
+        val swipes = TakeShare.swipesBetween(log, since, Long.MAX_VALUE).lineSequence().count { it.isNotBlank() }
+        val last = if (since > 0) " since " + java.text.SimpleDateFormat("MMM d, h:mm a", java.util.Locale.US).format(java.util.Date(since)) else ""
+        section("📦 Get ready to update (testing)", "${keep.size} new takes, $swipes new swipes")
+        text("One button saves what a new test build needs: your settings, plus only the swipes ($swipes) and takes " +
+            "(${keep.size}) that are new$last, so nothing gets sent twice. Delete any take you don't want sent first. " +
+            "Then pick Drive and the usual folder. A minute after it saves, the sent takes move to the Take Vault's bin " +
+            "(bring one back from there; ✅ kept takes stay) and the sent swipes leave this list.")
+        button("📦 Save settings and what's new") { startActivity(TakeShare.packIntent(this, keep, swipes > 0, since)) }
+        if (since > 0) page.addView(smallButton("Send everything again (${all.size} takes)") {
+            startActivity(TakeShare.packIntent(this, all, log.isNotBlank(), 0L))
+        })
     }
 
     private fun isDefaultKeyboard(): Boolean =

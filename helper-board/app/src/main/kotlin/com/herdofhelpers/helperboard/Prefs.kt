@@ -144,6 +144,11 @@ class Prefs(context: Context) {
         get() = sp.getLong("nextWordsCleared", 0L)
         set(v) = sp.edit().putLong("nextWordsCleared", v).apply()
 
+    /** When the last update pack was actually read by the app it was saved to (ms); the next pack sends only newer things. */
+    var lastPackAt: Long
+        get() = sp.getLong("lastPackAt", 0L)
+        set(v) = sp.edit().putLong("lastPackAt", v).apply()
+
     /** Autocorrect (testers T2, T7 wanted it off; on for now by raven575). Never on dictation, passwords or addresses. */
     var autocorrect: Boolean
         get() = sp.getBoolean("autocorrect", true)

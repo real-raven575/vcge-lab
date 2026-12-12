@@ -41,6 +41,17 @@ class SwipeLog(context: Context) {
 
     fun text(): String = runCatching { file.readText() }.getOrDefault("")
     fun count(): Int = runCatching { file.useLines { it.count() } }.getOrDefault(0)
+    /** Drops the lines already saved in an update pack (written at or before [ms]), so Settings shows only what's new. */
+    fun dropUpTo(ms: Long) = synchronized(file) {
+        runCatching {
+            val keep = file.readLines().filter { line ->
+                val t = Regex("\"when\":\"([^\"]+)\"").find(line)?.groupValues?.get(1)
+                    ?.let { runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrNull() } ?: return@filter true
+                t > ms
+            }
+            file.writeText(if (keep.isEmpty()) "" else keep.joinToString("\n", postfix = "\n"))
+        }
+    }
     fun clear() { pending = null; awaitingRetype = false; file.delete() }
 
     private fun flush() {
