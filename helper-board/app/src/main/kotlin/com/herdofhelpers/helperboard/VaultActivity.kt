@@ -498,6 +498,32 @@ class VaultActivity : Activity() {
     private fun soundSection() {
         section("🔊 Sound and buzz", if (prefs.keyBuzzStrength == 0) "Buzz off" else "Buzz ${prefs.keyBuzzStrength}%")
         slider("Key buzz strength (0 = off)", 0, 100, prefs.keyBuzzStrength, "%", ticks = true) { prefs.keyBuzzStrength = it; testBuzz(it) }
+        dialStyleChoices()
+    }
+
+    /** How the Settings dials look, click and feel (Creative CRTV-0131, raven575's picks 12-12). Silent mode always wins. */
+    private fun dialStyleChoices() {
+        val st = DialStyle.load(this)
+        fun saveAnd(n: DialStyle, sound: Boolean = false) { DialStyle.save(this, n); if (sound && n.sound > 0) DialSounds.play(n.sound, false); build() }
+        page.addView(TextView(this).apply { text = "Dial clicks"; textSize = 14f; setTextColor(pal.text); setPadding(0, dp(8), 0, dp(2)) })
+        val snd = FlowRow(this)
+        for ((i, name) in listOf(0 to "🔇 Off", 1 to "Soft tock", 2 to "Wood click", 3 to "Muted metal", 4 to "Felt thump"))
+            snd.addView(smallButton((if (st.sound == i) "✓ " else "") + name, st.sound == i) { saveAnd(st.copy(sound = i), sound = true) })
+        page.addView(snd)
+        if (st.sound > 0) {
+            val wh = FlowRow(this)
+            for ((i, name) in listOf(1 to "More", 2 to "Medium", 3 to "Few", 4 to "Marks only"))
+                wh.addView(smallButton((if (st.clickWhen == i) "✓ " else "") + name, st.clickWhen == i) { saveAnd(st.copy(clickWhen = i)) })
+            page.addView(wh)
+            toggle("Deeper click at the ◆ default", st.markDefault) { saveAnd(st.copy(markDefault = it)) }
+            toggle("Deeper click at the ends", st.markEnds) { saveAnd(st.copy(markEnds = it)) }
+        }
+        page.addView(TextView(this).apply { text = "Dial finish"; textSize = 14f; setTextColor(pal.text); setPadding(0, dp(8), 0, dp(2)) })
+        val fin = FlowRow(this)
+        for ((k, name) in listOf("ENAMEL" to "Herd enamel", "STEEL" to "Steel", "BRASS" to "Brass"))
+            fin.addView(smallButton((if (st.finish == k) "✓ " else "") + name, st.finish == k) { saveAnd(st.copy(finish = k)) })
+        page.addView(fin)
+        toggle("Dials follow my keyboard colours (off = Herd colours)", st.followTheme) { saveAnd(st.copy(followTheme = it)) }
     }
 
     // ---------- 🎙 Recording key look (HQ-0478 v7, raven575 card "Clean, with Advanced" 21:45 UTC 12-10) ----------
@@ -697,9 +723,9 @@ class VaultActivity : Activity() {
         val mouse = im?.inputDeviceIds?.any { id -> im.getInputDevice(id)?.let { !it.isVirtual && it.supportsSource(android.view.InputDevice.SOURCE_MOUSE) } == true } == true
         val touch = packageManager.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)
         val lines = ArrayList<String>()
-        if (touch || !mouse) lines += "✋ Touch: tap a dial's 🔒 to unlock it. 1 finger swipe = fine and slow. 2 fingers = fast. Right or up = more."
-        if (mouse) lines += "🖱 Mouse: click 🔒 to unlock. Drag = fine. Shift + drag = fast. Wheel = 1 step (Shift = 10)."
-        lines += "Tap a dial's number to type one. Tap 🔓 again to lock it."
+        if (touch || !mouse) lines += "✋ Touch: press and HOLD a dial's middle 🔒 until the gold ring fills to unlock it. Turn the outer ring for big moves, the inner ring for fine ones. Open, hold on the scale to jump there."
+        if (mouse) lines += "🖱 Mouse: hold the middle to unlock. Drag round the outer ring = big moves, inner ring = fine. Wheel = 1 step (Shift = 10)."
+        lines += "Tap a dial's number to type one. Hold the middle 🔓 again to lock it."
         page.addView(TextView(this).apply {
             text = lines.joinToString("\n"); textSize = 13f; setTextColor(pal.text); setPadding(dp(12), dp(8), dp(10), dp(8))
             background = KeyLook.keyBackground(this@VaultActivity, pal.surface, 0, edge = pal.accent, edgeDp = 2)
@@ -1437,7 +1463,7 @@ class VaultActivity : Activity() {
         )
         private const val PICK_PHOTO = 7
         private const val DIAL_GRID = "dialGrid"
-        private const val DIAL_CELL_DP = 140
+        private const val DIAL_CELL_DP = 150
         private const val ASK_NOTICE = 31
         private const val SAVE_SETTINGS = 8
         private const val SAVE_SWIPES = 10
