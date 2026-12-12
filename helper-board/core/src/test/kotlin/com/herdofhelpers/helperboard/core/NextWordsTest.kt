@@ -23,10 +23,26 @@ class NextWordsTest {
     @Test fun fallsBackToCommonWords() =
         assertEquals(listOf("silo", "silos"), NextWords().guess("grain", "si", fallback = listOf("silo", "silos")))
 
+    @Test fun guessesFromSentenceShapeWhenNoPairIsKnown() {
+        val n = NextWords()
+        assertEquals("are", n.guess("they").first())
+        assertEquals("the", n.guess("from").first())
+        assertTrue(n.guess("their").contains("best"))
+        assertEquals(3, n.guess("zebra").size)
+    }
+
     @Test fun readsTheWordBeforeTheCursor() {
         assertEquals("going" to "", NextWords.context("I'm going "))
         assertEquals("to" to "th", NextWords.context("I want to th"))
         assertEquals("" to "", NextWords.context("Done. "))
         assertEquals("" to "We", NextWords.context("Done. We"))
+    }
+}
+
+class PastePreviewTest {
+    @Test fun showsOnlyTheFirstFewWords() {
+        assertEquals("“Hello there”", PastePreview.of("Hello   there"))
+        assertEquals("“Meet at the shop…”", PastePreview.of("Meet at the shop on Fifth at noon"))
+        assertTrue(PastePreview.of("x".repeat(40)).length <= 21)
     }
 }

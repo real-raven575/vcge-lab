@@ -35,7 +35,7 @@ class NextWords(saved: String = "") {
         val p = prev.lowercase(); val pre = prefix.lowercase()
         val mine = pairs[p].orEmpty().entries.sortedByDescending { it.value }.map { it.key }
         val built = BUILT_IN[p].orEmpty().map { it.lowercase() }
-        return (mine + built + fallback.map { it.lowercase() })
+        return (mine + built + bySentence(p) + fallback.map { it.lowercase() })
             .filter { it.startsWith(pre) && it != pre }
             .distinct().take(max)
     }
@@ -55,6 +55,35 @@ class NextWords(saved: String = "") {
             val prev = if (m.groupValues[1].isEmpty() || gap.any { it in ".?!\n" }) "" else m.groupValues[1]
             return prev to m.groupValues[3]
         }
+
+        /**
+         * When neither you nor the built-in pairs know the last word, guess from how sentences are built (raven575
+         * 12-12: "based on the dictionary and the way that sentences are constructed"): after "the" or "my" comes a
+         * thing, after "to" or "with" comes "the", after "he" or "they" comes a verb, and so on.
+         */
+        fun bySentence(prev: String): List<String> {
+            val p = prev.lowercase()
+            return when {
+                p.isEmpty() -> emptyList()
+                p in SUBJECT_ONE -> listOf("is", "was", "has", "will", "can", "said")
+                p in SUBJECT_MANY -> listOf("are", "were", "have", "will", "can", "said")
+                p in DETERMINER -> listOf("best", "first", "next", "same", "other", "new", "time", "way")
+                p in PREPOSITION -> listOf("the", "my", "a", "your", "this", "me", "you", "it")
+                p in HELPER_VERB -> listOf("be", "have", "not", "you", "do", "get")
+                p.endsWith("ing") -> listOf("the", "to", "a", "it", "my", "with")
+                p.endsWith("ed") -> listOf("the", "to", "it", "a", "by", "my")
+                p.endsWith("ly") -> listOf("the", "a", "be", "to", "good", "done")
+                else -> listOf("and", "is", "to", "of", "for", "that")
+            }
+        }
+        private val SUBJECT_ONE = setOf("he", "she", "it", "this", "that", "everyone", "someone", "nobody", "there")
+        private val SUBJECT_MANY = setOf("they", "we", "you", "people", "these", "those")
+        private val DETERMINER = setOf("the", "a", "an", "my", "your", "our", "his", "her", "their", "its", "this", "that",
+            "these", "those", "some", "any", "every", "each", "no", "another", "which", "what")
+        private val PREPOSITION = setOf("to", "of", "in", "on", "for", "at", "with", "from", "about", "by", "into", "over",
+            "after", "before", "under", "between", "through", "without", "like", "near")
+        private val HELPER_VERB = setOf("will", "would", "can", "could", "should", "might", "must", "may", "shall",
+            "won't", "can't", "don't", "didn't", "doesn't", "wouldn't", "couldn't", "shouldn't")
 
         /** Everyday English pairs to start from (hand-written; the person's own typing soon outranks them). */
         val BUILT_IN: Map<String, List<String>> = mapOf(

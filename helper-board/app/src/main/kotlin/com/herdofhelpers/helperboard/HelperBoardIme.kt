@@ -92,7 +92,7 @@ class HelperBoardIme : InputMethodService() {
     /** What tapping the notice does besides closing it (null = just close). */
     private var noticeTap: (() -> Unit)? = null
 
-    /** Short notes, one per line above the suggestions; each leaves on its own after 5 to 15 s (raven575 12-09). */
+    /** Short notes; the newest leads the suggestion strip and leaves on its own after a few seconds (raven575 12-09, 12-12). */
     private class Toast(val text: String, val tap: (() -> Unit)?) { var view: View? = null }
     private val toasts = ArrayList<Toast>()
     private var toastBox: LinearLayout? = null
@@ -120,7 +120,8 @@ class HelperBoardIme : InputMethodService() {
     private fun timedNotice(text: String, ms: Long = 0, tap: (() -> Unit)? = null) {
         toasts.removeAll { it.text == text }
         val t = Toast(text, tap); toasts += t
-        while (toasts.size > 3) toasts.removeAt(0)
+        // One note at a time, in the suggestion strip (raven575 12-12: stacked notes covered the app's Send button).
+        while (toasts.size > 1) toasts.removeAt(0)
         // Shorter than before (raven575 12-11: the voice notes stayed too long): 3 s plus a little per letter, 9 s at most.
         val stay = if (ms > 0) ms else (3000L + 40L * text.length).coerceAtMost(9_000L)
         main.postDelayed({ dismissToast(t) }, stay)
@@ -137,16 +138,52 @@ class HelperBoardIme : InputMethodService() {
             .withEndAction { if (toasts.remove(t)) showToasts() }.start()
     }
 
+    /**
+     * Notes no longer get rows of their own above the keys: the newest one leads the suggestion strip on one line,
+     * so nothing ever floats over the app (raven575 12-12). Tap it to close it.
+     */
     private fun showToasts() {
-        val box = toastBox ?: return
-        box.removeAllViews()
-        for (t in toasts) box.addView(chip(t.text, false) { dismissToast(t); t.tap?.invoke() }.also { t.view = it }.apply {
-            maxLines = 3; gravity = Gravity.CENTER_VERTICAL or Gravity.START
-            val pad = KeyLook.dp(this@HelperBoardIme, 6); setPadding(pad * 2, pad, pad * 2, pad)
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            bottomMargin = KeyLook.dp(this@HelperBoardIme, 3)
+        toastBox?.visibility = View.GONE
+        refreshSuggestions()
+    }
+
+    private fun addToastChip(row: LinearLayout) {
+        val t = toasts.lastOrNull() ?: return
+        row.addView(chip(t.text, false) { dismissToast(t); t.tap?.invoke() }.also { t.view = it }.apply {
+            maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+            maxWidth = (resources.displayMetrics.widthPixels * 0.7f).toInt()
         })
-        box.visibility = if (toasts.isEmpty()) View.GONE else View.VISIBLE
+    }
+
+    /** The copied item already pasted or closed with ✕, so its chip doesn't come back (its clip timestamp). */
+    private var pasteDoneStamp = -1L
+
+    /**
+     * 📋 Paste chip (raven575 12-12): something copied in the last 2 minutes is offered first in the empty strip,
+     * with just its first few words so you know it's the whole copied item. Text marked sensitive (passwords) and
+     * private boxes show only "📋 Paste". Tap pastes it all; ✕ hides it until something new is copied.
+     */
+    private fun addPasteChip(row: LinearLayout) {
+        val cm = getSystemService(android.content.ClipboardManager::class.java) ?: return
+        val clip = runCatching { cm.primaryClip }.getOrNull() ?: return
+        val desc = clip.description
+        val stamp = if (android.os.Build.VERSION.SDK_INT >= 26) desc.timestamp else 0L
+        if (stamp == pasteDoneStamp) return
+        if (android.os.Build.VERSION.SDK_INT >= 26 && System.currentTimeMillis() - stamp > PASTE_FRESH_MS) return
+        val text = (0 until clip.itemCount).joinToString(" ") { clip.getItemAt(it).coerceToText(this)?.toString() ?: "" }.trim()
+        if (text.isEmpty()) return
+        val sensitive = android.os.Build.VERSION.SDK_INT >= 33 &&
+            desc.extras?.getBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE) == true
+        val label = when {
+            sensitive || policy.isPrivate -> "📋 Paste"
+            text.startsWith("http://") || text.startsWith("https://") -> "📋 Paste link"
+            else -> "📋 " + com.herdofhelpers.helperboard.core.PastePreview.of(text)
+        }
+        row.addView(chip(label, true) {
+            pasteDoneStamp = stamp
+            currentInputConnection?.commitText(text, 1); updateAutoCap(); refresh()
+        })
+        row.addView(chip("✕", false) { pasteDoneStamp = stamp; refreshSuggestions() })
     }
 
     /** Spoken lists become written ones, only where the box takes more than one line (a new line could send). */
@@ -648,6 +685,7 @@ class HelperBoardIme : InputMethodService() {
         suggestionAsk++  // any answer still being worked out is for an older word now
         fanEcho?.text = if (policy.isPrivate) "•••" else currentInputConnection?.getTextBeforeCursor(40, 0) ?: ""
         row.removeAllViews()
+        addToastChip(row)
         notice?.let { row.addView(chip(it, false) { val tap = noticeTap; notice = null; noticeTap = null; refreshSuggestions(); tap?.invoke() }); addSpellChips(row); return }
         if (recorder != null) {
             // The flowing wave shows you being heard; the strip stays the same view while you talk, so it never
@@ -656,8 +694,9 @@ class HelperBoardIme : InputMethodService() {
             wave.color = KeyLook.palette(this, prefs).accent
             (wave.parent as? ViewGroup)?.removeView(wave)
             val strip = (row.parent as? View)?.width ?: resources.displayMetrics.widthPixels
-            row.addView(wave, LinearLayout.LayoutParams((strip * 0.62f).toInt(), KeyLook.dp(this, 28)))
-            row.addView(chip(if (live != null) "Live · tap 🎙 to stop" else "Saving · tap 🎙 to stop", true) {})
+            // No "Live · tap 🎙 to stop" chip any more (raven575 12-12): the 🎙 key's own timer says it is recording.
+            val wide = if (toasts.isEmpty()) 0.8f else 0.4f
+            row.addView(wave, LinearLayout.LayoutParams((strip * wide).toInt(), KeyLook.dp(this, 28)))
             addSpellChips(row)
             return
         }
@@ -681,6 +720,7 @@ class HelperBoardIme : InputMethodService() {
         val (prevWord, _) = com.herdofhelpers.helperboard.core.NextWords.context(before)
         if (word.isEmpty()) {
             learnPair(before)
+            addPasteChip(row)
             // Likely next words before you type (raven575 12-09): yours first, then everyday ones.
             if (!policy.isPrivate && wordsLang == "en" && (before.isEmpty() || before.last().isWhitespace()))
                 for (g in nextWords.guess(prevWord, max = 4)) {
@@ -725,6 +765,7 @@ class HelperBoardIme : InputMethodService() {
     }
 
     @Volatile private var suggestionAsk = 0
+    private val PASTE_FRESH_MS = 120_000L
 
     private var nextWordsLoaded = -1L
     private var nextWordsNow: com.herdofhelpers.helperboard.core.NextWords? = null
@@ -784,7 +825,7 @@ class HelperBoardIme : InputMethodService() {
             refreshSuggestions()
         })
         // Says what it does (raven575 12-09: "I don't know what it's asking me to do").
-        if (teachWords.isNotEmpty()) row.addView(chip("✏ A word came out wrong? Teach it", false) { teachPicking = true; refreshSuggestions() })
+        if (teachWords.isNotEmpty()) row.addView(chip("✏ Fix a word", false) { teachPicking = true; refreshSuggestions() })
         row.addView(chip("✕", false) { spellNotes = emptyList(); teachWords = emptyList(); refreshSuggestions() })
         return true
     }
