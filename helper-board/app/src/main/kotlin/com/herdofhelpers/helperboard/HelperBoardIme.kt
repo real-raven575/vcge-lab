@@ -211,7 +211,7 @@ class HelperBoardIme : InputMethodService() {
      */
     private fun noticeArt(t: Toast): Int? {
         val key = when {
-            t.text.startsWith("📖") -> "reading_glass_v2"
+            t.text.startsWith("📖") -> "reading_glass_v3"
             t.text.startsWith("✅") -> "check_chalk_v2"
             t.text.startsWith("🚫") -> "icon_notext"
             else -> return null
