@@ -695,8 +695,13 @@ class HelperBoardIme : InputMethodService() {
             (wave.parent as? ViewGroup)?.removeView(wave)
             val strip = (row.parent as? View)?.width ?: resources.displayMetrics.widthPixels
             // No "Live · tap 🎙 to stop" chip any more (raven575 12-12): the 🎙 key's own timer says it is recording.
-            val wide = if (toasts.isEmpty()) 0.8f else 0.4f
+            val wide = if (toasts.isEmpty() && !holdLive) 0.8f else 0.4f
+            // Tap the wave to hold the words while you scroll the app (raven575 12-12: each new part scrolled the
+            // page back down to the box). Tap again, or stop, to type them all at once.
+            wave.setOnClickListener { if (live != null && !wentHidden) setHoldLive(!holdLive) }
             row.addView(wave, LinearLayout.LayoutParams((strip * wide).toInt(), KeyLook.dp(this, 28)))
+            if (holdLive) row.addView(chip("⏸ Holding words · tap to type them", true) { setHoldLive(false) })
+            else if (live != null && !wentHidden && toasts.isEmpty()) row.addView(chip("Tap wave to hold", false) { setHoldLive(true) })
             addSpellChips(row)
             return
         }
@@ -1924,6 +1929,7 @@ class HelperBoardIme : InputMethodService() {
         if (prefs.floatingRecorder > 0) RecordingService.start(this)
         // Live voice: text appears while you talk; the whole take is still saved first, as always.
         val tr = Transcriber(this)
+        holdLive = false; heldLive.setLength(0)
         if (prefs.liveVoice && tr.available()) {
             liveInsert = true
             liveStartBefore = currentInputConnection?.getTextBeforeCursor(WHOLE, 0)?.toString()
@@ -1932,7 +1938,8 @@ class HelperBoardIme : InputMethodService() {
                 .also { it.threshold = com.herdofhelpers.helperboard.core.LaughMarks.threshold(prefs.laughEasy) } to w }
             startRolling(take, liveStartBefore)
             live = LiveTranscriber(tr, takes.audio(take.id), take.language, { text, gapMs, range ->
-                insertDictation(text, liveInsert, gapMs, hold = true) { seam -> rollAt(seam, gapMs) }
+                if (holdLive && !wentHidden) heldLive.append(if (heldLive.isEmpty()) "" else " ").append(text)
+                else insertDictation(text, liveInsert, gapMs, hold = true) { seam -> rollAt(seam, gapMs) }
                 rollUpTo = range.last + 1
                 // No new words for 2.5 s: snip here and tidy it while you're quiet.
                 val n = ++rollParts
@@ -2028,6 +2035,7 @@ class HelperBoardIme : InputMethodService() {
             // Text already went in as you talked. Read the last part, then save the take's text. If live voice heard
             // nothing at all, fall back to reading the whole take.
             liveInsert = insert
+            if (holdLive) { holdLive = false; flushHeldLive() }
             notice = "✍ Finishing the last words…"
             if (policy.saveTakes) { take.status = Take.STATUS_TRANSCRIBING; takes.save(take) }
             lt.finish { text ->
@@ -2060,6 +2068,21 @@ class HelperBoardIme : InputMethodService() {
             takes.applyRetention(prefs)
         }
         render()
+    }
+
+    /** Live words held back while you scroll the app (tap the wave); typed together when you let go. */
+    private var holdLive = false
+    private val heldLive = StringBuilder()
+
+    private fun setHoldLive(on: Boolean) {
+        holdLive = on
+        if (!on) flushHeldLive()
+        refreshSuggestions()
+    }
+
+    private fun flushHeldLive() {
+        val text = heldLive.toString().trim(); heldLive.setLength(0)
+        if (text.isNotEmpty() && liveInsert) insertDictation(text, true, Long.MAX_VALUE, hold = true) { seam -> rollAt(seam, Long.MAX_VALUE) }
     }
 
     /** Text before the cursor when live voice started: the live words are everything typed after it. */

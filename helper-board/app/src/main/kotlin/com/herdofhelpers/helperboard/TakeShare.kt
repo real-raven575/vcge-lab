@@ -68,7 +68,7 @@ class TakeShare : ContentProvider() {
 
     override fun query(uri: Uri, projection: Array<out String>?, s: String?, a: Array<out String>?, o: String?): Cursor? {
         packFor(uri)?.let { bytes ->
-            val day = java.time.LocalDate.now()
+            val day = java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd_HHmm"))
             val name = if (uri.lastPathSegment == PACK_SETTINGS) "helper-board-settings-$day.json" else "helper-board-swipes-$day.jsonl"
             return MatrixCursor(arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)).apply { addRow(arrayOf(name, bytes.size.toLong())) }
         }

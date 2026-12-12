@@ -115,10 +115,24 @@ class VaultActivity : Activity() {
         super.onResume()
         watchTakes()
         takes.applyRetention(prefs)
+        if (intent.hasExtra(EXTRA_OPEN)) savedScroll = null  // a link to a part wins over the old spot
         build()
+        // Back from sharing or saving a file: the page, the list and the right side return to exactly where you were
+        // (raven575 12-12: it came back at the top of the part every time you exported).
+        savedScroll?.let { (page, list, detail) ->
+            savedScroll = null
+            root.post {
+                (root.parent as? ScrollView)?.scrollTo(0, page)
+                listPane?.scrollTo(0, list); detailPane?.scrollTo(0, detail)
+            }
+        }
     }
 
+    /** Where the page, list and right side were scrolled when you left (null = start at the top). */
+    private var savedScroll: Triple<Int, Int, Int>? = null
+
     override fun onPause() {
+        savedScroll = Triple((root.parent as? ScrollView)?.scrollY ?: 0, listPane?.scrollY ?: 0, detailPane?.scrollY ?: 0)
         player?.release(); player = null
         main.removeCallbacksAndMessages(null)
         super.onPause()
@@ -174,10 +188,10 @@ class VaultActivity : Activity() {
             split.addView(listPane, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.36f))
             split.addView(detailPane, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.64f))
             root.addView(split, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, paneHeight()))
-            paneList = list; columns = listOf(detail); this.detailPane = detailPane; this.split = split
+            paneList = list; columns = listOf(detail); this.detailPane = detailPane; this.split = split; this.listPane = listPane
         } else {
             val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            root.addView(column); paneList = null; columns = listOf(column); detailPane = null; split = null
+            root.addView(column); paneList = null; columns = listOf(column); detailPane = null; split = null; listPane = null
         }
         openAll = intent.hasExtra(EXTRA_ROBOT)
         // The emulator test opens straight to the keyboard test, so the box is on screen.
@@ -793,7 +807,7 @@ class VaultActivity : Activity() {
         })
         if (now != null) {
             files.addView(smallButton("💾 Save as a file") {
-                startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                startActivityForResult(exportIntent().apply {
                     addCategory(Intent.CATEGORY_OPENABLE); type = "application/json"
                     putExtra(Intent.EXTRA_TITLE, now.name.replace(Regex("[^A-Za-z0-9 _-]"), "").trim().ifEmpty { "my-layout" } + ".hblayout.json")
                 }, SAVE_LAYOUT)
@@ -840,9 +854,9 @@ class VaultActivity : Activity() {
         section("💾 Back up my settings (beta)", "")
         text("Saves every setting, your word list and your taught spellings to a file you choose, like Downloads. It stays even if you uninstall. Takes and the keyboard photo aren't included.")
         button("💾 Save settings to a file") {
-            startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            startActivityForResult(exportIntent().apply {
                 addCategory(Intent.CATEGORY_OPENABLE); type = "application/json"
-                putExtra(Intent.EXTRA_TITLE, "helper-board-settings-" + java.time.LocalDate.now() + ".json")
+                putExtra(Intent.EXTRA_TITLE, "helper-board-settings-" + exportStamp() + ".json")
             }, SAVE_SETTINGS)
         }
         button("📂 Load settings from a file") {
@@ -874,8 +888,8 @@ class VaultActivity : Activity() {
         if (all.size > 5) text("…and ${all.size - 5} more in the file.")
         val joined = all.asReversed().joinToString("\n\n=====\n\n")
         button("💾 Save the log") {
-            startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-                .setType("text/plain").putExtra(Intent.EXTRA_TITLE, "helper-board-crashes-${java.time.LocalDate.now()}.txt"), SAVE_CRASHES)
+            startActivityForResult(exportIntent().addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("text/plain").putExtra(Intent.EXTRA_TITLE, "helper-board-crashes-${exportStamp()}.txt"), SAVE_CRASHES)
         }
         button("📋 Copy the log") {
             (getSystemService(CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("crash log", joined))
@@ -918,8 +932,23 @@ class VaultActivity : Activity() {
     }
 
     @Deprecated("Activity result API needs AndroidX; this prototype stays framework-only.")
+    /**
+     * Save boxes open in the folder you saved to last. Android's file box picks its own sort order (an app can't set
+     * it), so file names carry the time too: the newest is the one with the latest time, and no two clash (12-12).
+     */
+    private fun exportIntent() = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+        opened.getString(LAST_EXPORT, null)?.let { runCatching { putExtra(android.provider.DocumentsContract.EXTRA_INITIAL_URI, android.net.Uri.parse(it)) } }
+    }
+
+    private fun exportStamp(): String =
+        java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd_HHmm"))
+
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        // Remember the folder you saved into, so the next save opens there (raven575 12-12).
+        if (resultCode == RESULT_OK && requestCode in listOf(SAVE_SETTINGS, SAVE_CRASHES, SAVE_SWIPES)) data?.data?.let { uri ->
+            opened.edit().putString(LAST_EXPORT, uri.toString()).apply()
+        }
         if (requestCode == SAVE_SETTINGS && resultCode == RESULT_OK) data?.data?.let { uri ->
             runCatching { contentResolver.openOutputStream(uri, "wt")!!.use { it.write(prefs.exportText().toByteArray()) } }
                 .onSuccess { toast("Settings saved") }.onFailure { toast("Couldn't save: ${it.message}") }
@@ -1055,8 +1084,8 @@ class VaultActivity : Activity() {
         text("Swipe log: ${log.count()} swipes. Save it to a file and send it to Claude to tune swipe guessing.")
         page.addView(FlowRow(this).apply {
             addView(smallButton("💾 Save swipe log") {
-                startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-                    .setType("text/plain").putExtra(Intent.EXTRA_TITLE, "helper-board-swipes-${java.time.LocalDate.now()}.jsonl"), SAVE_SWIPES)
+                startActivityForResult(exportIntent().addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType("text/plain").putExtra(Intent.EXTRA_TITLE, "helper-board-swipes-${exportStamp()}.jsonl"), SAVE_SWIPES)
             })
             addView(smallButton("Clear it") { log.clear(); build() })
         })
@@ -1148,6 +1177,7 @@ class VaultActivity : Activity() {
     /** Wide screens: the right side's own scroller, and the list + right side pair. */
     private var detailPane: ScrollView? = null
     private var split: LinearLayout? = null
+    private var listPane: ScrollView? = null
 
     /** The list + right side are as tall as the visible page, so each side scrolls inside the screen. */
     private fun paneHeight(): Int {
@@ -1382,6 +1412,7 @@ class VaultActivity : Activity() {
     companion object {
         private const val SET_UP = "1. Set up"
         private const val PANE = "pane"
+        private const val LAST_EXPORT = "lastExport"
         /** Everyday words for settings, so search finds them (Creative CRTV-0119: "bigger keys", "vibrate"). */
         private val SEARCH_WORDS = mapOf(
             "bigger" to listOf("height"), "smaller" to listOf("height"), "size" to listOf("height"), "tall" to listOf("height"),
