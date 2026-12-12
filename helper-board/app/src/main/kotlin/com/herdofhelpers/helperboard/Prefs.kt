@@ -1,0 +1,356 @@
+package com.herdofhelpers.helperboard
+
+import com.herdofhelpers.helperboard.core.Pt
+import android.content.Context
+import com.herdofhelpers.helperboard.core.ColourVision
+import com.herdofhelpers.helperboard.core.HerdLook
+import com.herdofhelpers.helperboard.core.NumberStyle
+import com.herdofhelpers.helperboard.core.PersonalDictionary
+import com.herdofhelpers.helperboard.core.RetentionSettings
+import java.io.File
+
+/**
+ * Every setting lives on the phone only, in the app's private storage.
+ * Defaults = raven575's own phone settings (screenshots 13:27 UTC 2026-11-22, "set those as the default for now"),
+ * including autocorrect, word learning and Bluetooth mic ON; and private-box saving ON (13:34 UTC 11-22) for testing. Revisit ALL defaults before beta.
+ */
+class Prefs(context: Context) {
+    private val app = context.applicationContext
+    private val sp = app.getSharedPreferences("helper_board", Context.MODE_PRIVATE)
+
+    var numberStyle: NumberStyle
+        get() = runCatching { NumberStyle.valueOf(sp.getString("numberStyle", "ROW")!!) }.getOrDefault(NumberStyle.ROW)
+        set(v) = sp.edit().putString("numberStyle", v.name).apply()
+
+    var keyHeightDp: Int
+        get() = sp.getInt("keyHeightDp", 42)
+        set(v) = sp.edit().putInt("keyHeightDp", v).apply()
+
+    var rowGapDp: Int
+        get() = sp.getInt("rowGapDp", 2)
+        set(v) = sp.edit().putInt("rowGapDp", v).apply()
+
+    var language: String
+        get() = sp.getString("language", "en-US")!!
+        set(v) = sp.edit().putString("language", v).apply()
+
+    /** Word learning (asks before saving each word). */
+    var learnWords: Boolean
+        get() = sp.getBoolean("learnWords", true)
+        set(v) = sp.edit().putBoolean("learnWords", v).apply()
+
+    /** Saving words or takes typed in password and private boxes. ON for testing (raven575 13:34 UTC 11-22); revisit before beta. */
+    var allowPrivateSaving: Boolean
+        get() = sp.getBoolean("allowPrivateSaving", true)
+        set(v) = sp.edit().putBoolean("allowPrivateSaving", v).apply()
+
+    /** A short buzz on every key press, so you feel each contact (raven575 video, 11-20). 0 = off, 100 = strongest. */
+    var keyBuzzStrength: Int
+        get() = sp.getInt("keyBuzzStrength", 50)
+        set(v) = sp.edit().putInt("keyBuzzStrength", v).apply()
+
+    /**
+     * Letter page layout (Creative v2.2, 12-04), remembered PER SCREEN (raven575, 12-05): a fold's small and big
+     * screens, and upright vs sideways, each keep their own choice. Read and set for the screen in use right now.
+     */
+    var layoutStyle: com.herdofhelpers.helperboard.core.LayoutStyle
+        get() = runCatching {
+            com.herdofhelpers.helperboard.core.LayoutStyle.valueOf(sp.getString(screenKey(), null) ?: sp.getString("layoutStyle", "COMPACT")!!)
+        }.getOrDefault(com.herdofhelpers.helperboard.core.LayoutStyle.COMPACT)
+        set(v) = sp.edit().putString(screenKey(), v.name).apply()
+
+    /** True on a wide screen (a fold's inner screen, a tablet, or a phone turned sideways past 600 dp). */
+    val wideScreen: Boolean get() = app.resources.configuration.screenWidthDp >= 600
+
+    /** Which screen this is, in words, for Settings: "small screen, upright", "big screen, sideways"... */
+    val screenName: String get() {
+        val c = app.resources.configuration
+        val big = c.smallestScreenWidthDp >= 600 || (c.screenWidthDp >= 600 && c.orientation != android.content.res.Configuration.ORIENTATION_LANDSCAPE)
+        return (if (big) "big screen" else "small screen") + ", " +
+            (if (c.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE) "sideways" else "upright")
+    }
+
+    private fun screenKey() = "layoutStyle." + screenName.replace(", ", ".").replace(" ", "_")
+
+    /** This screen size's layout when upright or when sideways, whichever way the phone is held now (Settings). */
+    fun layoutFor(sideways: Boolean): com.herdofhelpers.helperboard.core.LayoutStyle = runCatching {
+        com.herdofhelpers.helperboard.core.LayoutStyle.valueOf(sp.getString(sizeKey(sideways), null) ?: sp.getString("layoutStyle", "COMPACT")!!)
+    }.getOrDefault(com.herdofhelpers.helperboard.core.LayoutStyle.COMPACT)
+    fun setLayoutFor(sideways: Boolean, v: com.herdofhelpers.helperboard.core.LayoutStyle) = sp.edit().putString(sizeKey(sideways), v.name).apply()
+    private fun sizeKey(sideways: Boolean) = "layoutStyle." + screenName.substringBefore(",").replace(" ", "_") + "." + (if (sideways) "sideways" else "upright")
+    val sideways: Boolean get() = app.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+
+    /** One-thumb fan (CRTV-0119): how far each touch moves outward before the key is found (thumbs land short). */
+    var fanReachDp: Int
+        get() = sp.getInt("fanReachDp", 10)
+        set(v) = sp.edit().putInt("fanReachDp", v).apply()
+
+    /**
+     * Swipe picks you taught (raven575 12-05: "assume the most common word, unless taught otherwise"): first guess
+     * -> the word you tapped instead, one "guess=picked" per line, newest last, up to 300.
+     */
+    var swipeTaught: Map<String, String>
+        get() = (sp.getString("swipeTaught", "") ?: "").lines().mapNotNull { l -> l.split('=').takeIf { it.size == 2 && it[0].isNotBlank() }?.let { it[0] to it[1] } }.toMap()
+        set(v) = sp.edit().putString("swipeTaught", v.entries.toList().takeLast(300).joinToString("\n") { "${it.key}=${it.value}" }).apply()
+
+    /** Where this person's thumb lands on a swipe compared with the letter's middle, in key widths (learned). */
+    var swipeOffset: Pt
+        get() = Pt(sp.getFloat("swipeOffX", 0f), sp.getFloat("swipeOffY", 0f))
+        set(v) = sp.edit().putFloat("swipeOffX", v.x).putFloat("swipeOffY", v.y).apply()
+
+    /** The one-time "Sideways board: Normal / One thumb right / left" chip was shown. */
+    var sidewaysAsked: Boolean
+        get() = sp.getBoolean("sidewaysAsked", false)
+        set(v) = sp.edit().putBoolean("sidewaysAsked", v).apply()
+
+    var padLayout: com.herdofhelpers.helperboard.core.PadLayout
+        get() = runCatching { com.herdofhelpers.helperboard.core.PadLayout.valueOf(sp.getString("padLayout", "TEN_KEY")!!) }
+            .getOrDefault(com.herdofhelpers.helperboard.core.PadLayout.TEN_KEY)
+        set(v) = sp.edit().putString("padLayout", v.name).apply()
+
+    /** What the ✦ multi-key types: tap = the first item, hold = all of them. Stored one per line (older builds: spaces). */
+    var multiKeyItems: List<String>
+        get() = sp.getString("multiKeyItems", null)
+            ?.let { if ('\n' in it) it.split('\n') else it.split(' ') }?.filter { it.isNotEmpty() }?.takeIf { it.isNotEmpty() }
+            ?: com.herdofhelpers.helperboard.core.Layouts.DEFAULT_MULTI
+        set(v) = sp.edit().putString("multiKeyItems", v.joinToString("\n")).apply()
+
+    /** Laughter markers style (index into core LaughMarks.STYLES), or -1 for off. On by default (raven575, 11-24). */
+    /** Settings "How easily laughs are caught", 1..10 (core LaughMarks.threshold); 7 catches chuckles (raven575 12-11). */
+    var laughEasy: Int
+        get() = sp.getInt("laughEasy", com.herdofhelpers.helperboard.core.LaughMarks.EASINESS_DEFAULT)
+        set(v) = sp.edit().putInt("laughEasy", v).apply()
+    var laughStyle: Int
+        get() = sp.getInt("laughStyle", 0)
+        set(v) = sp.edit().putInt("laughStyle", v).apply()
+
+    /** "Say it, spell it once": lines "sounds like = spelled" (core SpellOnce). Stays on the phone with My words. */
+    /** 🎙 recording look tuning (RecLook), key=value lines; empty = the saved defaults. */
+    var recLook: String
+        get() = sp.getString("recLook", "") ?: ""
+        set(v) = sp.edit().putString("recLook", v).apply()
+
+    var spellOnce: String
+        get() = sp.getString("spellOnce", "") ?: ""
+        set(v) = sp.edit().putString("spellOnce", v).apply()
+
+    /** Which word you type after which (core NextWords), learned on this phone only. Never from private boxes. */
+    var nextWords: String
+        get() = sp.getString("nextWords", "") ?: ""
+        set(v) = sp.edit().putString("nextWords", v).apply()
+
+    /** When "Forget my next-word guesses" was last pressed, so the keyboard drops its copy too. */
+    var nextWordsCleared: Long
+        get() = sp.getLong("nextWordsCleared", 0L)
+        set(v) = sp.edit().putLong("nextWordsCleared", v).apply()
+
+    /** Autocorrect (testers T2, T7 wanted it off; on for now by raven575). Never on dictation, passwords or addresses. */
+    var autocorrect: Boolean
+        get() = sp.getBoolean("autocorrect", true)
+        set(v) = sp.edit().putBoolean("autocorrect", v).apply()
+
+    /** The 🌐 and ⌄ keys: off, since most phones show them under the keyboard already (raven575, 11-21). */
+    var showSystemKeys: Boolean
+        get() = sp.getBoolean("showSystemKeys", false)
+        set(v) = sp.edit().putBoolean("showSystemKeys", v).apply()
+    /** An extra row of ` ~ \ | { } [ ] < > _ = for SSH, PowerShell and code. */
+    var coderKeys: Boolean
+        get() = sp.getBoolean("coderKeys", false)
+        set(v) = sp.edit().putBoolean("coderKeys", v).apply()
+    /** Small marks in key corners showing what a hold types (! over 1, ( over 9...). */
+    var holdHints: Boolean
+        get() = sp.getBoolean("holdHints", true)
+        set(v) = sp.edit().putBoolean("holdHints", v).apply()
+    var swipeTrail: Boolean
+        get() = sp.getBoolean("swipeTrail", true)
+        set(v) = sp.edit().putBoolean("swipeTrail", v).apply()
+
+    /**
+     * When the keyboard hides mid-take (raven575 12-11): 0 = stop recording (the old way); 1-3 = keep recording and
+     * float the recording key over other apps (small, keyboard-size, big). Default keyboard-size.
+     */
+    var floatingRecorder: Int
+        get() = sp.getInt("floatingRecorder", 2)
+        set(v) = sp.edit().putInt("floatingRecorder", v).apply()
+    /** Where the floating recording key was last dragged to (px; -1 = bottom left). */
+    var floatX: Int
+        get() = sp.getInt("floatX", -1)
+        set(v) = sp.edit().putInt("floatX", v).apply()
+    var floatY: Int
+        get() = sp.getInt("floatY", -1)
+        set(v) = sp.edit().putInt("floatY", v).apply()
+
+    /** Live voice: words appear while you talk (offline), instead of after you stop. */
+    var liveVoice: Boolean
+        get() = sp.getBoolean("liveVoice", true)
+        set(v) = sp.edit().putBoolean("liveVoice", v).apply()
+
+    /** Beta: log swipes (path, guess, right word) on the phone for tuning. On by default (raven575, 12-05). */
+    var swipeLog: Boolean
+        get() = sp.getBoolean("swipeLog", true)
+        set(v) = sp.edit().putBoolean("swipeLog", v).apply()
+
+    /** After a swipe, a tapped letter or number gets a space first (raven575, 12-05). Punctuation always joins. */
+    var swipeSpaceBeforeLetter: Boolean
+        get() = sp.getBoolean("swipeSpaceBeforeLetter", true)
+        set(v) = sp.edit().putBoolean("swipeSpaceBeforeLetter", v).apply()
+
+    /** Offer "for a" when "fora" is typed (a missed space), first in the suggestion bar. */
+    var offerMissedSpace: Boolean
+        get() = sp.getBoolean("offerMissedSpace", true)
+        set(v) = sp.edit().putBoolean("offerMissedSpace", v).apply()
+
+    /** ⌫ right after a swipe deletes the whole swiped word (true, default) or one letter (false). */
+    var swipeBackspaceWord: Boolean
+        get() = sp.getBoolean("swipeBackspaceWord", true)
+        set(v) = sp.edit().putBoolean("swipeBackspaceWord", v).apply()
+
+    var swipeTyping: Boolean
+        get() = sp.getBoolean("swipeTyping", true)
+        set(v) = sp.edit().putBoolean("swipeTyping", v).apply()
+
+    /** "My colours": the three sliders, and keys shaded top to bottom. */
+    var customColours: com.herdofhelpers.helperboard.core.CustomColours
+        get() = com.herdofhelpers.helperboard.core.CustomColours(
+            sp.getInt("customHue", 175), sp.getInt("customStrength", 45), sp.getInt("customBrightness", 10))
+        set(v) = sp.edit().putInt("customHue", v.hue).putInt("customStrength", v.strength)
+            .putInt("customBrightness", v.brightness).apply()
+    var keyGradient: Boolean
+        get() = sp.getBoolean("keyGradient", false)
+        set(v) = sp.edit().putBoolean("keyGradient", v).apply()
+
+    /** The letter pops up above your thumb so you can see which key you pressed. */
+    var keyPreview: Boolean
+        get() = sp.getBoolean("keyPreview", true)
+        set(v) = sp.edit().putBoolean("keyPreview", v).apply()
+
+    /** Which microphone voice typing uses: phone or Bluetooth (tester T5). */
+    var useBluetoothMic: Boolean
+        get() = sp.getBoolean("useBluetoothMic", true)
+        set(v) = sp.edit().putBoolean("useBluetoothMic", v).apply()
+
+    var keepDays: Int
+        get() = sp.getInt("keepDays", 7)
+        set(v) = sp.edit().putInt("keepDays", v).apply()
+
+    var trashDays: Int
+        get() = sp.getInt("trashDays", 14)
+        set(v) = sp.edit().putInt("trashDays", v).apply()
+
+    /** Storage limit for takes in MB; 0 = no limit. */
+    var storageCapMb: Int
+        get() = sp.getInt("storageCapMb", 331)
+        set(v) = sp.edit().putInt("storageCapMb", v).apply()
+
+    val retention: RetentionSettings
+        get() = RetentionSettings(
+            keepDays = keepDays,
+            trashDays = trashDays,
+            storageCapBytes = storageCapMb.takeIf { it > 0 }?.let { it * 1_048_576L },
+        )
+
+    // Theme
+    var themeOpacity: Int  // 0..100
+        get() = sp.getInt("themeOpacity", 70)
+        set(v) = sp.edit().putInt("themeOpacity", v).apply()
+    var themeTint: String  // NONE, ACCENT, GOOD, WARN, STOP: Herd colours only
+        get() = sp.getString("themeTintName", "NONE")!!
+        set(v) = sp.edit().putString("themeTintName", v).apply()
+    var themeTile: Boolean
+        get() = sp.getBoolean("themeTile", false)
+        set(v) = sp.edit().putBoolean("themeTile", v).apply()
+    var themeAlign: String  // TOP, CENTER, BOTTOM
+        get() = sp.getString("themeAlign", "CENTER")!!
+        set(v) = sp.edit().putString("themeAlign", v).apply()
+    /** Herd Dark, Herd Light, or match the phone (first phone test: Herd theming only). */
+    var herdLook: HerdLook
+        get() = runCatching { HerdLook.valueOf(sp.getString("herdLook", "PHONE")!!) }.getOrDefault(HerdLook.PHONE)
+        set(v) = sp.edit().putString("herdLook", v.name).apply()
+    /** Colour vision, the same choices as vCGE. */
+    var colourVision: ColourVision
+        get() = runCatching { ColourVision.valueOf(sp.getString("colourVision", "TYPICAL")!!) }.getOrDefault(ColourVision.TYPICAL)
+        set(v) = sp.edit().putString("colourVision", v.name).apply()
+    var bubble: Int  // 0..100 bevel strength
+        get() = sp.getInt("bubble", 60)
+        set(v) = sp.edit().putInt("bubble", v).apply()
+    var keyFont: String  // DEFAULT, SERIF, MONO, BOLD
+        get() = sp.getString("keyFont", "MONO")!!
+        set(v) = sp.edit().putString("keyFont", v).apply()
+
+    /** The 😀 tab on the mode strip (on by default). */
+    var showEmoji: Boolean
+        get() = sp.getBoolean("showEmoji", true)
+        set(v) = sp.edit().putBoolean("showEmoji", v).apply()
+    /** Up to 8 recently used emoji, newest first, kept on the phone only. */
+    var recentEmoji: List<String>
+        get() = sp.getString("recentEmoji", "")!!.split(" ").filter { it.isNotEmpty() }
+        set(v) = sp.edit().putString("recentEmoji", v.joinToString(" ")).apply()
+
+    /** How many recent emoji show at the top of the emoji window: 4 to 12 (raven575, 11-20). */
+    var recentEmojiCount: Int
+        get() = sp.getInt("recentEmojiCount", com.herdofhelpers.helperboard.core.EmojiBook.DEFAULT_RECENT)
+        set(v) = sp.edit().putInt("recentEmojiCount", v).apply()
+
+    /** Layout Lab code the user pasted in; empty = the standard keys. Used on the ABC page only. */
+    /**
+     * Layout Lab code for THIS screen size (raven575, 12-07: a small-screen layout and a big-screen one). The small and
+     * big screens each keep their own; a phone that only ever had one code (before 12-07) uses it on both.
+     */
+    var labLayout: String
+        get() = sp.getString(labKey(), null) ?: sp.getString("labLayout", "")!!
+        set(v) = sp.edit().putString(labKey(), v).apply()
+    /** Puts the same Lab code on both screen sizes. */
+    fun setLabLayoutEverywhere(v: String) = sp.edit().putString("labLayout.small_screen", v).putString("labLayout.big_screen", v).apply()
+    private fun labKey() = "labLayout." + screenName.substringBefore(",").replace(" ", "_")
+
+    val themePhoto: File get() = File(app.filesDir, "theme-photo")
+
+    /**
+     * Beta only (raven575 12-05: "a settings export ... a file that doesn't get removed when it uninstalls"; take out
+     * before shipping): every setting plus the word list, as one JSON text the person saves where they like.
+     * Takes and the keyboard photo are not in it.
+     */
+    fun exportText(): String {
+        val o = org.json.JSONObject()
+        val values = org.json.JSONObject()
+        for ((k, v) in sp.all) values.put(k, when (v) {
+            is Boolean -> org.json.JSONObject().put("b", v)
+            is Int -> org.json.JSONObject().put("i", v)
+            is Long -> org.json.JSONObject().put("l", v)
+            is Float -> org.json.JSONObject().put("f", v.toDouble())
+            is Set<*> -> org.json.JSONObject().put("set", org.json.JSONArray(v.map { it.toString() }))
+            else -> org.json.JSONObject().put("s", v.toString())
+        })
+        o.put("format", "helper-board-settings").put("version", 1).put("settings", values)
+        if (dictFile.exists()) o.put("dictionary", dictFile.readText())
+        return o.toString(1)
+    }
+
+    /** Puts back what [exportText] saved, replacing today's settings. Returns how many settings were read. */
+    fun importText(text: String): Int {
+        val o = org.json.JSONObject(text)
+        require(o.optString("format") == "helper-board-settings") { "This isn't a Helper Board settings file." }
+        val values = o.getJSONObject("settings")
+        val e = sp.edit().clear()
+        for (k in values.keys()) {
+            val v = values.getJSONObject(k)
+            when {
+                v.has("b") -> e.putBoolean(k, v.getBoolean("b"))
+                v.has("i") -> e.putInt(k, v.getInt("i"))
+                v.has("l") -> e.putLong(k, v.getLong("l"))
+                v.has("f") -> e.putFloat(k, v.getDouble("f").toFloat())
+                v.has("set") -> e.putStringSet(k, v.getJSONArray("set").let { a -> (0 until a.length()).map { a.getString(it) }.toSet() })
+                else -> e.putString(k, v.optString("s"))
+            }
+        }
+        e.apply()
+        if (o.has("dictionary")) dictFile.writeText(o.getString("dictionary"))
+        return values.length()
+    }
+
+    // Personal dictionary, kept as a small text file in private storage.
+    private val dictFile: File get() = File(app.filesDir, "dictionary.txt")
+    fun loadDictionary(): PersonalDictionary =
+        if (dictFile.exists()) PersonalDictionary.parse(dictFile.readText()) else PersonalDictionary()
+    fun saveDictionary(d: PersonalDictionary) { dictFile.writeText(d.serialize()) }
+}

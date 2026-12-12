@@ -6,6 +6,14 @@ wipe-trials/vcge-lab-testing-install.sh
 __pycache__/
 # Desk: each lab keeps its own Google Client ID
 flight-deck/www/desk/config.js
+# Helper Board build output
+helper-board/**/build/
+helper-board/.gradle/
+helper-board/.kotlin/
+helper-board/local.properties
+helper-board/*.apk
+helper-board/permissions.txt
+
 # Tester Voices: testers' words live on the lab machine only (VOICES_ROOT), never in git
 drops.json
 tester-voices/**/shots/

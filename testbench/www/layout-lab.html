@@ -1,0 +1,949 @@
+<title>Helper Board Layout Lab</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Space+Grotesk:wght@500;700&display=swap">
+<style>
+/* Layout: a workbench. The keyboard sits at true phone size at the top; the selected key's tools sit under it. */
+:root {
+  /* Herd Light (vCGE themes.js), the same palette Helper Board uses */
+  --bg: #f5f2fa; --surface: #ffffff; --sunk: #ece7f5; --text: #2a2440; --muted: #5e5776;
+  --accent: #17736e; --on-accent: #ffffff; --border: #dcd5ea; --warn: #8a5800; --stop: #b3261e;
+  --kb: #e6e0f0; --key: #ffffff; --key-fn: #d9d2e8; --hit: rgba(23,115,110,.85);
+  --display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+  --body: "Atkinson Hyperlegible", "Segoe UI", system-ui, sans-serif;
+  --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  /* Herd Dark */
+  --bg: #18151f; --surface: #231f2e; --sunk: #141119; --text: #eeeaf7; --muted: #b4acc9;
+  --accent: #72d3ca; --on-accent: #0e2b29; --border: #3a3449; --warn: #f2c060; --stop: #ff8a80;
+  --kb: #18151f; --key: #2c2739; --key-fn: #1c1824; --hit: rgba(114,211,202,.9); color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --bg: #18151f; --surface: #231f2e; --sunk: #141119; --text: #eeeaf7; --muted: #b4acc9;
+  --accent: #72d3ca; --on-accent: #0e2b29; --border: #3a3449; --warn: #f2c060; --stop: #ff8a80;
+  --kb: #18151f; --key: #2c2739; --key-fn: #1c1824; --hit: rgba(114,211,202,.9); color-scheme: dark; }
+
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--text); font: 15px/1.45 var(--body);
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 12px 40px; }
+h1 { font: 700 1.5rem/1.2 var(--display); margin: 0; text-wrap: balance; }
+h2 { font: 700 1.05rem/1.2 var(--display); margin: 0 0 .5rem; }
+.sub { color: var(--muted); margin: .2rem 0 0; max-width: 65ch; }
+header { display: flex; flex-wrap: wrap; gap: .75rem 1.25rem; align-items: end; justify-content: space-between; margin-bottom: 1rem; }
+.bar { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+button, select, input[type="text"], textarea {
+  font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 10px; }
+button { padding: .45rem .8rem; cursor: pointer; min-height: 40px; }
+button.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 700; }
+button.danger { color: var(--stop); }
+button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible, .key:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+select, input[type="text"] { padding: .4rem .6rem; min-height: 40px; width: 100%; min-width: 0; }
+input[type="range"] { width: 100%; }
+label { display: grid; gap: .2rem; font-size: .9rem; color: var(--muted); }
+label > span.v { color: var(--text); font-variant-numeric: tabular-nums; }
+
+/* The keyboard, drawn in CSS pixels, which phones treat as the same size as Android's dp. */
+.stage { overflow-x: auto; margin: 0 -4px 1rem; padding: 4px; }
+.kb { background: var(--kb); border-radius: 14px; padding: 4px; margin: 0 auto; border: 1px solid var(--border); touch-action: manipulation; }
+.row { display: flex; position: relative; }
+.row.sel { box-shadow: inset 3px 0 0 var(--accent); }
+.gap { flex: 0 0 auto; }
+.key { position: relative; min-width: 0; overflow: hidden; white-space: nowrap; display: flex; align-items: center; justify-content: center; margin: 3px 2px;
+  border-radius: 9px; background: var(--key); border: 1px solid var(--border); font-size: 19px; user-select: none;
+  min-width: 0; overflow: hidden; white-space: nowrap; cursor: pointer; box-shadow: 0 1px 0 rgba(0,0,0,.18); }
+.key.fn { background: var(--key-fn); font-size: 14px; }
+.key.accent { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+.key.sel { outline: 3px solid var(--warn); outline-offset: -3px; }
+[hidden] { display: none !important; }
+.key .lbl, .key .hint { position: absolute; transform: translate(-50%, -50%); pointer-events: none; line-height: 1; }
+.key .hint { font-size: .5em; color: var(--muted); }
+.key svg.icon { width: 1.6em; height: 1.6em; display: block; }
+.key svg.icon path { fill: none; stroke: currentColor; stroke-width: .24; stroke-linecap: round; stroke-linejoin: round; }
+.key svg.icon .fill { fill: currentColor; }
+.padbox { position: absolute; bottom: 0; left: 39%; width: 22%; display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+.padbox .key { height: 40px; }
+.dot { position: absolute; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; background: var(--hit); pointer-events: none; }
+
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1rem; align-items: start; }
+.panel { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 1rem; min-width: 0; display: grid; gap: .75rem; }
+.panel .two { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; }
+.note { font-size: .88rem; color: var(--muted); margin: 0; }
+.warn { color: var(--warn); }
+.units { font: 12px var(--mono); color: var(--muted); padding: 0 6px; font-variant-numeric: tabular-nums; }
+textarea { width: 100%; min-height: 9rem; padding: .6rem; font: 12px/1.4 var(--mono); }
+.try { width: 100%; min-height: 3rem; padding: .6rem; background: var(--sunk); border-radius: 10px; font-size: 17px; white-space: pre-wrap; word-break: break-word; }
+.sub { font-size: 1rem; margin: .25rem 0 0; }
+.items { margin: 0; padding-left: 1.6rem; display: grid; gap: .35rem; }
+.items li > div { display: flex; gap: .35rem; align-items: center; }
+.items input { flex: 1; }
+.items button { min-width: 40px; padding: .45rem .5rem; }
+.pill { display: inline-block; padding: .1rem .5rem; border-radius: 99px; background: var(--sunk); font-size: .8rem; }
+.saved li { display: flex; gap: .5rem; align-items: center; justify-content: space-between; padding: .25rem 0; border-bottom: 1px solid var(--border); }
+.saved { list-style: none; margin: 0; padding: 0; }
+@media (prefers-reduced-motion: no-preference) { .key { transition: transform .05s; } .key:active { transform: translateY(1px); } }
+
+/* The dock (raven575 12-04: easier on a phone, test right there): the keyboard sits at the bottom of the screen
+   like a real one, with the quick key editor or the typed text just above it, so you never scroll between them. */
+.dock { position: sticky; bottom: 0; z-index: 5; background: var(--bg); border-top: 1px solid var(--border);
+  margin: 1rem -16px 0; padding: .5rem 16px calc(.5rem + env(safe-area-inset-bottom, 0px)); display: grid; gap: .5rem; }
+.dock .stage { margin: 0; }
+.dock.small .stage, .dock.small .quick, .dock.small .try { display: none; }
+.modes { display: flex; gap: .4rem; flex-wrap: wrap; align-items: center; }
+.modes button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 700; }
+.modes .grow { flex: 1; }
+.quick { display: grid; gap: .4rem; }
+.quick .line { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
+.quick .grow { flex: 1; }
+.steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .4rem; }
+.step { display: grid; grid-template-columns: 40px minmax(0, 1fr) 40px; align-items: center; background: var(--surface);
+  border: 1px solid var(--border); border-radius: 10px; padding: 2px; }
+.step > span { grid-column: 1 / -1; font-size: .75rem; color: var(--muted); text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.step output { text-align: center; font-variant-numeric: tabular-nums; }
+.step button { min-width: 40px; min-height: 40px; padding: 0; border: 0; font-size: 1.2rem; }
+.quick .line > button { min-height: 44px; min-width: 48px; font-size: 1.1rem; }
+.dock .try { min-height: 2.6rem; font-size: 16px; }
+.dock.trying .quick { display: none; }
+.dock.small #lshape { display: none; }
+.dock:not(.trying) .try { display: none; }
+/* Arc and Split preview (raven575 12-06): the same shapes the keyboard draws. */
+.kb, .half { position: relative; }
+/* Turn dial (raven575 12-06): drag round it, or scroll the mouse wheel over it, 1° at a time. */
+.step.turn { grid-row: span 2; }
+.dial { position: relative; width: 76px; height: 76px; margin: 4px auto; border-radius: 50%; background: var(--sunk);
+  border: 2px solid var(--border); touch-action: none; cursor: grab; justify-self: center; }
+.dial:active { cursor: grabbing; }
+.dial[aria-disabled="true"] { opacity: .45; pointer-events: none; }
+.dial .arc { position: absolute; inset: 4px; border-radius: 50%;
+  background: conic-gradient(from -45deg, color-mix(in srgb, var(--accent) 25%, transparent) 0 90deg, transparent 90deg); }
+.dial .hand { position: absolute; left: 50%; top: 50%; width: 4px; height: 32px; margin: -32px 0 0 -2px; border-radius: 2px;
+  background: var(--accent); transform-origin: 50% 100%; }
+.dial output { position: absolute; inset: auto 0 6px; text-align: center; font-size: .8rem; font-weight: 700; }
+.key.stand { visibility: hidden; }
+.kb.split { display: flex; justify-content: space-between; align-items: flex-end; }
+.half { width: 42%; }
+.half.l { transform-origin: 0 100%; } .half.r { transform-origin: 100% 100%; }
+.key.both::after { content: "⇆"; position: absolute; left: 3px; bottom: 1px; font-size: 10px; color: var(--accent); }
+.chips { display: flex; flex-wrap: wrap; gap: .4rem; }
+.chips button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 700; }
+@media (max-width: 560px) { h1 { font-size: 1.2rem; } header .sub { display: none; } .grid { grid-template-columns: 1fr; } }
+</style>
+
+<header>
+  <div>
+    <h1>Helper Board Layout Lab</h1>
+    <p class="sub">Tap a key to pick it, then change its size, gap and place. Turn on <b>Try typing</b> to feel it at real size; dots show where your thumb landed. Save it, then paste it into Helper Board.</p>
+  </div>
+  <div class="bar">
+    <label for="width">Screen width
+      <select id="width">
+        <option value="fit">This screen</option>
+        <option value="360">360 dp (small phone)</option>
+        <option value="393">393 dp (most phones)</option>
+        <option value="412">412 dp (large phone)</option>
+        <option value="600">600 dp (fold, open)</option>
+        <option value="800">800 dp (tablet)</option>
+      </select>
+    </label>
+  </div>
+</header>
+<p class="note">The keyboard stays at the bottom of the screen. <b>✏ Edit</b>: tap a key, then use the buttons just above the keyboard. <b>⌨ Try</b>: type on it at real size; dots show where your thumb lands. More settings are below.</p>
+
+<div class="grid">
+  <section class="panel" aria-labelledby="keyH">
+    <h2 id="keyH">Key <span class="pill" id="keyName">none picked</span></h2>
+    <div class="two">
+      <label for="kLabel">Shows<input id="kLabel" type="text" maxlength="12"></label>
+      <label for="kOut">Types<input id="kOut" type="text" maxlength="24"></label>
+    </div>
+    <label for="kKind">What it does
+      <select id="kKind"></select>
+    </label>
+    <label for="kW">Width <span class="v" id="kWv"></span><input id="kW" type="range" min="0.5" max="6" step="0.1"></label>
+    <label for="kG">Space before it <span class="v" id="kGv"></span><input id="kG" type="range" min="0" max="3" step="0.1"></label>
+    <div class="bar">
+      <button type="button" id="kLeft">◀ Move</button><button type="button" id="kRight">Move ▶</button>
+      <button type="button" id="kAdd">+ Key after</button><button type="button" id="kDel" class="danger">Remove key</button>
+    </div>
+    <div id="multiBox" hidden>
+      <h3 class="sub">✦ multi-key items</h3>
+      <p class="note">Tap types the first item. Hold shows them all, in this order. Each item can be a mark, a word or a short phrase.</p>
+      <ol class="items" id="multiList"></ol>
+      <div class="bar"><button type="button" id="mAdd">+ Add item</button><button type="button" id="mReset">Use the standard items</button></div>
+    </div>
+    <p class="note" id="kHits">Taps on this key while trying: none yet.</p>
+  </section>
+
+  <section class="panel" aria-labelledby="faceH">
+    <h2 id="faceH">Letter and hold mark place <span class="pill">every key</span></h2>
+    <label for="fLx">Letter left / right <span class="v" id="fLxv"></span><input id="fLx" type="range" min="-0.35" max="0.35" step="0.01"></label>
+    <label for="fLy">Letter up / down <span class="v" id="fLyv"></span><input id="fLy" type="range" min="-0.35" max="0.35" step="0.01"></label>
+    <label for="fHx">Hold mark left / right <span class="v" id="fHxv"></span><input id="fHx" type="range" min="0.1" max="0.9" step="0.01"></label>
+    <label for="fHy">Hold mark up / down <span class="v" id="fHyv"></span><input id="fHy" type="range" min="0.1" max="0.9" step="0.01"></label>
+    <div class="bar"><button type="button" id="fReset">Put them back</button></div>
+    <p class="note">The hold mark is the small sign that shows what holding a key types, like ! over 1.</p>
+  </section>
+
+  <section class="panel" aria-labelledby="shapeH">
+    <h2 id="shapeH">Shape <span class="pill" id="shapeName">follows Settings</span></h2>
+    <div class="chips" role="group" aria-label="Board shape">
+      <button type="button" data-style="" aria-pressed="true">Follow Settings</button>
+      <button type="button" data-style="plain" aria-pressed="false">Plain</button>
+      <button type="button" data-style="arc" aria-pressed="false">🌈 Arc</button>
+      <button type="button" data-style="split" aria-pressed="false">🪽 Split</button>
+    </div>
+    <div class="steps" id="shapeSteps">
+      <span class="step" id="bendStep"><span>Arc lift (dp)</span><button type="button" id="sBm" aria-label="Less lift">−</button><output id="sBv">14</output><button type="button" id="sBp" aria-label="More lift">+</button></span>
+      <span class="step" id="tiltStep"><span>Split tilt (°)</span><button type="button" id="sTm" aria-label="Less tilt">−</button><output id="sTv">8</output><button type="button" id="sTp" aria-label="More tilt">+</button></span>
+    </div>
+    <div class="bar" id="splitTools">
+      <button type="button" id="sCut">Right half starts at this key</button>
+      <button type="button" id="sBoth" aria-pressed="false">Show on both halves</button>
+      <button type="button" id="sAuto">Cut this row in the middle</button>
+      <button type="button" id="sPad" aria-pressed="false">🔢 10-key pad in the middle</button>
+    </div>
+    <p class="note" id="shapeNote">Follow Settings: the keyboard uses the style picked in Helper Board (Compact, Arc or Split). The preview shows it plain.</p>
+  </section>
+
+  <section class="panel" aria-labelledby="rowH">
+    <h2 id="rowH">Row <span class="pill" id="rowName">none picked</span></h2>
+    <label for="rH">Height <span class="v" id="rHv"></span><input id="rH" type="range" min="28" max="80" step="1"></label>
+    <div class="bar">
+      <button type="button" id="rUp">▲ Up</button><button type="button" id="rDown">▼ Down</button>
+      <button type="button" id="rAdd">+ Row below</button><button type="button" id="rDel" class="danger">Remove row</button>
+    </div>
+    <p class="note" id="rowUnits"></p>
+  </section>
+
+  <section class="panel" aria-labelledby="saveH">
+    <h2 id="saveH">Save and share</h2>
+    <label for="name">Layout name<input id="name" type="text" maxlength="40"></label>
+    <div class="bar">
+      <button type="button" class="primary" id="save">Save</button>
+      <button type="button" id="baseline">Start from Helper Board standard</button>
+    </div>
+    <ul class="saved" id="savedList"></ul>
+    <p class="note" id="saveNote">Saved layouts stay in this browser on this device.</p>
+    <p class="note" id="syncNote" aria-live="polite"></p>
+    <label for="json">Layout code (paste this into Helper Board: Settings → Keys → “Use my own key layout”)
+      <textarea id="json" spellcheck="false"></textarea></label>
+    <div class="bar">
+      <button type="button" id="copy">Copy code</button>
+      <button type="button" id="load">Load code from the box</button>
+    </div>
+    <div class="bar">
+      <button type="button" id="saveFile">💾 Save as a file</button>
+      <button type="button" id="shareFile">📤 Share</button>
+      <button type="button" id="openFile">📂 Open a file</button>
+      <input type="file" id="fileIn" accept=".json,.hblayout,application/json,text/plain" hidden>
+    </div>
+    <p class="note">On the phone: Helper Board Settings → Keys → “📂 Open a layout file”, or paste the code.</p>
+    <p class="note" id="jsonNote"></p>
+  </section>
+</div>
+
+<div class="dock" id="dock">
+  <div class="modes" role="group" aria-label="What the keyboard does when you tap it">
+    <button type="button" id="editBtn" aria-pressed="true">✏ Edit</button>
+    <button type="button" id="tryBtn" aria-pressed="false">⌨ Try</button>
+    <button type="button" id="clearHits">Clear dots</button>
+    <span class="grow"></span>
+    <button type="button" id="dockSize" aria-expanded="true">▾ Hide</button>
+  </div>
+  <div class="quick" id="quick">
+    <div class="line">
+      <span class="pill" id="qName">Tap a key</span>
+      <span class="grow"></span>
+      <button type="button" id="qLeft" aria-label="Move key left">◀</button><button type="button" id="qRight" aria-label="Move key right">▶</button>
+      <button type="button" id="qUp" aria-label="Move key up a row">▲</button><button type="button" id="qDown" aria-label="Move key down a row">▼</button>
+    </div>
+    <div class="steps">
+      <span class="step"><span>Key width</span><button type="button" id="qWm" aria-label="Narrower">−</button><output id="qWv">–</output><button type="button" id="qWp" aria-label="Wider">+</button></span>
+      <span class="step"><span>Space before</span><button type="button" id="qGm" aria-label="Less space before">−</button><output id="qGv">–</output><button type="button" id="qGp" aria-label="More space before">+</button></span>
+      <span class="step turn"><span>Turn (°) · drag the dial or scroll on it</span><button type="button" id="qTm" aria-label="Turn left 1°">↺</button>
+        <div class="dial" id="dial" role="slider" tabindex="0" aria-label="Key turn" aria-valuemin="-45" aria-valuemax="45" aria-valuenow="0">
+          <span class="arc"></span><span class="hand" id="dialHand"></span><output id="qTv">–</output></div>
+        <button type="button" id="qTp" aria-label="Turn right 1°">↻</button></span>
+      <span class="step"><span>Rows tall</span><button type="button" id="qSm" aria-label="Less tall">−</button><output id="qSv">–</output><button type="button" id="qSp" aria-label="Taller">+</button></span>
+      <span class="step"><span>Nudge ← →</span><button type="button" id="qXm" aria-label="Nudge left">−</button><output id="qXv">–</output><button type="button" id="qXp" aria-label="Nudge right">+</button></span>
+      <span class="step"><span>Nudge ↑ ↓</span><button type="button" id="qYm" aria-label="Nudge up">−</button><output id="qYv">–</output><button type="button" id="qYp" aria-label="Nudge down">+</button></span>
+      <span class="step"><span>Row height</span><button type="button" id="qHm" aria-label="Shorter row">−</button><output id="qHv">–</output><button type="button" id="qHp" aria-label="Taller row">+</button></span>
+    </div>
+    <div class="line" id="holdLine"><span class="pill">Hold types first</span>
+      <input id="qHold" maxlength="12" size="6" aria-label="What holding this key types first">
+      <button type="button" id="qHoldStd">Standard</button><button type="button" id="qHoldNone">None</button>
+      <span class="note" id="qHoldNote"></span></div>
+  </div>
+  <div class="quick" id="lshape" hidden>
+    <div class="line"><span class="pill">L shape</span>
+      <span class="chips" role="group" aria-label="Which corner to cut away">
+        <button type="button" data-cut="" aria-pressed="true">▮ none</button><button type="button" data-cut="bl" aria-pressed="false">◣ bottom left</button>
+        <button type="button" data-cut="br" aria-pressed="false">◢ bottom right</button><button type="button" data-cut="tl" aria-pressed="false">◤ top left</button>
+        <button type="button" data-cut="tr" aria-pressed="false">◥ top right</button></span></div>
+    <div class="steps"><span class="step"><span>Cut width</span><button type="button" id="qCm" aria-label="Narrower cut">−</button><output id="qCv">–</output><button type="button" id="qCp" aria-label="Wider cut">+</button></span>
+      <span class="step"><span>Cut depth (rows)</span><button type="button" id="qDm" aria-label="Shallower cut">−</button><output id="qDv">–</output><button type="button" id="qDp" aria-label="Deeper cut">+</button></span></div>
+  </div>
+  <div class="try" id="tryText" aria-live="polite"> </div>
+  <div class="stage"><div class="kb" id="kb" role="group" aria-label="Keyboard preview"></div></div>
+</div>
+
+<script>
+(() => {
+  const KINDS = {
+    CHAR: "Types a letter or mark", MULTI: "✦ multi-key (tap = first item, hold = all)", SHIFT: "⇧ Shift",
+    BACKSPACE: "⌫ Delete", ENTER: "⏎ Enter", SPACE: "Space bar", MIC: "🎙 Voice", LEFT: "◀ Cursor left",
+    RIGHT: "▶ Cursor right", UNDO: "↶ Undo", CAPS_LOCK: "⇪ Caps lock", MODE_NUMBERS: "123 page (hold: ⚙ Settings and every page)",
+    MODE_SYMBOLS: "#+= page", MODE_EMOJI: "😀 Emoji page", MODE_TAKES: "🗂 Takes page", SETTINGS: "⚙ Settings",
+    TAB: "⇥ Tab (next box, or a tab in a document)",
+  };
+  // What holding a key types first (same as the app), shown as the small corner hint.
+  const HINT = { "1":"!", "2":"@", "3":"#", "4":"$", "5":"%", "6":"^", "7":"&", "8":"*", "9":"(", "0":")",
+    "-":"–", "/":"\\", "'":"\"", ",":";", ".":"?", "?":"¿", "+":"=", "=":"≠", "@":".com", "(":"[", ")":"]", "*":"×", "$":"€" };
+  // Letters: q-p 1-0, a-l @ # $ _ & - + ( ), z-m * " ç : ; ! ? (Creative v2.2), as in the app.
+  [..."qwertyuiop"].forEach((c, n) => HINT[c] = "1234567890"[n]);
+  [..."asdfghjkl"].forEach((c, n) => HINT[c] = "@#$_&-+()"[n]);
+  [..."zxcvbnm"].forEach((c, n) => HINT[c] = "*\"ç:;!?"[n]);
+  // A key's own hold ("h", raven575 12-07) wins; "" = none.
+  const hintOf = key => key.h !== undefined ? key.h : (key.k === "CHAR" ? HINT[key.l.toLowerCase()] || HINT[key.l] : key.k === "UNDO" ? "↷" : undefined);
+  // Bold drawn icons, the same shapes the app draws (raven575 12-07).
+  const ICON = {
+    "⇧": "M0,-0.95 L0.95,0.05 L0.45,0.05 L0.45,0.85 L-0.45,0.85 L-0.45,0.05 L-0.95,0.05 Z",
+    "↶": "M-0.85,-0.35 L0.15,-0.35 C1,-0.35 1,0.85 0.15,0.85 L-0.3,0.85 M-0.4,-0.8 L-0.85,-0.35 L-0.4,0.1",
+    "⌫": "M-1.1,0 L-0.5,-0.75 L1.05,-0.75 L1.05,0.75 L-0.5,0.75 Z M-0.05,-0.3 L0.55,0.3 M-0.05,0.3 L0.55,-0.3",
+    "⏎": "M0.85,-0.8 L0.85,0.3 L-0.85,0.3 M-0.4,-0.15 L-0.85,0.3 L-0.4,0.75",
+    "⇥": "M-0.95,0 L0.6,0 M0.15,-0.45 L0.6,0 L0.15,0.45 M0.95,-0.65 L0.95,0.65",
+    "🎙": "M-0.72,-0.05 A0.72,0.7 0 0 0 0.72,-0.05 M0,0.65 L0,1 M-0.42,1 L0.42,1",
+  };
+  function iconSvg(l) {
+    const d = ICON[l]; if (!d) return null;
+    const ns = "http://www.w3.org/2000/svg", svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("viewBox", "-1.4 -1.4 2.8 2.8"); svg.setAttribute("class", "icon"); svg.setAttribute("aria-hidden", "true");
+    const path = document.createElementNS(ns, "path"); path.setAttribute("d", d); svg.appendChild(path);
+    if (l === "🎙") { const r = document.createElementNS(ns, "rect");
+      Object.entries({ x: -0.38, y: -1.05, width: 0.76, height: 1.35, rx: 0.38, class: "fill" }).forEach(([a, v]) => r.setAttribute(a, v)); svg.appendChild(r); }
+    return svg;
+  }
+  const FN = new Set(["SHIFT","BACKSPACE","ENTER","LEFT","RIGHT","UNDO","CAPS_LOCK","MODE_NUMBERS","MODE_SYMBOLS","MODE_EMOJI","MODE_TAKES","SETTINGS","TAB"]);
+  const k = (l, kind = "CHAR", w = 1, o) => ({ l, o: o ?? (kind === "CHAR" ? l : ""), k: kind, w, g: 0 });
+  const chars = s => [...s].map(c => k(c));
+
+  const MULTI = ["(", ")", ":", ";", ":)", "#", "&", "*", "…", "~", "´", "`"];
+  const FACE = { lx: 0, ly: 0, hx: 0.8, hy: 0.24 };
+  const face = () => ({ ...FACE, ...(layout.face || {}) });
+
+  /** Helper Board standard layout (build 44, 12-01): ✦, ⇪ and a wide ⇧ on the left so the letters sit centred. */
+  function standard() {
+    return { format: "helper-board-layout", version: 1, name: "Helper Board standard", face: { ...FACE }, rows: [
+      { h: 44, keys: [k("@", "CHAR", 3.2), k(".com", "CHAR", 3.2), k("⇪ caps", "CAPS_LOCK", 3.2), k("🔢 pad", "MODE_NUMBERS", 3.3)] },
+      { h: 48, keys: [...chars("1234567890"), k("-", "CHAR", 1.3), k("⌫", "BACKSPACE", 1.6)] },
+      { h: 48, keys: [{ ...k("✦(", "MULTI", 1.4, "("), m: [...MULTI] }, ...chars("qwertyuiop"), k("/", "CHAR", 1.5)] },
+      { h: 48, keys: [k("⇪", "CAPS_LOCK", 1.4), ...chars("asdfghjkl"), k("'"), k("⏎", "ENTER", 1.5)] },
+      { h: 48, keys: [k("⇧", "SHIFT", 1.9), ...chars("zxcvbnm"), k(","), k("."), k("?"), k("⇧", "SHIFT", 1.0)] },
+      { h: 48, keys: [k("123", "MODE_NUMBERS", 1.2), k("↶", "UNDO"), k("◀", "LEFT"), k("space", "SPACE", 4, " "), k("▶", "RIGHT"), k("🎙", "MIC", 1.5)] },
+    ] };
+  }
+
+  const $ = id => document.getElementById(id);
+  const store = {
+    get(key, fallback) { try { const v = localStorage.getItem(key); return v ? JSON.parse(v) : fallback; } catch { return fallback; } },
+    set(key, v) { try { localStorage.setItem(key, JSON.stringify(v)); return true; } catch { return false; } },
+  };
+
+  let layout = store.get("hb-lab-current", null) || standard();
+  let sel = { r: 2, i: 0 };
+  let trying = false, shift = false;
+  let hits = {};             // "r:i" -> [{dx, dy}] in fractions of the key size
+  let typed = "";
+
+  for (const [v, t] of Object.entries(KINDS)) $("kKind").add(new Option(t, v));
+
+  const units = row => row.keys.reduce((s, x) => s + x.w + (x.g || 0), 0);
+  const widest = () => Math.max(...place(allLists()).map(sOf));
+
+  function kbWidth() {
+    const v = $("width").value;
+    if (v === "fit") return Math.min(document.querySelector(".stage").clientWidth - 8, 900);
+    return +v;
+  }
+
+  // Split: where the right half starts in a row (saved "c", else the key nearest the middle), same rule as the app.
+  function cutOf(row) {
+    if (Number.isInteger(row.c)) return Math.min(Math.max(row.c, 0), row.keys.length);
+    const half = units(row) / 2; let run = 0;
+    for (let i = 0; i < row.keys.length; i++) { const x = row.keys[i]; if (run + (x.g || 0) + x.w / 2 > half) return i; run += (x.g || 0) + x.w; }
+    return row.keys.length;
+  }
+  function halves() {
+    const L = [], R = [];
+    layout.rows.forEach((row, r) => {
+      const c = cutOf(row);
+      L.push(row.keys.map((key, i) => ({ key, i })).filter(x => x.i < c || x.key.b));
+      R.push(row.keys.map((key, i) => ({ key, i })).filter(x => x.i >= c || x.key.b));
+    });
+    return [L, R];
+  }
+
+  function render(push) {
+    const kb = $("kb");
+    kb.style.width = kbWidth() + "px";
+    kb.textContent = "";
+    kb.className = "kb";
+    kb.style.paddingBottom = "";
+    const style = layout.style || "";
+    if (style === "split") {
+      kb.classList.add("split");
+      const [L, R] = halves(), tilt = layout.tilt ?? 8, pad = layout.pad === "ten";
+      const halfW = kbWidth() * (pad ? 0.36 : 0.42);
+      kb.style.paddingBottom = Math.round(halfW * Math.sin(tilt * Math.PI / 180)) + 4 + "px";
+      [[L, "l", tilt], [R, "r", -tilt]].forEach(([rows, side, angle]) => {
+        const h = document.createElement("div"); h.className = "half " + side; h.style.transform = `rotate(${angle}deg)`;
+        if (pad) h.style.width = "36%";
+        kb.appendChild(h);
+        drawRows(h, rows, Math.max(...place(rows, side === "r").map(sOf), 0.5), side === "r");
+      });
+      if (pad) {
+        // The 10-key pad (shown only on screens 840 dp and wider): 7 8 9 on top, like the app's.
+        const box = document.createElement("div"); box.className = "padbox"; box.setAttribute("aria-label", "10-key pad");
+        "789/456*123-".split("").concat(["0", ".", "+"]).slice(-(Math.min(4, layout.rows.length) * 4 - 1))
+          .forEach(c => { const d = document.createElement("div"); d.className = "key"; d.textContent = c; if (c === "0") d.style.gridColumn = "span 2"; box.appendChild(d); });
+        kb.appendChild(box);
+      }
+    } else {
+      const full = widest();
+      drawRows(kb, allLists(), full);
+      if (style === "arc") bendArc(kb);
+    }
+    panels();
+    shapePanel();
+    facePanel();
+    multiPanel();
+    $("json").value = JSON.stringify(layout, null, 1);
+    store.set("hb-lab-current", layout);
+    if (push !== false) saveWorking();
+  }
+
+  /** Arc: each letter-row key rises by lift × n² (n = −1 at the left edge to 1 at the right) and turns along the curve. */
+  function bendArc(kb) {
+    const lift = layout.bend ?? 14, box = kb.getBoundingClientRect(), w = box.width;
+    if (!w) return;
+    // Every row but the space row bends, the number row and tall ⌫ ⏎ too (raven575 12-07), as in the app.
+    const bends = r => !layout.rows[r].keys.some(x => x.k === "SPACE");
+    const first = [...kb.querySelectorAll(":scope > .row")].find(el => bends(+el.dataset.r));
+    if (first) first.style.paddingTop = lift + "px";
+    // Tall keys were placed before the padding went in: move them down with their rows.
+    if (first) kb.querySelectorAll(":scope > .key").forEach(b => { if (+b.dataset.r >= +first.dataset.r) b.style.top = (parseFloat(b.style.top) + lift) + "px"; });
+    kb.querySelectorAll(":scope > .row > .key:not(.stand), :scope > .key").forEach(b => {
+        const r = +b.dataset.r; if (!bends(r)) return;
+        const key = layout.rows[r].keys[+b.dataset.i];
+        if (!["CHAR", "MULTI", "CAPS_LOCK", "SHIFT", "BACKSPACE", "ENTER", "TAB", "UNDO"].includes(key.k)) return;
+        const kb2 = b.getBoundingClientRect();
+        const n = Math.max(-1, Math.min(1, (kb2.left + kb2.width / 2 - box.left - w / 2) / (w / 2)));
+        const deg = Math.atan((-2 * lift * n) / (w / 2)) * 180 / Math.PI;
+        xf(b, key, -lift * n * n, deg);
+    });
+  }
+
+  /**
+   * Tall keys (raven575 12-06): the same rule as the app's LabLayout.place. A key with "s" 2 or 3 hangs into the rows
+   * below at the same place across; each lower row keeps a hole for it, and its own keys move along past the hole.
+   * [lists] holds, per row, {key, i} so a key in a Split half still points at its place in the layout.
+   */
+  function place(lists, rightHalf) {
+    const holes = lists.map(() => []);
+    return lists.map((list, r) => {
+      const out = []; let x = 0;
+      const waiting = holes[r].sort((a, b) => a.start - b.start);
+      const hole = h => { const at = Math.max(x, h.start); out.push({ hole: h, space: at - x, w: h.w }); x = at + h.w; };
+      list.forEach((it, n) => {
+        const g = rightHalf && n === 0 ? 0 : (it.key.g || 0);
+        while (waiting.length && waiting[0].start <= x + g + 0.01) hole(waiting.shift());
+        const start = x + g, k = it.key, span = Math.min(3, Math.max(1, Math.ceil((k.s || 1) - 0.05)));
+        // L keys (same rule as the app): a top cut narrows the key's own row, a bottom cut narrows the holes below.
+        const cut = span > 1 && k.n && k.n.c ? Math.min(Math.max(k.n.w || 0, 0), k.w - 0.3) : 0;
+        const topCut = cut && k.n.c[0] === "t", leftCut = cut && k.n.c[1] === "l";
+        const own = topCut ? k.w - cut : k.w;
+        out.push({ it, space: g, w: own, tall: span > 1 });
+        const full0 = topCut && leftCut ? start - cut : start;
+        const lowStart = !topCut && leftCut ? full0 + cut : full0, lowW = topCut ? k.w : k.w - cut;
+        // A deep top cut (n.h 2 = two rows) narrows the rows it reaches too, so they run on under it (reverse-L ⏎).
+        const deep = topCut && k.n.h > 0 ? Math.ceil(k.n.h - 0.05) : 1;
+        for (let d = 1; d < span; d++) if (r + d < lists.length)
+          holes[r + d].push(topCut && d < deep ? { start, w: own, owner: it } : { start: lowStart, w: lowW, owner: it });
+        x = start + own;
+      });
+      waiting.forEach(hole);
+      return out;
+    });
+  }
+  const sOf = slots => slots.reduce((s, x) => s + x.space + x.w, 0);
+  const allLists = () => layout.rows.map(row => row.keys.map((key, i) => ({ key, i })));
+
+  /** A key's transform: its nudge (worked out after layout), plus Arc's lift and bend, plus its own turn. */
+  function xf(b, key, liftY = 0, bendDeg = 0) {
+    const nx = +(b.dataset.nx || 0), ny = +(b.dataset.ny || 0), deg = (key.t || 0) + bendDeg;
+    b.style.transform = (nx || ny || liftY ? `translate(${nx}px, ${ny + liftY}px) ` : "") + (deg ? `rotate(${deg}deg)` : "");
+  }
+
+  function keyEl(r, i, key) {
+    const row = layout.rows[r];
+    const b = document.createElement("div");
+    b.className = "key" + (FN.has(key.k) ? " fn" : "") + (key.k === "MIC" ? " accent" : "") + (r === sel.r && i === sel.i ? " sel" : "")
+      + (key.b && layout.style === "split" ? " both" : "");
+    b.dataset.i = i; b.dataset.r = r;
+    b.style.flex = key.w + " 0 0";
+    b.style.height = (row.h - 6) + "px";
+    if (key.t) b.style.transform = `rotate(${key.t}deg)`;
+    b.tabIndex = 0;
+    b.setAttribute("role", "button");
+    b.setAttribute("aria-label", (KINDS[key.k] || "") + " " + key.l);
+    const f = face();
+    const lbl = document.createElement("span"); lbl.className = "lbl";
+    const ic = (key.k === "TAB" ? iconSvg("⇥") : null) || iconSvg(key.l.trim());
+    if (ic) lbl.appendChild(ic); else lbl.textContent = key.k === "CHAR" && shift && trying ? key.l.toUpperCase() : key.l;
+    lbl.style.left = (50 + f.lx * 100) + "%"; lbl.style.top = (50 + f.ly * 100) + "%"; b.appendChild(lbl);
+    const hint = hintOf(key);
+    if (hint) { const h = document.createElement("span"); h.className = "hint"; h.textContent = hint;
+      h.style.left = f.hx * 100 + "%"; h.style.top = f.hy * 100 + "%"; b.appendChild(h); }
+    (hits[r + ":" + i] || []).slice(-12).forEach(p => {
+      const d = document.createElement("span"); d.className = "dot";
+      d.style.left = (50 + p.dx * 100) + "%"; d.style.top = (50 + p.dy * 100) + "%"; b.appendChild(d);
+    });
+    b.addEventListener("pointerdown", e => press(e, r, i, b));
+    b.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(r, i); } });
+    return b;
+  }
+
+  /** An outline through [pts] with each corner rounded by [rad] (the app's roundedShape). */
+  function roundedPath(pts, rad) {
+    const n = pts.length, f = v => Math.round(v * 10) / 10;
+    const toward = (a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], len = Math.max(Math.hypot(dx, dy), 0.001), d = Math.min(rad, len / 2);
+      return [a[0] + dx / len * d, a[1] + dy / len * d]; };
+    let d = "";
+    pts.forEach((c, i) => { const p = toward(c, pts[(i + n - 1) % n]), q = toward(c, pts[(i + 1) % n]);
+      d += (i ? " L" : "M") + f(p[0]) + "," + f(p[1]) + " Q" + f(c[0]) + "," + f(c[1]) + " " + f(q[0]) + "," + f(q[1]); });
+    return d + " Z";
+  }
+
+  /** Draws [lists] into [box] (already on the page). A short row gets the leftover as space at its end. */
+  function drawRows(box, lists, full, rightHalf) {
+    const stands = new Map(), tall = [], rowEls = [];
+    place(lists, rightHalf).forEach((slots, r) => {
+      const row = layout.rows[r];
+      const el = document.createElement("div");
+      el.className = "row" + (r === sel.r ? " sel" : "");
+      el.dataset.r = r;
+      const gap = w => { const g = document.createElement("div"); g.className = "gap"; g.style.flex = w + " 0 0"; el.appendChild(g); };
+      for (const sl of slots) {
+        if (sl.space > 0.001) gap(sl.space);
+        if (sl.it && !sl.tall) { el.appendChild(keyEl(r, sl.it.i, sl.it.key)); continue; }
+        const owner = sl.hole ? sl.hole.owner : sl.it;
+        const st = document.createElement("div"); st.className = "key stand"; st.setAttribute("aria-hidden", "true");
+        st.style.flex = sl.w + " 0 0"; st.style.height = (row.h - 6) + "px"; el.appendChild(st);
+        if (!stands.has(owner)) stands.set(owner, []);
+        stands.get(owner).push({ st, el });
+        if (sl.it) tall.push({ r, it: sl.it });
+      }
+      const left = full - sOf(slots);
+      if (left > 0.01) gap(left);
+      if (!slots.length) el.style.minHeight = (row.h || 48) + "px";
+      box.appendChild(el); rowEls[r] = el;
+    });
+    // Nudges: "x" in letter widths, "y" in row heights, measured now that the keys have their size.
+    box.querySelectorAll(":scope > .row > .key:not(.stand)").forEach(b => {
+      const key = layout.rows[+b.parentNode.dataset.r].keys[+b.dataset.i];
+      if (key.x || key.y) { b.dataset.nx = (key.x || 0) * (b.offsetWidth + 4) / key.w; b.dataset.ny = (key.y || 0) * b.parentNode.offsetHeight; xf(b, key); }
+    });
+    for (const { r, it } of tall) {
+      const k = it.key, a = stands.get(it)[0], own = a.el;
+      const span = Math.min(3, Math.max(1, Math.ceil((k.s || 1) - 0.05)));
+      const cut = span > 1 && k.n && k.n.c ? Math.min(Math.max(k.n.w || 0, 0), k.w - 0.3) : 0;
+      const topCut = cut && k.n.c[0] === "t", leftCut = cut && k.n.c[1] === "l";
+      const unit = (a.st.offsetWidth + 4) / (topCut ? k.w - cut : k.w);
+      const left = own.offsetLeft + a.st.offsetLeft - (topCut && leftCut ? cut * unit : 0);
+      const top = own.offsetTop + a.st.offsetTop;
+      const lastI = Math.min(r + span - 1, rowEls.length - 1), last = rowEls[lastI];
+      const frac = Math.min(1, Math.max(0.1, (k.s || 1) - (span - 1)));
+      const bottom = lastI === r ? top + a.st.offsetHeight : last.offsetTop + 3 + frac * (last.offsetHeight - 6);
+      const w = k.w * unit - 4, h = bottom - top;
+      const b = keyEl(r, it.i, k);
+      Object.assign(b.style, { position: "absolute", margin: "0", left: left + "px", top: top + "px", width: w + "px", height: h + "px" });
+      if (cut && lastI > r) {
+        // L shape: cut a corner away. A bottom cut runs under the first row; a top cut beside it.
+        // Depth: to the row line, or "n.h" rows (0.05 steps). Every corner rounded, as in the app (raven575 12-07).
+        const cw = cut * unit, rowLine = topCut ? rowEls[r + 1].offsetTop + 3 - top : h - a.st.offsetHeight;
+        const dh = Math.min(h - 1, Math.max(1, k.n.h ? k.n.h * own.offsetHeight : rowLine));
+        const pts = [[0,0],[w,0],[w,h],[0,h]];
+        const at = { tl: 0, tr: 1, br: 2, bl: 3 }[k.n.c];
+        const swap = { tl: [[0,dh],[cw,dh],[cw,0]], tr: [[w - cw,0],[w - cw,dh],[w,dh]],
+          br: [[w,h - dh],[w - cw,h - dh],[w - cw,h]], bl: [[cw,h],[cw,h - dh],[0,h - dh]] }[k.n.c];
+        pts.splice(at, 1, ...swap);
+        b.style.clipPath = "path('" + roundedPath(pts, Math.min(8, cw / 2, dh / 2)) + "')";
+      }
+      if (k.x || k.y) { b.dataset.nx = (k.x || 0) * unit; b.dataset.ny = (k.y || 0) * own.offsetHeight; }
+      xf(b, k);
+      box.appendChild(b);
+    }
+  }
+
+  // Shape: Follow Settings, Plain, Arc or Split, saved in the code as "style" (left out = follow Settings).
+  const SHAPE_NOTE = {
+    "": "Follow Settings: the keyboard uses the style picked in Helper Board (Compact, Arc or Split). The preview shows it plain.",
+    plain: "Plain: always flat rows, whatever Settings says.",
+    arc: "Arc: every row but the space row bends, so the ends sit closer to your thumbs; tall ⌫ and ⏎ follow the curve.",
+    split: "Split: two tilted halves, one for each thumb. Helper Board shows it on screens 600 dp and wider (a fold, open); on a phone it shows the plain board. Pick a key, then choose where the right half starts. The 10-key pad shows between the halves on screens 840 dp and wider (a tablet).",
+  };
+  function shapePanel() {
+    const st = layout.style || "";
+    document.querySelectorAll("[data-style]").forEach(b => b.setAttribute("aria-pressed", b.dataset.style === st));
+    $("shapeName").textContent = { "": "follows Settings", plain: "plain", arc: "Arc", split: "Split" }[st];
+    $("shapeNote").textContent = SHAPE_NOTE[st];
+    $("bendStep").hidden = st !== "arc"; $("tiltStep").hidden = st !== "split"; $("splitTools").hidden = st !== "split";
+    $("shapeSteps").hidden = st !== "arc" && st !== "split";
+    $("sBv").textContent = layout.bend ?? 14; $("sTv").textContent = layout.tilt ?? 8;
+    const key = cur();
+    $("sBoth").setAttribute("aria-pressed", !!(key && key.b));
+    $("sBoth").textContent = key && key.b ? "✓ On both halves" : "Show on both halves";
+    $("sPad").setAttribute("aria-pressed", layout.pad === "ten");
+  }
+  $("sPad").onclick = () => { if (layout.pad === "ten") delete layout.pad; else layout.pad = "ten"; render(); };
+  document.querySelectorAll("[data-style]").forEach(b => b.onclick = () => {
+    if (b.dataset.style) layout.style = b.dataset.style; else delete layout.style;
+    render();
+  });
+  const stepShape = (f, d, lo, hi, def) => { layout[f] = Math.min(hi, Math.max(lo, (layout[f] ?? def) + d)); render(); };
+  $("sBm").onclick = () => stepShape("bend", -2, 0, 40, 14); $("sBp").onclick = () => stepShape("bend", 2, 0, 40, 14);
+  $("sTm").onclick = () => stepShape("tilt", -1, 0, 15, 8); $("sTp").onclick = () => stepShape("tilt", 1, 0, 15, 8);
+  $("sCut").onclick = () => { const row = layout.rows[sel.r]; if (row) { row.c = sel.i; render(); } };
+  $("sAuto").onclick = () => { const row = layout.rows[sel.r]; if (row) { delete row.c; render(); } };
+  $("sBoth").onclick = () => { const key = cur(); if (key) { if (key.b) delete key.b; else key.b = true; render(); } };
+
+  function press(e, r, i, el) {
+    if (!trying) { pick(r, i); return; }
+    e.preventDefault();
+    const box = el.getBoundingClientRect();
+    const dx = (e.clientX - box.left) / box.width - .5, dy = (e.clientY - box.top) / box.height - .5;
+    (hits[r + ":" + i] ||= []).push({ dx, dy });
+    if (navigator.vibrate) { try { navigator.vibrate(12); } catch {} }
+    const key = layout.rows[r].keys[i];
+    if (key.k === "CHAR" || key.k === "MULTI") { typed += shift ? key.o.toUpperCase() : key.o; shift = false; }
+    else if (key.k === "SPACE") typed += " ";
+    else if (key.k === "BACKSPACE") typed = typed.slice(0, -1);
+    else if (key.k === "ENTER") typed += "\n";
+    else if (key.k === "SHIFT" || key.k === "CAPS_LOCK") shift = !shift;
+    $("tryText").textContent = typed || " ";
+    sel = { r, i };
+    render();
+  }
+
+  function pick(r, i) { sel = { r, i }; render(); }
+
+  function panels() {
+    const row = layout.rows[sel.r], key = row && row.keys[sel.i];
+    const on = !!key;
+    ["kLabel","kOut","kKind","kW","kG","kLeft","kRight","kAdd","kDel"].forEach(id => $(id).disabled = !on);
+    ["qWm","qWp","qGm","qGp","qTm","qTp","qSm","qSp","qLeft","qRight","qUp","qDown"].forEach(id => $(id).disabled = !on);
+    $("qTv").textContent = on ? (key.t || 0) + "°" : "–";
+    $("dialHand").style.transform = `rotate(${on ? key.t || 0 : 0}deg)`;
+    $("dial").setAttribute("aria-valuenow", on ? key.t || 0 : 0); $("dial").setAttribute("aria-disabled", !on); $("qSv").textContent = on ? (key.s || 1).toFixed(1) : "–";
+    $("qXv").textContent = on ? (key.x || 0).toFixed(1) : "–"; $("qYv").textContent = on ? (key.y || 0).toFixed(1) : "–";
+    ["qXm","qXp","qYm","qYp"].forEach(id => $(id).disabled = !on);
+    // L shape: for keys more than one row tall (made for ⌫ and ⏎).
+    $("lshape").hidden = !(on && (key.s || 1) > 1.05);
+    const c = on && key.n ? key.n.c : "";
+    document.querySelectorAll("[data-cut]").forEach(b => b.setAttribute("aria-pressed", b.dataset.cut === (c || "")));
+    $("qCv").textContent = on && key.n ? (key.n.w || 0).toFixed(2) : "–"; $("qCm").disabled = $("qCp").disabled = !(on && key.n);
+    $("qDv").textContent = on && key.n ? (key.n.h ? key.n.h.toFixed(2) : "to row line") : "–"; $("qDm").disabled = $("qDp").disabled = !(on && key.n);
+    // Hold: what holding the key types first. Empty = the standard one; None = nothing (the capital comes first).
+    const holdable = on && (key.k === "CHAR");
+    $("holdLine").hidden = !holdable;
+    if (holdable && document.activeElement !== $("qHold")) $("qHold").value = key.h ?? "";
+    if (holdable) { const std = HINT[key.l.toLowerCase()] || HINT[key.l];
+      $("qHold").placeholder = std || "none";
+      $("qHoldNote").textContent = key.h === "" ? "No hold: the capital comes first." : key.h ? "Standard: " + (std || "none") : "Using the standard."; }
+    $("qName").textContent = on ? `“${key.l}” · row ${sel.r + 1}` : "Tap a key";
+    $("qWv").textContent = on ? key.w.toFixed(1) : "–"; $("qGv").textContent = on ? (key.g || 0).toFixed(1) : "–";
+    $("qHv").textContent = row ? row.h : "–";
+    if (on) {
+      $("keyName").textContent = `"${key.l}" in row ${sel.r + 1}`;
+      $("kLabel").value = key.l; $("kOut").value = key.o; $("kKind").value = key.k;
+      $("kW").value = key.w; $("kWv").textContent = key.w.toFixed(1) + " letters wide";
+      $("kG").value = key.g || 0; $("kGv").textContent = (key.g || 0).toFixed(1) + " letters";
+      const h = hits[sel.r + ":" + sel.i] || [];
+      if (h.length) {
+        const ax = h.reduce((s, p) => s + p.dx, 0) / h.length, ay = h.reduce((s, p) => s + p.dy, 0) / h.length;
+        const side = Math.abs(ax) < .08 ? "centred side to side" : ax < 0 ? `${Math.round(-ax * 100)}% left of centre` : `${Math.round(ax * 100)}% right of centre`;
+        const up = Math.abs(ay) < .08 ? "centred up and down" : ay < 0 ? `${Math.round(-ay * 100)}% high` : `${Math.round(ay * 100)}% low`;
+        $("kHits").textContent = `${h.length} taps on this key: on average ${side}, ${up}.`;
+      } else $("kHits").textContent = "Taps on this key while trying: none yet.";
+    }
+    if (row) {
+      $("rowName").textContent = "row " + (sel.r + 1);
+      $("rH").value = row.h; $("rHv").textContent = row.h + " dp";
+      const u = sOf(place(allLists())[sel.r]), full = widest();
+      $("rowUnits").innerHTML = Math.abs(u - full) < 0.05
+        ? `This row is ${u.toFixed(1)} letters wide, the same as the widest row.`
+        : `<span class="warn">This row is ${u.toFixed(1)} letters wide; the widest is ${full.toFixed(1)}.</span> The rest shows as empty space at the end.`;
+    }
+  }
+
+  const cur = () => layout.rows[sel.r]?.keys[sel.i];
+  $("kLabel").oninput = e => { const x = cur(); if (x) { x.l = e.target.value; render(); } };
+  $("kOut").oninput = e => { const x = cur(); if (x) { x.o = e.target.value; render(); } };
+  $("kKind").onchange = e => { const x = cur(); if (x) { x.k = e.target.value; render(); } };
+  $("kW").oninput = e => { const x = cur(); if (x) { x.w = +e.target.value; render(); } };
+  $("kG").oninput = e => { const x = cur(); if (x) { x.g = +e.target.value; render(); } };
+  $("kLeft").onclick = () => move(-1);
+  $("kRight").onclick = () => move(1);
+  function move(d) {
+    const keys = layout.rows[sel.r].keys, j = sel.i + d;
+    if (j < 0 || j >= keys.length) return;
+    [keys[sel.i], keys[j]] = [keys[j], keys[sel.i]]; sel.i = j; render();
+  }
+  $("kAdd").onclick = () => { layout.rows[sel.r].keys.splice(sel.i + 1, 0, k("x")); sel.i++; render(); };
+  $("kDel").onclick = () => { const keys = layout.rows[sel.r].keys; if (keys.length > 1) { keys.splice(sel.i, 1); sel.i = Math.max(0, sel.i - 1); render(); } };
+  $("rH").oninput = e => { layout.rows[sel.r].h = +e.target.value; render(); };
+  $("rUp").onclick = () => { if (sel.r > 0) { const R = layout.rows; [R[sel.r - 1], R[sel.r]] = [R[sel.r], R[sel.r - 1]]; sel.r--; render(); } };
+  $("rDown").onclick = () => { const R = layout.rows; if (sel.r < R.length - 1) { [R[sel.r + 1], R[sel.r]] = [R[sel.r], R[sel.r + 1]]; sel.r++; render(); } };
+  $("rAdd").onclick = () => { layout.rows.splice(sel.r + 1, 0, { h: 48, keys: [k("x")] }); sel = { r: sel.r + 1, i: 0 }; render(); };
+  $("rDel").onclick = () => { if (layout.rows.length > 1) { layout.rows.splice(sel.r, 1); sel = { r: Math.max(0, sel.r - 1), i: 0 }; render(); } };
+  $("width").onchange = render;
+  window.addEventListener("resize", () => { if ($("width").value === "fit") render(); });
+  function setMode(t) {
+    trying = t;
+    $("tryBtn").setAttribute("aria-pressed", t); $("editBtn").setAttribute("aria-pressed", !t);
+    $("dock").classList.toggle("trying", t);
+    if (t && !typed) $("tryText").textContent = "Type on the keys below.";
+    render();
+  }
+  $("tryBtn").onclick = () => setMode(true);
+  $("editBtn").onclick = () => setMode(false);
+  $("dockSize").onclick = () => {
+    const small = $("dock").classList.toggle("small");
+    $("dockSize").textContent = small ? "▴ Show keyboard" : "▾ Hide"; $("dockSize").setAttribute("aria-expanded", !small);
+  };
+  // Quick editor buttons: big − / + steps instead of thin sliders, which are hard to hit with a thumb.
+  const round = v => Math.round(v * 10) / 10;
+  const stepKey = (f, d, lo, hi) => { const x = cur(); if (x) { x[f] = Math.min(hi, Math.max(lo, round((x[f] || 0) + d))); render(); } };
+  $("qWm").onclick = () => stepKey("w", -0.1, 0.5, 6); $("qWp").onclick = () => stepKey("w", 0.1, 0.5, 6);
+  $("qGm").onclick = () => stepKey("g", -0.1, 0, 3); $("qGp").onclick = () => stepKey("g", 0.1, 0, 3);
+  // Turn and rows tall (raven575 12-06). Saved as "t" (degrees, clockwise +) and "s" (1 to 3); plain keys leave them out.
+  const stepWhole = (f, d, lo, hi, plain) => { const x = cur(); if (!x) return;
+    const v = Math.min(hi, Math.max(lo, (x[f] ?? plain) + d)); if (v === plain) delete x[f]; else x[f] = v; render(); };
+  $("qTm").onclick = () => stepWhole("t", -1, -45, 45, 0); $("qTp").onclick = () => stepWhole("t", 1, -45, 45, 0);
+  // The dial: straight up = 0°, clockwise = +. Dragging sets the angle where the finger is; the wheel and arrow keys step 1°.
+  const setTurn = v => { const x = cur(); if (!x) return; v = Math.round(Math.min(45, Math.max(-45, v)));
+    if ((x.t || 0) === v) return; if (v) x.t = v; else delete x.t; render(); };
+  const dialAngle = e => { const b = $("dial").getBoundingClientRect();
+    return Math.atan2(e.clientX - (b.left + b.width / 2), -(e.clientY - (b.top + b.height / 2))) * 180 / Math.PI; };
+  $("dial").addEventListener("pointerdown", e => { e.preventDefault(); $("dial").setPointerCapture(e.pointerId); setTurn(dialAngle(e)); });
+  $("dial").addEventListener("pointermove", e => { if ($("dial").hasPointerCapture(e.pointerId)) setTurn(dialAngle(e)); });
+  $("dial").addEventListener("wheel", e => { e.preventDefault(); const x = cur(); if (x) setTurn((x.t || 0) + (e.deltaY < 0 ? 1 : -1)); }, { passive: false });
+  $("dial").addEventListener("keydown", e => { const x = cur(); if (!x) return;
+    const d = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key]; if (d) { e.preventDefault(); setTurn((x.t || 0) + d); } });
+  // Tenths (raven575 19:54 UTC 12-06): rows tall, nudges and the L cut all move 0.1 at a time.
+  const stepTenth = (f, d, lo, hi, plain) => { const x = cur(); if (!x) return;
+    const v = Math.round(Math.min(hi, Math.max(lo, (x[f] ?? plain) + d)) * 10) / 10; if (v === plain) delete x[f]; else x[f] = v; render(); };
+  $("qSm").onclick = () => stepTenth("s", -0.1, 1, 3, 1); $("qSp").onclick = () => stepTenth("s", 0.1, 1, 3, 1);
+  $("qXm").onclick = () => stepTenth("x", -0.1, -2, 2, 0); $("qXp").onclick = () => stepTenth("x", 0.1, -2, 2, 0);
+  $("qYm").onclick = () => stepTenth("y", -0.1, -2, 2, 0); $("qYp").onclick = () => stepTenth("y", 0.1, -2, 2, 0);
+  document.querySelectorAll("[data-cut]").forEach(b => b.onclick = () => { const x = cur(); if (!x) return;
+    if (!b.dataset.cut) delete x.n; else x.n = { c: b.dataset.cut, w: x.n ? x.n.w : Math.round(x.w * 5) / 10 }; render(); });
+  const stepCut = d => { const x = cur(); if (!x || !x.n) return; x.n.w = Math.round(Math.min(x.w - 0.3, Math.max(0.05, x.n.w + d)) * 20) / 20; render(); };
+  $("qCm").onclick = () => stepCut(-0.05); $("qCp").onclick = () => stepCut(0.05);
+  const stepDepth = d => { const x = cur(); if (!x || !x.n) return;
+    const v = Math.round(Math.min((x.s || 1) - 0.05, Math.max(0, (x.n.h || 0) + d)) * 20) / 20; if (v) x.n.h = v; else delete x.n.h; render(); };
+  $("qDm").onclick = () => stepDepth(-0.05); $("qDp").onclick = () => stepDepth(0.05);
+  $("qHold").oninput = e => { const x = cur(); if (!x) return; const v = e.target.value; if (v) x.h = v; else delete x.h; render(); };
+  $("qHoldStd").onclick = () => { const x = cur(); if (x) { delete x.h; render(); } };
+  $("qHoldNone").onclick = () => { const x = cur(); if (x) { x.h = ""; render(); } };
+  $("qLeft").onclick = () => move(-1); $("qRight").onclick = () => move(1);
+  const stepRow = d => { const row = layout.rows[sel.r]; if (row) { row.h = Math.min(80, Math.max(28, row.h + d)); render(); } };
+  $("qHm").onclick = () => stepRow(-2); $("qHp").onclick = () => stepRow(2);
+  // Move the picked key into the row above or below, at about the same place across.
+  function moveRow(d) {
+    const R = layout.rows, to = sel.r + d;
+    if (to < 0 || to >= R.length || R[sel.r].keys.length < 2) return;
+    const before = R[sel.r].keys.slice(0, sel.i).reduce((s, x) => s + x.w + (x.g || 0), 0);
+    const [key] = R[sel.r].keys.splice(sel.i, 1);
+    let at = 0, run = 0;
+    while (at < R[to].keys.length && run + R[to].keys[at].w / 2 < before) { run += R[to].keys[at].w + (R[to].keys[at].g || 0); at++; }
+    R[to].keys.splice(at, 0, key); sel = { r: to, i: at }; render();
+  }
+  $("qUp").onclick = () => moveRow(-1); $("qDown").onclick = () => moveRow(1);
+  $("clearHits").onclick = () => { hits = {}; typed = ""; $("tryText").textContent = " "; render(); };
+
+  // ✦ multi-key items, one box each. Rebuilt only when another key is picked or the list changes, so typing keeps focus.
+  let multiShown = "";
+  function multiPanel(force) {
+    const key = layout.rows[sel.r] && layout.rows[sel.r].keys[sel.i];
+    const box = $("multiBox");
+    if (!key || key.k !== "MULTI") { box.hidden = true; multiShown = ""; return; }
+    box.hidden = false;
+    if (!key.m || !key.m.length) key.m = [key.o || "("];
+    const tag = sel.r + ":" + sel.i + ":" + key.m.length;
+    if (!force && tag === multiShown) return;
+    multiShown = tag;
+    const ol = $("multiList"); ol.textContent = "";
+    key.m.forEach((item, n) => {
+      const li = document.createElement("li"), d = document.createElement("div");
+      const inp = document.createElement("input"); inp.type = "text"; inp.maxLength = 12; inp.value = item;
+      inp.setAttribute("aria-label", `Item ${n + 1}` + (n === 0 ? " (tap types this)" : ""));
+      inp.oninput = () => { key.m[n] = inp.value; if (n === 0) { key.o = inp.value; key.l = "✦" + inp.value; } render(); };
+      const btn = (t, label, fn, dis) => { const b = document.createElement("button"); b.type = "button"; b.textContent = t;
+        b.setAttribute("aria-label", label); b.disabled = !!dis; b.onclick = fn; return b; };
+      const move = to => { const [x] = key.m.splice(n, 1); key.m.splice(to, 0, x); sync(); };
+      d.append(inp, btn("▲", "Move up", () => move(n - 1), n === 0), btn("▼", "Move down", () => move(n + 1), n === key.m.length - 1),
+        btn("✕", "Remove", () => { key.m.splice(n, 1); sync(); }, key.m.length === 1));
+      if (n === 0) { const t = document.createElement("span"); t.className = "pill"; t.textContent = "tap"; d.append(t); }
+      li.append(d); ol.append(li);
+    });
+    function sync() { key.m = key.m.filter((x, i) => x !== "" || i === 0); key.o = key.m[0]; key.l = "✦" + key.m[0]; render(); multiPanel(true); }
+  }
+  $("mAdd").onclick = () => { const key = layout.rows[sel.r].keys[sel.i]; if (key.m.length < 12) { key.m.push(""); render(); multiPanel(true);
+    const ins = $("multiList").querySelectorAll("input"); ins[ins.length - 1].focus(); } };
+  $("mReset").onclick = () => { const key = layout.rows[sel.r].keys[sel.i]; key.m = [...MULTI]; key.o = MULTI[0]; key.l = "✦" + MULTI[0]; render(); multiPanel(true); };
+
+  // Letter and hold mark place (every key)
+  const FACE_IN = { fLx: "lx", fLy: "ly", fHx: "hx", fHy: "hy" };
+  const pct = v => Math.round(v * 100) + "%";
+  function facePanel() {
+    const f = face();
+    for (const [id, k] of Object.entries(FACE_IN)) { $(id).value = f[k]; $(id + "v").textContent = (k[0] === "l" && f[k] > 0 ? "+" : "") + pct(f[k]); }
+  }
+  for (const [id, k] of Object.entries(FACE_IN))
+    $(id).oninput = e => { layout.face = { ...face(), [k]: +e.target.value }; render(); };
+  $("fReset").onclick = () => { layout.face = { ...FACE }; render(); };
+
+  // Saving. On the lab server (Flight Deck) layouts are kept there, so every device sees the same ones, and the
+  // layout you are working on is saved there as you go ("working"). Anywhere else they stay in this browser.
+  const API = location.pathname.replace(/testbench\/.*$/, "") + "testbench/api/";
+  let server = false, lastPut = "", putTimer = 0;
+  async function api(method, path, body) {
+    const r = await fetch(API + path, { method, headers: body ? { "Content-Type": "application/json" } : {},
+      body: body ? JSON.stringify(body) : undefined, cache: "no-store" });
+    const out = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(out.error || "the lab server said " + r.status);
+    return out;
+  }
+  const slug = n => { const s = n.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "my-layout";
+    return s === "working" ? "working-1" : s; };
+  const stamp = t => t ? new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "";
+  function saveWorking() {
+    if (!server) return;
+    clearTimeout(putTimer);
+    putTimer = setTimeout(async () => {
+      try { const out = await api("PUT", "layout?id=working", { name: layout.name || "My layout", layout });
+        lastPut = out.savedAt; $("syncNote").textContent = `Your work is saved on the lab server (${stamp(out.savedAt)}). Open this page on any device to pick it up.`; }
+      catch (e) { $("syncNote").textContent = "Couldn't save to the lab server: " + e.message + ". It is still kept in this browser."; }
+    }, 800);
+  }
+  async function pullWorking() {
+    if (!server) return;
+    try {
+      const rec = await api("GET", "layout?id=working");
+      if (rec.savedAt && rec.savedAt !== lastPut) {
+        lastPut = rec.savedAt; layout = rec.layout; $("name").value = rec.name || ""; sel = { r: 0, i: 0 };
+        render(false); $("syncNote").textContent = `Picked up your work from the lab server (saved ${stamp(rec.savedAt)}).`;
+      }
+    } catch { /* nothing saved there yet */ }
+  }
+  function saved() { return store.get("hb-lab-saved", {}); }
+  function row(name, when, onOpen, onDelete) {
+    const li = document.createElement("li");
+    const s = document.createElement("span"); s.textContent = when ? `${name} · ${stamp(when)}` : name;
+    const open = document.createElement("button"); open.type = "button"; open.textContent = "Open"; open.onclick = onOpen;
+    const del = document.createElement("button"); del.type = "button"; del.className = "danger"; del.textContent = "Delete";
+    del.onclick = () => { if (del.dataset.sure) onDelete(); else { del.dataset.sure = "1"; del.textContent = "Are you sure?"; } };
+    const b = document.createElement("span"); b.className = "bar"; b.append(open, del);
+    li.append(s, b); $("savedList").appendChild(li);
+  }
+  function opened(l, name) { layout = l; $("name").value = name; sel = { r: 0, i: 0 }; render(); $("saveNote").textContent = `Opened “${name}”.`; }
+  async function listSaved() {
+    $("savedList").textContent = "";
+    if (server) {
+      try {
+        for (const x of (await api("GET", "layouts")).layouts.filter(x => x.id !== "working"))
+          row(x.name, x.savedAt, async () => { try { const r = await api("GET", "layout?id=" + x.id); opened(r.layout, r.name); }
+            catch (e) { $("saveNote").textContent = "Couldn't open it: " + e.message; } },
+            async () => { try { await api("DELETE", "layout?id=" + x.id); $("saveNote").textContent = `Deleted “${x.name}” (the lab keeps a copy in its bin).`; }
+            catch (e) { $("saveNote").textContent = "Couldn't delete it: " + e.message; } listSaved(); });
+      } catch (e) { $("saveNote").textContent = "Couldn't read the lab server's layouts: " + e.message; }
+      return;
+    }
+    for (const [name, l] of Object.entries(saved()))
+      row(name, "", () => opened(structuredClone(l), name),
+        () => { const all = saved(); delete all[name]; store.set("hb-lab-saved", all); listSaved(); $("saveNote").textContent = `Deleted “${name}”.`; });
+  }
+  $("save").onclick = async () => {
+    const name = $("name").value.trim() || layout.name || "My layout";
+    layout.name = name;
+    if (server) {
+      try { await api("PUT", "layout?id=" + slug(name), { name, layout }); $("saveNote").textContent = `Saved “${name}” on the lab server. Every device can open it.`; }
+      catch (e) { $("saveNote").textContent = "Couldn't save to the lab server: " + e.message; }
+    } else {
+      const all = saved(); all[name] = structuredClone(layout);
+      $("saveNote").textContent = store.set("hb-lab-saved", all) ? `Saved “${name}” in this browser.` : "This browser won't save here. Use Copy code instead.";
+    }
+    listSaved(); render();
+  };
+  $("baseline").onclick = () => { layout = standard(); $("name").value = ""; sel = { r: 2, i: 0 }; hits = {}; render(); $("saveNote").textContent = "Started from Helper Board standard."; };
+  $("copy").onclick = async () => {
+    const t = $("json");
+    try { await navigator.clipboard.writeText(t.value); $("jsonNote").textContent = "Copied. Paste it into Helper Board."; }
+    catch { t.focus(); t.select(); $("jsonNote").textContent = "Copy didn't work here. The code is selected: copy it from the box."; }
+  };
+  // Files (raven575 12-07): save, share (email, Drive, anything the device offers) and open, as well as copy-paste.
+  const fileName = () => ((layout.name || "my-layout").replace(/[^A-Za-z0-9 _-]/g, "").trim() || "my-layout") + ".hblayout.json";
+  const layoutFile = () => new File([JSON.stringify(layout)], fileName(), { type: "application/json" });
+  // Inside the Claude preview, files go through its download prompt; on a plain website, a normal download.
+  const dlReady = window.claude && window.claude.use ? window.claude.use("downloads").catch(() => null) : Promise.resolve(null);
+  $("saveFile").onclick = async () => {
+    const dl = await dlReady;
+    if (dl) {
+      try { await dl.save({ filename: fileName(), data: JSON.stringify(layout) }); $("jsonNote").textContent = "Saved " + fileName() + "."; }
+      catch (e) { $("jsonNote").textContent = e && e.code === "declined" ? "Not saved." : "Couldn't save here. Use Copy code instead."; }
+      return;
+    }
+    const a = document.createElement("a"), url = URL.createObjectURL(layoutFile());
+    a.href = url; a.download = fileName(); document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+    $("jsonNote").textContent = "Saved " + fileName() + " to your downloads.";
+  };
+  $("shareFile").onclick = async () => {
+    const f = layoutFile();
+    try {
+      if (navigator.canShare && navigator.canShare({ files: [f] })) await navigator.share({ files: [f], title: "Helper Board layout: " + (layout.name || "") });
+      else if (navigator.share) await navigator.share({ title: "Helper Board layout", text: JSON.stringify(layout) });
+      else { $("jsonNote").textContent = "This browser can't share. Use 💾 Save as a file, then attach it to an email or upload it to Drive."; return; }
+      $("jsonNote").textContent = "Shared.";
+    } catch (e) { if (e.name !== "AbortError") $("jsonNote").textContent = "Couldn't share: " + e.message; }
+  };
+  $("openFile").onclick = () => $("fileIn").click();
+  $("fileIn").onchange = async e => { const f = e.target.files[0]; if (!f) return;
+    $("json").value = await f.text(); e.target.value = ""; $("load").click(); };
+  $("load").onclick = () => {
+    try {
+      const l = JSON.parse($("json").value);
+      if (l.format !== "helper-board-layout" || !Array.isArray(l.rows) || !l.rows.length) throw new Error("This isn't Helper Board layout code.");
+      const all = l.rows.flatMap(r => r.keys || []);
+      for (const need of ["BACKSPACE", "ENTER", "SPACE"]) if (!all.some(x => x.k === need)) throw new Error(`It needs a ${KINDS[need]} key.`);
+      if (l.style !== undefined && !["plain", "arc", "split"].includes(l.style)) throw new Error("The style must be plain, arc or split.");
+      l.rows.forEach(r => (r.keys || []).forEach(x => { if (x.k === "CHAR" && !x.o && ["tab", "⇥", "⇥ tab"].includes((x.l || "").trim().toLowerCase())) x.k = "TAB"; }));
+      layout = l; sel = { r: 0, i: 0 }; render(); $("jsonNote").textContent = "Loaded.";
+    } catch (e) { $("jsonNote").textContent = "Couldn't load: " + e.message; }
+  };
+
+  $("name").value = layout.name || "";
+  render(false);
+  (async () => {
+    try { server = (await api("GET", "health")).ok === true; } catch { server = false; }
+    if (server) {
+      $("saveNote").textContent = "Layouts are saved on the lab server, so every device sees the same ones.";
+      await pullWorking();
+      document.addEventListener("visibilitychange", () => { if (!document.hidden) pullWorking(); });
+    }
+    listSaved();
+  })();
+})();
+</script>

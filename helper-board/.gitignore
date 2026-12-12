@@ -1,0 +1,3 @@
+app/src/main/assets/yamnet.tflite
+app/src/main/assets/whisper-base.en-q5_1.bin
+app/src/main/cpp/whisper.cpp/

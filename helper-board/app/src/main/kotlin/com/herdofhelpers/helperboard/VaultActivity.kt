@@ -1,0 +1,1420 @@
+package com.herdofhelpers.helperboard
+
+import android.Manifest
+import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Color
+import android.graphics.Typeface
+import android.media.MediaPlayer
+import android.os.Bundle
+import android.provider.Settings
+import android.text.format.DateFormat
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.view.inputmethod.InputMethodManager
+import android.widget.Button
+import android.widget.CompoundButton
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.SeekBar
+import android.widget.Switch
+import android.widget.TextView
+import android.widget.Toast
+import com.herdofhelpers.helperboard.core.ColourVision
+import com.herdofhelpers.helperboard.core.HerdLook
+import com.herdofhelpers.helperboard.core.HerdPalette
+import com.herdofhelpers.helperboard.core.HerdTheme
+import com.herdofhelpers.helperboard.core.NumberStyle
+import com.herdofhelpers.helperboard.core.Pt
+import java.util.Date
+
+/**
+ * The Helper Board app: setup steps, the Take Vault (every take, with Keep / Toss / Re-listen), and all settings.
+ * Everything stays on the phone.
+ */
+class VaultActivity : Activity() {
+    private lateinit var prefs: Prefs
+    private lateinit var takes: TakeStore
+    /** Where the helpers (text, button, toggle...) add things: the open card's body, or the page top. */
+    private lateinit var page: LinearLayout
+    /** The scrolling page itself: title on top, then the cards in one column (phone) or two (wide screens). */
+    private lateinit var root: LinearLayout
+    private var columns: List<LinearLayout> = emptyList()
+    private var cardCount = 0
+    /** While only the Take Vault is redrawn, its cards go here instead of into a column. */
+    private var cardTarget: LinearLayout? = null
+    /** The emulator robot test opens every card it draws, so its box is on screen. */
+    private var openAll = false
+    private val opened by lazy { getSharedPreferences("settings_ui", MODE_PRIVATE) }
+    private var player: MediaPlayer? = null
+    private var tryBox: EditText? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        prefs = Prefs(this)
+        takes = TakeStore(this)
+        // A plain open starts at the top; only a link (EXTRA_OPEN) jumps to a card (raven575 12-09: leaving the
+        // Take Vault picked made the next plain open land there, and the keyboard's link didn't).
+        if (savedInstanceState == null && !intent.hasExtra(EXTRA_OPEN)) opened.edit().remove(PANE).apply()
+        root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            val p = dp(16); setPadding(p, p, p, p)
+        }
+        page = root
+        // Android 15 draws apps edge to edge, so adjustResize no longer shrinks the page for the keyboard
+        // (raven575 11-23 phone shots: the test box sat under the keyboard). Pad the page by the keyboard
+        // and system bars ourselves; the focused box then scrolls into view above the keys.
+        setContentView(ScrollView(this).apply {
+            addView(root)
+            if (android.os.Build.VERSION.SDK_INT >= 30) setOnApplyWindowInsetsListener { v, insets ->
+                val t = android.view.WindowInsets.Type.ime() or android.view.WindowInsets.Type.systemBars()
+                val i = insets.getInsets(t)
+                v.setPadding(i.left, i.top, i.right, i.bottom)
+                v.post { showFocused() }
+                insets
+            }
+            addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> post { fitPanes() } }
+            // Tapping another box while the keyboard is already up: bring that one into view too.
+            viewTreeObserver.addOnGlobalFocusChangeListener { _, _ -> post { showFocused() } }
+        })
+    }
+
+    /**
+     * Scrolls the box being typed in so it sits above the keyboard (raven575 12-05: the page didn't move and the
+     * text was hidden). The page is padded by the keyboard's height ourselves, and a ScrollView doesn't count that
+     * padding when it brings a box into view, so this does it.
+     */
+    private fun showFocused() {
+        val sv = root.parent as? ScrollView ?: return
+        val f = currentFocus as? EditText ?: return
+        val r = android.graphics.Rect(); f.getDrawingRect(r)
+        sv.offsetDescendantRectToMyCoords(f, r)  // now on screen inside the page (scroll already taken off)
+        val top = sv.paddingTop
+        val bottom = sv.height - sv.paddingBottom
+        val margin = dp(24)
+        when {
+            r.bottom + margin > bottom -> sv.smoothScrollBy(0, r.bottom + margin - bottom)
+            r.top - margin < top -> sv.smoothScrollBy(0, r.top - margin - top)
+        }
+    }
+
+    // A second "open" while the page is already up arrives here, not in onCreate; keep it so build() sees it.
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        // Android can hand a new intent to the page while it is still open and never pause it; draw the test now.
+        if (intent.hasExtra(EXTRA_ROBOT)) build()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        watchTakes()
+        takes.applyRetention(prefs)
+        build()
+    }
+
+    override fun onPause() {
+        player?.release(); player = null
+        main.removeCallbacksAndMessages(null)
+        super.onPause()
+    }
+
+    // The keyboard can add takes while this page is open (the try-it box). Check every 2 s and redraw only the
+    // Take Vault part, so the box keeps its focus and the keyboard stays up.
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+    private var takesBox: LinearLayout? = null
+    private var takesSeen = ""
+    private fun takesSignature() = takes.all().joinToString { "${it.id}:${it.status}:${it.kept}:${it.trashedAtMs}" }
+    private fun watchTakes() {
+        main.postDelayed({
+            val now = takesSignature()
+            if (now != takesSeen) refreshTakes()
+            watchTakes()
+        }, 2_000)
+    }
+    private fun refreshTakes() {
+        val box = takesBox ?: return
+        val real = page
+        box.removeAllViews(); cardTarget = box
+        try { takesSection() } finally { page = real; cardTarget = null }
+        takesSeen = takesSignature()
+        applyFilter()
+    }
+
+    private var pal = HerdTheme.DARK
+
+    private fun build() {
+        lookPreviews.clear()
+        pal = KeyLook.palette(this, prefs)
+        window.decorView.setBackgroundColor(pal.bg)
+        window.statusBarColor = pal.bg
+        window.navigationBarColor = pal.bg
+        root.removeAllViews(); page = root; cardCount = 0; cards.clear(); listButtons.clear(); subButtons.clear(); groupFirst.clear()
+        title("Helper Board")
+        text("Types what you meant. Keeps what you said. Never goes online. (Prototype ${versionName()})")
+        dialHowTo()
+        searchBox()
+        // Phone: one column of cards, tap a heading to open it. Wide screen (inner screen, tablet): a list on the
+        // left and the picked part on the right, which stays still instead of two columns jumping (CRTV-0119).
+        val wide = resources.configuration.screenWidthDp >= 600
+        if (wide) {
+            val split = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 0, dp(8), 0) }
+            val detail = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            // Each side scrolls on its own, and the pair fills the screen (raven575 22:46 UTC 12-10: a card picked low
+            // in the list opened at the top of the right side, out of sight). Nested scrolling hands a side's leftover
+            // swipe to the page, so the title above still scrolls away.
+            fun pane(v: View) = ScrollView(this).apply { isNestedScrollingEnabled = true; isFillViewport = true; addView(v) }
+            val listPane = pane(list); val detailPane = pane(detail)
+            split.addView(listPane, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.36f))
+            split.addView(detailPane, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.64f))
+            root.addView(split, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, paneHeight()))
+            paneList = list; columns = listOf(detail); this.detailPane = detailPane; this.split = split
+        } else {
+            val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            root.addView(column); paneList = null; columns = listOf(column); detailPane = null; split = null
+        }
+        openAll = intent.hasExtra(EXTRA_ROBOT)
+        // The emulator test opens straight to the keyboard test, so the box is on screen.
+        intent.getStringExtra(EXTRA_ROBOT)?.let { sentence ->
+            intent.removeExtra(EXTRA_ROBOT)
+            TypingTest.robotRequest = sentence to intent.getIntExtra(EXTRA_ROBOT_GAP, 80)
+            android.util.Log.i("HBTEST", "page: robot asked for \"$sentence\"")
+            testSection(); return
+        }
+        if (intent.hasExtra(EXTRA_TEACH)) forceOpen = "📖 My words"
+        val jump = intent.getStringExtra(EXTRA_OPEN)
+        if (jump != null) { forceOpen = jump; opened.edit().putString(PANE, jump).apply() }
+        if (intent.getBooleanExtra(EXTRA_FOCUS_TRY, false)) forceOpen = SET_UP
+
+        // Most-touched first (Creative CRTV-0119). Set up stays first only until it is done, then moves to the end.
+        val enabled = (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager)
+            .enabledInputMethodList.any { it.packageName == packageName }
+        val micOk = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        val isDefault = isDefaultKeyboard()
+        setupSeen = Triple(enabled, micOk, isDefault)
+        crashBox()
+        // Set up stays first, in place, until all three steps are done (raven575 12-05: after two steps it jumped to
+        // the end of the page before the keyboard was picked).
+        if (!(enabled && micOk && isDefault)) setupSection(enabled, micOk, isDefault)
+        mostUsedSection()
+        keyboardSection()
+        typingSection()
+        dictionarySection()
+        themeSection()
+        soundSection()
+        recordingLookSection()
+        hiddenRecordingSection()
+        takesBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        nextColumn().addView(takesBox)
+        refreshTakes()
+        privacySection()
+        testSection()
+        crashHistorySection()
+        backupSection()
+        if (enabled && micOk && isDefault) setupSection(enabled, micOk, isDefault)
+        updatePackSection()
+        page = root
+        text("© 2026 raven575, Herd of Helpers (claude) & gemini. No internet permission. Nothing leaves your phone.")
+        applyFilter()
+        if (jump != null) {
+            intent.removeExtra(EXTRA_OPEN)  // jump once, not on every return to this page
+            val card = cards.firstOrNull { it.key == jump }?.view
+            val sv = root.parent as? ScrollView
+            if (paneList != null) showPane(jump)
+            else if (card != null && sv != null) sv.post {
+                var y = 0; var v: View? = card
+                while (v != null && v !== root) { y += v.top; v = v.parent as? View }
+                sv.scrollTo(0, y)
+            }
+        }
+    }
+
+    /**
+     * Beta only, remove before shipping (raven575 12-11): the easy button before installing a new test build. One
+     * share sheet with the settings file, the swipe log and every take still in the Take Vault (audio + words).
+     * Delete takes you don't want sent first; pick Drive and the usual folder.
+     */
+    private fun updatePackSection() {
+        val keep = takes.all().filter { it.trashedAtMs == null && takes.audio(it.id).exists() }
+        val swipes = SwipeLog(this).count()
+        section("📦 Get ready to update (testing)", "${keep.size} takes, $swipes swipes")
+        text("One button saves everything a new test build needs: your settings, the swipe log ($swipes swipes) and " +
+            "all ${keep.size} takes still in the Take Vault (audio and words). Delete any take you don't want sent first. " +
+            "Then pick Drive and the usual folder.")
+        button("📦 Save settings, swipe log and takes") { startActivity(TakeShare.packIntent(this, keep, swipes > 0)) }
+    }
+
+    private fun isDefaultKeyboard(): Boolean =
+        Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)?.startsWith("$packageName/") == true
+
+    /** The set-up steps as last drawn, so the page redraws when the keyboard picker (a pop-up, no pause) changes one. */
+    private var setupSeen: Triple<Boolean, Boolean, Boolean>? = null
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus || setupSeen == null) return
+        val enabled = (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).enabledInputMethodList.any { it.packageName == packageName }
+        val now = Triple(enabled, checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED, isDefaultKeyboard())
+        if (now != setupSeen) build()
+    }
+
+    private fun setupSection(enabled: Boolean, micOk: Boolean, isDefault: Boolean) {
+        val done = enabled && micOk && isDefault
+        section(if (done) "$SET_UP (done)" else SET_UP, if (done) "✓ Set up is done. Open again any time." else "")
+        button((if (enabled) "✅ " else "") + "Turn on Helper Board in keyboard settings") {
+            startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
+        }
+        button((if (micOk) "✅ " else "") + "Allow the microphone for voice typing") {
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1)
+        }
+        button((if (isDefault) "✅ " else "") + "Switch to Helper Board now") {
+            (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).showInputMethodPicker()
+        }
+        page.addView(EditText(this).apply {
+            hint = "Try Helper Board here"
+            setTextColor(pal.text); setHintTextColor(pal.muted)
+            id = View.generateViewId()
+            tryBox = this
+        })
+        if (intent.getBooleanExtra(EXTRA_FOCUS_TRY, false)) tryBox?.post {
+            intent.removeExtra(EXTRA_FOCUS_TRY)  // focus once, not on every return to this page
+            window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
+            tryBox?.requestFocus()
+            (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).showSoftInput(tryBox, InputMethodManager.SHOW_IMPLICIT)
+        }
+        if (!Transcriber(this).available()) text(
+            "ℹ️ Voice → text needs Android 13+ with an offline speech pack (Settings › System › Languages › " +
+                "On-device speech recognition). Without it, every take is still saved as audio."
+        )
+    }
+
+    /** ⭐ The settings people touch most, in one card that starts open (CRTV-0119). */
+    private fun mostUsedSection() {
+        section("⭐ Most used", "")
+        layoutChoice(prefs.sideways)
+        stepper("Key height", 34, 72, prefs.keyHeightDp, "dp", 2) { prefs.keyHeightDp = it; refreshLookPreviews() }
+        numberChoice()
+        slider("Key buzz strength (0 = off)", 0, 100, prefs.keyBuzzStrength, "%", ticks = true) { prefs.keyBuzzStrength = it; testBuzz(it) }
+        choice("Colours", HerdLook.values().map { it.label to it }, prefs.herdLook) { prefs.herdLook = it }
+        keyboardPreview()
+    }
+
+    /** The letter layout for this screen size, upright or sideways. One thumb is only offered for sideways. */
+    private fun layoutChoice(sideways: Boolean) {
+        val all = com.herdofhelpers.helperboard.core.LayoutStyle.values().filter { sideways || !it.isThumb }
+        val size = prefs.screenName.substringBefore(",")
+        choice((if (sideways) "Sideways" else "Upright") + " layout, $size", all.map { it.label to it }, prefs.layoutFor(sideways)) {
+            prefs.setLayoutFor(sideways, it)
+        }
+    }
+
+    private fun numberChoice() = choice("Number row", listOf("Row on top" to NumberStyle.ROW, "Keypad grid" to NumberStyle.GRID, "Off" to NumberStyle.OFF),
+        prefs.numberStyle) { prefs.numberStyle = it }
+
+    // ---------- Take Vault ----------
+
+    private fun takesSection() {
+        val all = takes.all()
+        val live = all.filter { it.trashedAtMs == null }
+        val trash = all.filter { it.trashedAtMs != null }
+        val mb = takes.totalBytes() / 1_048_576
+        section("🎙 Voice takes and storage", "${live.size} takes · ${trash.size} in Trash · $mb MB")
+        text("Every take is saved as audio first. Keep it forever, toss it, or Re-listen to make the text again.")
+        if (live.isEmpty()) text("No takes yet. Tap 🎙 on the keyboard and talk.")
+        for (t in live) takeCard(t, inTrash = false)
+        if (trash.isNotEmpty()) {
+            text("🗑 Trash (${trash.size}), emptied after ${prefs.trashDays} days")
+            for (t in trash) takeCard(t, inTrash = true)
+        }
+        // Days and limits as chips: a slider made round numbers hard to pick (CRTV-0119).
+        text("Untouched takes move to Trash, then Trash empties. Kept takes are never removed. Using $mb MB.")
+        fun withNow(list: List<Int>, now: Int) = (list + now).distinct().sorted()
+        choice("Move to Trash after", withNow(listOf(3, 7, 14, 30), prefs.keepDays).map { "$it days" to it }, prefs.keepDays) { prefs.keepDays = it }
+        choice("Empty Trash after", withNow(listOf(7, 14, 30, 60), prefs.trashDays).map { "$it days" to it }, prefs.trashDays) { prefs.trashDays = it }
+        choice("Storage limit", withNow(listOf(0, 100, 250, 500, 1000), prefs.storageCapMb).map { (if (it == 0) "None" else if (it >= 1000) "${it / 1000.0} GB".replace(".0 ", " ") else "$it MB") to it },
+            prefs.storageCapMb) { prefs.storageCapMb = it }
+        choice("Voice language", listOf("English" to "en-US", "Español" to "es-US"), prefs.language) { prefs.language = it }
+        toggle("Live voice: words appear as I talk (offline)", prefs.liveVoice) { prefs.liveVoice = it }
+        choice("Mark laughter in live voice (offline sound model)",
+            listOf("Off" to -1) + com.herdofhelpers.helperboard.core.LaughMarks.STYLES.mapIndexed { i, st -> st.first to i },
+            prefs.laughStyle) { prefs.laughStyle = it }
+        if (prefs.laughStyle >= 0) slider("How easily laughs are caught (1 big laughs only, 10 faintest chuckle)", 1, 10, prefs.laughEasy, "") { prefs.laughEasy = it }
+        text("Laughter is heard by YAMNet (Google) running in TensorFlow Lite, both Apache-2.0, on this phone only. " +
+            "Full notice: MODEL-NOTICE.txt in the app.")
+        text("Words are read by Whisper (OpenAI) running in whisper.cpp, both MIT, on this phone only. " +
+            "English takes are re-read as a whole when you stop; Spanish takes use the phone's own engine.")
+        toggle("Use Bluetooth mic (car, headset)", prefs.useBluetoothMic) { prefs.useBluetoothMic = it }
+    }
+
+    private fun takeCard(t: Take, inTrash: Boolean) {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            val p = dp(10); setPadding(p, p, p, p)
+            background = KeyLook.keyBackground(this@VaultActivity, pal.surface, 0, edge = pal.border)
+        }
+        val whenText = DateFormat.format("EEE MMM d, h:mm a", Date(t.createdAtMs))
+        val status = when (t.status) {
+            Take.STATUS_DONE -> ""
+            Take.STATUS_RECOVERED -> " · recovered after the app stopped"
+            Take.STATUS_TRANSCRIBING -> " · making text…"
+            else -> " · audio only"
+        }
+        card.addView(small("${if (t.kept) "✅ Kept · " else ""}$whenText · ${takes.seconds(t.id)} s$status"))
+        card.addView(TextView(this).apply {
+            text = t.text.ifEmpty { "(no text yet)" }; textSize = 16f; setTextIsSelectable(true); setTextColor(pal.text)
+        })
+        val row = FlowRow(this)
+        row.addView(smallButton("▶ Play") { play(t) })
+        if (inTrash) {
+            row.addView(smallButton("↩ Restore") { t.trashedAtMs = null; takes.touch(t); build() })
+            row.addView(smallButton("Delete now") { confirmDelete(t) })
+        } else {
+            row.addView(smallButton(if (t.kept) "Unkeep" else "✅ Keep") { t.kept = !t.kept; takes.touch(t); build() })
+            row.addView(smallButton("🗑 Toss") { t.trashedAtMs = System.currentTimeMillis(); takes.save(t); build() })
+        }
+        card.addView(row)
+        val row2 = FlowRow(this)
+        row2.addView(smallButton("🔁 Re-listen") { relisten(t) })
+        if (t.text.isNotEmpty()) row2.addView(smallButton("📋 Copy") {
+            (getSystemService(CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("take", t.text))
+            takes.touch(t); toast("Copied")
+        })
+        row2.addView(smallButton("📤 Share") { takes.touch(t); startActivity(TakeShare.intent(this, t)) })
+        card.addView(row2)
+        page.addView(card, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            .apply { setMargins(0, dp(6), 0, dp(6)) })
+    }
+
+    private var pendingDelete: String? = null
+    private fun confirmDelete(t: Take) {
+        // Two taps, because this can't be undone.
+        if (pendingDelete == t.id) { takes.delete(t.id); pendingDelete = null; build() }
+        else { pendingDelete = t.id; toast("Tap Delete now again to delete this take for good") }
+    }
+
+    private fun play(t: Take) {
+        player?.release()
+        player = MediaPlayer().apply {
+            setDataSource(takes.audio(t.id).path); prepare(); start()
+        }
+        takes.touch(t)
+    }
+
+    private fun relisten(t: Take) {
+        t.status = Take.STATUS_TRANSCRIBING; takes.save(t); build()
+        Transcriber(this).transcribe(takes.audio(t.id), t.language) { text, reason ->
+            if (reason != null && text != null) toast(reason)
+            if (text != null) { t.text = text; t.status = Take.STATUS_DONE } else {
+                t.status = if (t.text.isEmpty()) Take.STATUS_SAVED else Take.STATUS_DONE
+                toast(reason ?: "Couldn't make text")
+            }
+            takes.touch(t); build()
+        }
+    }
+
+    // ---------- Settings ----------
+
+    private fun keyboardSection() {
+        val upright = prefs.layoutFor(false); val side = prefs.layoutFor(true)
+        section("⌨ Keys and layout", "${upright.label} · sideways ${side.label} · ${prefs.keyHeightDp} dp · numbers ${prefs.numberStyle.name.lowercase()}")
+        // Creative's v2.2 layouts (CRTV-0118) and the one-thumb fan (CRTV-0119). Remembered per screen size, upright
+        // and sideways each. Split needs a wide screen; on a narrow one it shows Compact.
+        layoutChoice(false)
+        layoutChoice(true)
+        text("One thumb: turn the phone sideways. Hold ⇆ on the board to switch hands, hold ⌨ for the normal board. It never switches by itself.")
+        stepper("One-thumb aim (moves each touch outward, thumbs land short)", 0, 24, prefs.fanReachDp, "dp", 2) { prefs.fanReachDp = it }
+        button("↺ Reset the one-thumb board (right hand, aim 10 dp)") {
+            prefs.fanReachDp = 10
+            if (prefs.layoutFor(true).isThumb) prefs.setLayoutFor(true, com.herdofhelpers.helperboard.core.LayoutStyle.THUMB_RIGHT)
+            build()
+        }
+        stepper("Key height", 34, 72, prefs.keyHeightDp, "dp", 2) { prefs.keyHeightDp = it }
+        stepper("Space between rows", 0, 16, prefs.rowGapDp, "dp", 1) { prefs.rowGapDp = it }
+        numberChoice()
+        choice("Number pad", com.herdofhelpers.helperboard.core.PadLayout.values().map { it.label to it }, prefs.padLayout) { prefs.padLayout = it }
+        multiKeyEditor()
+        toggle("Show hold hints (! over 1, ( over 9)", prefs.holdHints) { prefs.holdHints = it }
+        toggle("Show the letter above my thumb", prefs.keyPreview) { prefs.keyPreview = it }
+        toggle("Coder keys row ( ` ~ \\ | { } [ ] < > _ = )", prefs.coderKeys) { prefs.coderKeys = it }
+        toggle("Show 🌐 switch and ⌄ hide keys (for phones without them)", prefs.showSystemKeys) { prefs.showSystemKeys = it }
+        toggle("Show the 😀 emoji tab", prefs.showEmoji) { prefs.showEmoji = it }
+        stepper("Recent emoji to show", com.herdofhelpers.helperboard.core.EmojiBook.MIN_RECENT,
+            com.herdofhelpers.helperboard.core.EmojiBook.MAX_RECENT, prefs.recentEmojiCount, "", 1) { prefs.recentEmojiCount = it }
+        text("Advanced:")
+        labLayoutEditor()
+        text("Tips: double-tap ⇧ for caps lock. Hold ⌫ to keep deleting (it speeds up to whole words). " +
+            "Tap ⚙ on the keyboard, or hold 123, to come straight here. Hold the space bar to switch keyboards.")
+    }
+
+    private fun typingSection() {
+        section("✍ Typing help", "Autocorrect ${onOff(prefs.autocorrect)} · swipe ${onOff(prefs.swipeTyping)}")
+        toggle("Autocorrect: fix clear slips when I press space (⌫ undoes it)", prefs.autocorrect) { prefs.autocorrect = it }
+        toggle("Offer a missed space (\"fora\" → \"for a\")", prefs.offerMissedSpace) { prefs.offerMissedSpace = it }
+        toggle("Swipe typing (slide across the letters)", prefs.swipeTyping) { prefs.swipeTyping = it }
+        toggle("⌫ after a swipe deletes the whole word (off = one letter)", prefs.swipeBackspaceWord) { prefs.swipeBackspaceWord = it }
+        toggle("After a swipe, a tapped letter starts a new word (adds a space first)", prefs.swipeSpaceBeforeLetter) { prefs.swipeSpaceBeforeLetter = it }
+        toggle("Show the swipe ink line", prefs.swipeTrail) { prefs.swipeTrail = it }
+        val taught = prefs.swipeTaught
+        text("Swipe picks the most common word that fits. When you tap a different word, it learns that for next time. Learned: ${taught.size}.")
+        if (taught.isNotEmpty()) button("Forget learned swipe picks") { prefs.swipeTaught = emptyMap(); build() }
+        if (prefs.swipeOffset != Pt(0f, 0f)) button("Forget where my thumb lands") { prefs.swipeOffset = Pt(0f, 0f); build() }
+        text("Next-word guesses learn which word you type after which, on this phone only, never in private boxes.")
+        if (prefs.nextWords.isNotEmpty()) button("Forget my next-word guesses") {
+            prefs.nextWords = ""; prefs.nextWordsCleared = System.currentTimeMillis(); build()
+        }
+        text("Autocorrect never touches dictation, passwords, or web and email addresses. Word lists: wordfreq by Robyn Speer, CC BY-SA 4.0, " +
+            "built from Google Books Ngrams, Wikipedia, ParaCrawl, the Leeds Internet Corpus, OpenSubtitles (opensubtitles.org) " +
+            "and the SUBTLEX word lists by Marc Brysbaert et al. (SUBTLEX is freely available data). Full notice: WORDS-NOTICE.txt in the app.")
+    }
+
+    private fun soundSection() {
+        section("🔊 Sound and buzz", if (prefs.keyBuzzStrength == 0) "Buzz off" else "Buzz ${prefs.keyBuzzStrength}%")
+        slider("Key buzz strength (0 = off)", 0, 100, prefs.keyBuzzStrength, "%", ticks = true) { prefs.keyBuzzStrength = it; testBuzz(it) }
+    }
+
+    // ---------- 🎙 Recording key look (HQ-0478 v7, raven575 card "Clean, with Advanced" 21:45 UTC 12-10) ----------
+
+    private var recDarkPreview: Boolean? = null
+    private var recSpeed = 1.0
+    private var recAdvancedOpen = false
+    private var recGroup = 0
+    /** The option picked in the dropdown; -1 = all of the group. */
+    private var recOpt = 0
+    private var recResetArmed = false
+
+    /** A live 🎙 key that plays ready, start, recording and stop, with theme and speed buttons under it. */
+    private fun recPreview() {
+        val dark = recDarkPreview ?: pal.dark
+        page.addView(RecPreviewView(this).apply {
+            this.dark = dark; speed = recSpeed; bg = pal.bg; label = pal.muted
+            readyFill = pal.accent; readyInk = pal.onAccent
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(0, dp(6), 0, dp(2)) })
+        val row = FlowRow(this)
+        row.addView(smallButton((if (dark) "✓ " else "") + "Dark", dark) { recDarkPreview = true; build() })
+        row.addView(smallButton((if (!dark) "✓ " else "") + "Light", !dark) { recDarkPreview = false; build() })
+        for ((name, v) in listOf("Real time" to 1.0, "¼" to 0.25, "5×" to 5.0, "30×" to 30.0))
+            row.addView(smallButton((if (v == recSpeed) "✓ " else "") + name, v == recSpeed) { recSpeed = v; build() })
+        page.addView(row)
+    }
+
+    private fun recordingLookSection() {
+        RecLook.load(this)
+        section("🎙 Recording key look", RecLook.currentLook() ?: "My own mix")
+        text("How the 🎙 key looks while it records. Every change shows on this key right away.")
+        // One preview for both tabs (raven575 22:46 UTC 12-10: Advanced drew a second one further down).
+        recPreview()
+        val body = page
+        val simple = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val adv = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(8), 0, dp(4)) }
+        val tabSimple = styled(Button(this)).apply { text = "Simple" }
+        val tabAdv = styled(Button(this)).apply { text = "Advanced: every number" }
+        fun show() {
+            simple.visibility = if (recAdvancedOpen) View.GONE else View.VISIBLE
+            adv.visibility = if (recAdvancedOpen) View.VISIBLE else View.GONE
+            styled(tabSimple, picked = !recAdvancedOpen); styled(tabAdv, picked = recAdvancedOpen)
+            if (recAdvancedOpen && adv.childCount == 0) fillRecAdvanced(adv)
+        }
+        tabSimple.setOnClickListener { recAdvancedOpen = false; show() }
+        tabAdv.setOnClickListener { recAdvancedOpen = true; show() }
+        for (t in listOf(tabSimple, tabAdv)) tabs.addView(t, LinearLayout.LayoutParams(0, dp(48), 1f).apply { setMargins(dp(2), 0, dp(2), 0) })
+        body.addView(tabs); body.addView(simple); body.addView(adv)
+        page = simple
+        choice("Ready-made look", RecLook.LOOKS.map { it.first to it.first }, RecLook.currentLook() ?: "") { name ->
+            RecLook.applyLook(RecLook.LOOKS.first { it.first == name }.second); RecLook.save(this)
+        }
+        val dark = recDarkPreview ?: pal.dark
+        page.addView(small("Colours for " + (if (dark) "dark" else "light") + " keyboards (switch Dark / Light above for the other):")
+            .apply { setPadding(0, dp(8), 0, dp(2)) })
+        for (col in RecLook.COLOURS) colourPicks(col, dark)
+        page = body
+        show()
+    }
+
+    /**
+     * The Advanced tab (raven575 16:26 + 17:30 UTC 12-11, as in the dial playground): three kinds of setting as chips,
+     * a dropdown of that kind's options grouped by what they change, then that option's dials. A wide screen can show
+     * the whole kind at once ("All in this group").
+     */
+    private fun fillRecAdvanced(box: LinearLayout) {
+        val real = page
+        box.removeAllViews(); page = box
+        try {
+            val chips = FlowRow(this)
+            RecLook.GROUPS.forEachIndexed { i, g -> chips.addView(smallButton(g.name, i == recGroup) { recGroup = i; recOpt = if (paneList != null) -1 else 0; fillRecAdvanced(box) }) }
+            page.addView(chips)
+            val group = RecLook.GROUPS[recGroup]
+            val names = group.options.map { "${it.name} (${it.keys.size})" } + "All in this group (${group.options.sumOf { it.keys.size }})"
+            val pick = android.widget.Spinner(this)
+            pick.adapter = object : android.widget.ArrayAdapter<String>(this, android.R.layout.simple_spinner_item, names) {
+                private fun look(v: View) = (v as TextView).apply { setTextColor(pal.text); textSize = 15f; setPadding(dp(10), dp(10), dp(10), dp(10)); setBackgroundColor(pal.surface) }
+                override fun getView(i: Int, c: View?, p: ViewGroup) = look(super.getView(i, c, p))
+                override fun getDropDownView(i: Int, c: View?, p: ViewGroup) = look(super.getDropDownView(i, c, p))
+            }
+            val at = if (recOpt < 0) names.size - 1 else recOpt.coerceAtMost(group.options.size - 1)
+            pick.setSelection(at, false)
+            pick.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+                override fun onItemSelected(p: android.widget.AdapterView<*>?, v: View?, i: Int, id: Long) {
+                    val o = if (i == names.size - 1) -1 else i
+                    if (o != recOpt) { recOpt = o; fillRecAdvanced(box) }
+                }
+                override fun onNothingSelected(p: android.widget.AdapterView<*>?) {}
+            }
+            val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            line.addView(small(group.pick + ":").apply { setPadding(dp(2), 0, dp(8), 0) })
+            line.addView(pick, LinearLayout.LayoutParams(0, dp(48), 1f))
+            page.addView(line)
+            val shown = if (recOpt < 0) group.options else listOf(group.options[recOpt.coerceAtMost(group.options.size - 1)])
+            for (o in shown) {
+                if (shown.size > 1) page.addView(small(o.name).apply { setPadding(dp(2), dp(8), 0, 0); setTypeface(typeface, Typeface.BOLD) })
+                for (k in o.keys) {
+                    val s = RecLook.spec(k) ?: continue
+                    lockedSlider(RecLook.shortLabel(s), s.min, s.max, s.step, RecLook[s.key], s.unit) { RecLook.set(s.key, it); RecLook.save(this) }
+                }
+            }
+            val resets = FlowRow(this)
+            resets.addView(smallButton("↺ These dials back to defaults") { RecLook.resetKeys(shown.flatMap { it.keys }); RecLook.save(this); fillRecAdvanced(box) })
+            resets.addView(smallButton(if (recResetArmed) "⚠ Tap again: reset ALL numbers and colours" else "↺ Reset all", recResetArmed) {
+                if (recResetArmed) { RecLook.resetAll(); RecLook.save(this); recResetArmed = false; build() } else { recResetArmed = true; fillRecAdvanced(box) }
+            })
+            page.addView(resets)
+        } finally { page = real }
+    }
+
+    /** Keep recording when the keyboard hides (raven575 12-11), with a floating recording key and a Stop notice. */
+    private fun hiddenRecordingSection() {
+        val float = FloatingRecorder.allowed(this)
+        val notice = android.os.Build.VERSION.SDK_INT < 33 ||
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        val names = listOf("Stop recording", "Keep recording, small key", "Keep recording, keyboard-size key", "Keep recording, big key")
+        section("🎙 When the keyboard hides mid-take", names[prefs.floatingRecorder.coerceIn(0, 3)])
+        text("If the keyboard goes away while you talk, the take can keep going. The recording key then floats over " +
+            "your apps: drag it anywhere, tap it to stop. A \"recording\" notice with Stop shows too. The words from " +
+            "then on go to the Take Vault, not into a box.")
+        choice("When the keyboard hides", names.mapIndexed { i, n -> n to i }, prefs.floatingRecorder) { prefs.floatingRecorder = it }
+        if (prefs.floatingRecorder > 0) {
+            text((if (float) "✅" else "⬜") + " Floating key: " + (if (float) "allowed" else "needs \"Display over other apps\""))
+            if (!float) button("Allow the floating key") {
+                startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:$packageName")))
+            }
+            text((if (notice) "✅" else "⬜") + " Recording notice: " + (if (notice) "allowed" else "needs notifications on"))
+            if (!notice && android.os.Build.VERSION.SDK_INT >= 33) button("Allow the recording notice") {
+                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), ASK_NOTICE)
+            }
+        }
+    }
+
+    /** A colour on one line: its name, then round swatches (the default first); the picked one has a ✓. */
+    private fun colourPicks(col: RecLook.Colour, dark: Boolean) {
+        val def = if (dark) col.dark else col.light
+        val picks = listOf(def) + (if (col.key == "cKey") listOf("#7a1f22", "#3d1218", "#5e1d4a", "#1d3a5e", "#1e4d3a", "#2e2e33")
+            else listOf("#ff8a80", "#ffb37a", "#ffe08a", "#b8f0a8", "#9ad8ff", "#ffffff")).map { (0xFF000000 or it.removePrefix("#").toLong(16)).toInt() }
+                .filter { it != def }
+        val now = RecLook.colour(col.key, dark)
+        val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; isBaselineAligned = false }
+        line.addView(TextView(this).apply { text = col.label; textSize = 13f; setTextColor(pal.text) },
+            LinearLayout.LayoutParams(dp(110), ViewGroup.LayoutParams.WRAP_CONTENT))
+        val row = FlowRow(this)
+        for (c in picks) row.addView(TextView(this).apply {
+            text = if (c == now) "✓" else ""; textSize = 15f; gravity = Gravity.CENTER
+            setTextColor(if (HerdTheme.contrast(Color.WHITE, c) > 3) Color.WHITE else Color.BLACK)
+            background = KeyLook.keyBackground(this@VaultActivity, c, 100, edge = if (c == now) pal.text else pal.border, edgeDp = if (c == now) 3 else 1)
+            contentDescription = col.label + (if (c == def) " default" else "") + if (c == now) ", picked" else ""
+            isClickable = true; isFocusable = true
+            layoutParams = ViewGroup.MarginLayoutParams(dp(36), dp(36)).apply { setMargins(dp(3), dp(3), dp(3), dp(3)) }
+            setOnClickListener { RecLook.setColour(col.key, dark, c); RecLook.save(this@VaultActivity); build() }
+        })
+        line.addView(row, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        page.addView(line)
+    }
+
+    /**
+     * A dial that starts locked 🔒 so scrolling the page never moves it (raven575 21:46 UTC 12-10), drawn by [DialView]
+     * (Creative HQ-0486; raven575 17:30 UTC 12-11 "change the interface to more dials"). Dials side by side fill a grid
+     * that wraps: two across on the cover screen, more on wider screens. Tap the number to type an exact value.
+     */
+    private fun lockedSlider(s: String, min: Float, max: Float, step: Float, value: Float, unit: String, set: (Float) -> Unit) {
+        fun fmt(v: Float) = (if (step >= 1f) Math.round(v).toString() else "%.2f".format(v).trimEnd('0').trimEnd('.')) +
+            if (unit.isNotEmpty()) " $unit" else ""
+        val grid = (page.getChildAt(page.childCount - 1) as? FlowRow)?.takeIf { it.tag == DIAL_GRID }
+            ?: FlowRow(this).also { it.tag = DIAL_GRID; page.addView(it) }
+        val cell = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; setPadding(dp(4), dp(4), dp(4), dp(2))
+            background = KeyLook.keyBackground(this@VaultActivity, pal.surface, 0, edge = pal.border, edgeDp = 1)
+            layoutParams = ViewGroup.MarginLayoutParams(dp(DIAL_CELL_DP), ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(dp(3), dp(3), dp(3), dp(3)) }
+        }
+        cell.addView(TextView(this).apply { text = s; textSize = 12f; setTextColor(pal.text); gravity = Gravity.CENTER; maxLines = 2
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO })
+        val num = TextView(this).apply { textSize = 15f; setTypeface(typeface, Typeface.BOLD); setTextColor(pal.text); gravity = Gravity.CENTER
+            minHeight = dp(40); minWidth = dp(72); contentDescription = "Type a number for $s" }
+        val dial = DialView(this, min, max, step, value.coerceIn(min, max), unit, pal, value) { v -> num.text = fmt(v); set(v) }
+        dial.contentDescription = s
+        num.text = fmt(dial.value)
+        num.setOnClickListener {
+            val box = EditText(this).apply {
+                setText(if (step >= 1f) Math.round(dial.value).toString() else "%.2f".format(dial.value)); setSelectAllOnFocus(true)
+                inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL or android.text.InputType.TYPE_NUMBER_FLAG_SIGNED
+            }
+            android.app.AlertDialog.Builder(this).setTitle(s).setMessage("From ${fmt(min)} to ${fmt(max)}").setView(box)
+                .setPositiveButton("Use") { _, _ -> box.text.toString().toFloatOrNull()?.let { dial.setValueFromOutside(it) } }
+                .setNegativeButton("Cancel", null).show()
+        }
+        cell.addView(dial); cell.addView(num)
+        grid.addView(cell)
+    }
+
+    /** The note at the top of Settings: how the dials move, for the kind of pointer the phone says it has (raven575 16:41 UTC 12-11). */
+    private fun dialHowTo() {
+        val im = getSystemService(android.hardware.input.InputManager::class.java)
+        val mouse = im?.inputDeviceIds?.any { id -> im.getInputDevice(id)?.let { !it.isVirtual && it.supportsSource(android.view.InputDevice.SOURCE_MOUSE) } == true } == true
+        val touch = packageManager.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)
+        val lines = ArrayList<String>()
+        if (touch || !mouse) lines += "✋ Touch: tap a dial's 🔒 to unlock it. 1 finger swipe = fine and slow. 2 fingers = fast. Right or up = more."
+        if (mouse) lines += "🖱 Mouse: click 🔒 to unlock. Drag = fine. Shift + drag = fast. Wheel = 1 step (Shift = 10)."
+        lines += "Tap a dial's number to type one. Tap 🔓 again to lock it."
+        page.addView(TextView(this).apply {
+            text = lines.joinToString("\n"); textSize = 13f; setTextColor(pal.text); setPadding(dp(12), dp(8), dp(10), dp(8))
+            background = KeyLook.keyBackground(this@VaultActivity, pal.surface, 0, edge = pal.accent, edgeDp = 2)
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(0, dp(4), 0, dp(6)) })
+    }
+
+    /** Live keyboard previews on this page; each look change redraws them (raven575 21:47 UTC 12-10). */
+    private val lookPreviews = ArrayList<LinearLayout>()
+
+    /** A small live keyboard drawn from the current look settings: colours, shading, bubble, photo, font, key height. */
+    private fun keyboardPreview() {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(4), dp(6), dp(4), dp(6)) }
+        page.addView(TextView(this).apply { text = "Live preview:"; textSize = 14f; setTextColor(pal.muted); setPadding(0, dp(6), 0, dp(2)) })
+        page.addView(box)
+        lookPreviews += box
+        paintPreview(box)
+    }
+
+    private fun refreshLookPreviews() { for (b in lookPreviews) paintPreview(b) }
+
+    private fun paintPreview(box: LinearLayout) {
+        box.removeAllViews()
+        val p = KeyLook.palette(this, prefs)
+        box.background = KeyLook.background(this, prefs)
+        val tf = KeyLook.typeface(prefs)
+        val h = (prefs.keyHeightDp * 0.8f).toInt()
+        fun key(row: LinearLayout, label: String, weight: Float, fill: Int, ink: Int, mic: Boolean = false) {
+            val tv = (if (mic) KeyText(this).apply { micKey = true; readyFill = fill; readyInk = ink; recDark = p.dark } else TextView(this)).apply {
+                text = if (mic) "" else label; textSize = 15f; typeface = tf; setTextColor(ink); gravity = Gravity.CENTER
+                background = KeyLook.keyBackground(this@VaultActivity, fill, prefs.bubble, gradient = prefs.keyGradient, edge = p.border)
+                isClickable = false; importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }
+            row.addView(tv, LinearLayout.LayoutParams(0, dp(h), weight).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) })
+        }
+        fun row(build: (LinearLayout) -> Unit) = box.addView(LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false; build(this) })
+        row { r -> "qwertyuiop".forEach { key(r, it.toString(), 1f, p.surface, p.text) } }
+        row { r -> key(r, "", 0.5f, 0, 0); "asdfghjkl".forEach { key(r, it.toString(), 1f, p.surface, p.text) }; key(r, "", 0.5f, 0, 0) }
+        (box.getChildAt(1) as LinearLayout).let { r -> listOf(0, r.childCount - 1).forEach { r.getChildAt(it).background = null } }
+        row { r -> key(r, "⇧", 1.5f, p.sunk, p.text); "zxcvbnm".forEach { key(r, it.toString(), 1f, p.surface, p.text) }; key(r, "⌫", 1.5f, p.sunk, p.text) }
+        row { r -> key(r, "123", 1.5f, p.sunk, p.text); key(r, "space", 5f, p.surface, p.text); key(r, "🎙", 1.5f, p.accent, p.onAccent, mic = true)
+            key(r, "⏎", 2f, p.soft, p.softInk) }
+    }
+
+    private fun onOff(b: Boolean) = if (b) "on" else "off"
+
+    /** A short buzz while the strength slider moves, so you feel the setting. */
+    private fun testBuzz(strength: Int) {
+        if (strength <= 0) return
+        val vib = getSystemService(android.os.Vibrator::class.java) ?: return
+        val effect = if (vib.hasAmplitudeControl())
+            android.os.VibrationEffect.createOneShot(18, (strength * 255 / 100).coerceIn(1, 255))
+        else android.os.VibrationEffect.createOneShot((5 + strength * 25 / 100).toLong(), android.os.VibrationEffect.DEFAULT_AMPLITUDE)
+        runCatching { vib.vibrate(effect) }
+    }
+
+    /** The ✦ multi-key's items, one per line, so an item can hold spaces (a word or short phrase). */
+    private fun multiKeyEditor() {
+        page.addView(TextView(this).apply {
+            text = "✦ multi-key (top letter row). One item per line. Tap ✦ to open the list and tap a choice, or hold ✦, slide to a choice and lift. " +
+                "Up to 12 items, 12 characters each. For more control, use the Layout Lab page."
+            textSize = 15f; setTextColor(pal.text); setPadding(0, dp(8), 0, 0)
+        })
+        val box = android.widget.EditText(this).apply {
+            setText(prefs.multiKeyItems.joinToString("\n")); setTextColor(pal.text); textSize = 16f
+            minLines = 3; maxLines = 12; gravity = android.view.Gravity.TOP or android.view.Gravity.START
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
+        }
+        page.addView(box)
+        val row = FlowRow(this)
+        row.addView(smallButton("Save ✦ items") {
+            val items = box.text.toString().lines().map { it.trim().take(12) }.filter { it.isNotEmpty() }.take(12)
+            if (items.isEmpty()) toast("Add at least one item") else { prefs.multiKeyItems = items; toast("Saved"); build() }
+        })
+        row.addView(smallButton("Reset") {
+            prefs.multiKeyItems = com.herdofhelpers.helperboard.core.Layouts.DEFAULT_MULTI; build()
+        })
+        page.addView(row)
+    }
+
+    /** "Use my own key layout": paste code from the Layout Lab page. Bad code is refused with the reason. */
+    private fun labLayoutEditor() {
+        val now = prefs.labLayout.takeIf { it.isNotBlank() }?.let { com.herdofhelpers.helperboard.core.LabLayout.parse(it).getOrNull() }
+        page.addView(TextView(this).apply {
+            text = "Use my own key layout. Make one in the Layout Lab page, tap Copy code there, then paste it here. " +
+                "It changes the letters page only. The small and big screens each keep their own. " +
+                "Now using on the " + prefs.screenName.substringBefore(",") + ": " + (now?.name ?: "Helper Board standard")
+            textSize = 15f; setTextColor(pal.text); setPadding(0, dp(8), 0, 0)
+        })
+        val box = android.widget.EditText(this).apply {
+            hint = "Paste Layout Lab code"; setTextColor(pal.text); textSize = 13f; minLines = 2; maxLines = 5
+        }
+        page.addView(box)
+        val row = FlowRow(this)
+        row.addView(smallButton("Use on this screen") {
+            val code = box.text.toString()
+            com.herdofhelpers.helperboard.core.LabLayout.parse(code)
+                .onSuccess { prefs.labLayout = code; toast("Using " + it.name + " on the " + prefs.screenName.substringBefore(",")); build() }
+                .onFailure { toast(it.message ?: "That code can't be used.") }
+        })
+        row.addView(smallButton("Use on both screens") {
+            val code = box.text.toString()
+            com.herdofhelpers.helperboard.core.LabLayout.parse(code)
+                .onSuccess { prefs.setLabLayoutEverywhere(code); toast("Using " + it.name + " on both screens"); build() }
+                .onFailure { toast(it.message ?: "That code can't be used.") }
+        })
+        if (now != null) row.addView(smallButton("Back to standard") { prefs.labLayout = ""; toast("Standard keys"); build() })
+        page.addView(row)
+        // Layout files (raven575, 12-07): copy-paste, or a file saved from the Layout Lab website. Opening one only
+        // reads the file you pick; nothing goes online.
+        val files = FlowRow(this)
+        files.addView(smallButton("📂 Open a layout file") {
+            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); type = "*/*" }, LOAD_LAYOUT)
+        })
+        if (now != null) {
+            files.addView(smallButton("💾 Save as a file") {
+                startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE); type = "application/json"
+                    putExtra(Intent.EXTRA_TITLE, now.name.replace(Regex("[^A-Za-z0-9 _-]"), "").trim().ifEmpty { "my-layout" } + ".hblayout.json")
+                }, SAVE_LAYOUT)
+            })
+            files.addView(smallButton("📤 Share") {
+                startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"; putExtra(Intent.EXTRA_SUBJECT, "Helper Board layout: " + now.name)
+                    putExtra(Intent.EXTRA_TEXT, prefs.labLayout)
+                }, "Share this layout"))
+            })
+        }
+        page.addView(files)
+    }
+
+    /** "My colours": hue, strength and brightness sliders with a live sample. Text colours stay readable by design. */
+    private fun customColoursEditor() {
+        val sample = TextView(this).apply {
+            text = "  Sample  a b c  ⏎  "; textSize = 18f; gravity = android.view.Gravity.CENTER
+            setPadding(dp(8), dp(14), dp(8), dp(14))
+        }
+        fun paint() {
+            val p = com.herdofhelpers.helperboard.core.HerdTheme.custom(prefs.customColours)
+            sample.setTextColor(p.text)
+            sample.background = android.graphics.drawable.LayerDrawable(arrayOf(
+                android.graphics.drawable.ColorDrawable(p.bg),
+                KeyLook.keyBackground(this, p.surface, prefs.bubble, edge = p.border, gradient = prefs.keyGradient)))
+        }
+        paint()
+        val c = prefs.customColours
+        slider("Colour (hue)", 0, 359, c.hue, "°") { prefs.customColours = prefs.customColours.copy(hue = it); paint(); refreshLookPreviews() }
+        slider("Colour strength", 0, 100, c.strength, "%") { prefs.customColours = prefs.customColours.copy(strength = it); paint(); refreshLookPreviews() }
+        slider("Brightness", 0, 100, c.brightness, "%") { prefs.customColours = prefs.customColours.copy(brightness = it); paint(); refreshLookPreviews() }
+        page.addView(sample, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            setMargins(0, dp(6), 0, dp(6))
+        })
+        button("Use these colours on this page too") { build() }
+    }
+
+    /**
+     * Beta only (raven575 12-05): save every setting to a file you pick (Downloads or Drive), which stays after an
+     * uninstall, and load it back after a reinstall. Remove before shipping.
+     */
+    private fun backupSection() {
+        section("💾 Back up my settings (beta)", "")
+        text("Saves every setting, your word list and your taught spellings to a file you choose, like Downloads. It stays even if you uninstall. Takes and the keyboard photo aren't included.")
+        button("💾 Save settings to a file") {
+            startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE); type = "application/json"
+                putExtra(Intent.EXTRA_TITLE, "helper-board-settings-" + java.time.LocalDate.now() + ".json")
+            }, SAVE_SETTINGS)
+        }
+        button("📂 Load settings from a file") {
+            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE); type = "*/*"
+            }, LOAD_SETTINGS)
+        }
+    }
+
+    /** If the keyboard stopped, show why, with a Copy button for the tester. Nothing is sent anywhere. */
+    private fun crashBox() {
+        val log = CrashLog.read(this) ?: return
+        section("⚠ The keyboard stopped or froze last time", "")
+        text("Tap Copy and paste this to Claude, so the real cause gets fixed. It holds no typed text.")
+        text(log.lineSequence().take(12).joinToString("\n"))
+        button("📋 Copy the details") {
+            (getSystemService(CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("crash", log))
+        }
+        button("Clear it") { CrashLog.clear(this); build() }
+    }
+
+    /** The running log of the last 50 crashes and freezes (raven575, 12-05), with Copy and Save. */
+    private fun crashHistorySection() {
+        val all = CrashLog.history(this)
+        section("🗂 Crash and freeze log", "${all.size} saved")
+        if (all.isEmpty()) { text("Nothing yet. Every crash or freeze is added here, up to the last 50, with its time."); return }
+        text("The last ${all.size}, newest first. No typed text. Save it to a file or copy it and send it to Claude.")
+        all.asReversed().take(5).forEach { text("• " + it.lineSequence().first()) }
+        if (all.size > 5) text("…and ${all.size - 5} more in the file.")
+        val joined = all.asReversed().joinToString("\n\n=====\n\n")
+        button("💾 Save the log") {
+            startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("text/plain").putExtra(Intent.EXTRA_TITLE, "helper-board-crashes-${java.time.LocalDate.now()}.txt"), SAVE_CRASHES)
+        }
+        button("📋 Copy the log") {
+            (getSystemService(CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("crash log", joined))
+            toast("Copied ${all.size} entries")
+        }
+        button("Clear the log") { CrashLog.clearHistory(this); build() }
+    }
+
+    private fun themeSection() {
+        section("🎨 Look (all free)", "${prefs.herdLook.label} · ${prefs.keyFont.lowercase()} font")
+        keyboardPreview()
+        choice("Colours", HerdLook.values().map { it.label to it }, prefs.herdLook) { prefs.herdLook = it }
+        if (prefs.herdLook == HerdLook.CUSTOM) customColoursEditor()
+        toggle("Shaded keys (gradient)", prefs.keyGradient) { prefs.keyGradient = it }
+        choice("Colour vision", ColourVision.values().map { it.label to it }, prefs.colourVision) { prefs.colourVision = it }
+        text(prefs.colourVision.hint)
+        button(if (prefs.themePhoto.exists()) "🖼 Change photo" else "🖼 Pick a photo for the keyboard") {
+            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE); type = "image/*"
+            }, PICK_PHOTO)
+        }
+        if (prefs.themePhoto.exists()) {
+            button("Remove photo") { prefs.themePhoto.delete(); build() }
+            slider("Photo strength", 0, 100, prefs.themeOpacity, "%") { prefs.themeOpacity = it; refreshLookPreviews() }
+            toggle("Tile the photo", prefs.themeTile) { prefs.themeTile = it }
+            choice("Photo position", listOf("Top" to "TOP", "Middle" to "CENTER", "Bottom" to "BOTTOM"), prefs.themeAlign) {
+                prefs.themeAlign = it
+            }
+            choice("Photo tint (Herd colours)", listOf("None" to "NONE", "Teal" to "ACCENT", "Green" to "GOOD",
+                "Gold" to "WARN", "Coral" to "STOP"), prefs.themeTint) { prefs.themeTint = it }
+        }
+        slider("Bubble look", 0, 100, prefs.bubble, "%") { prefs.bubble = it; refreshLookPreviews() }
+        choice("Key font", listOf("Standard" to "DEFAULT", "Serif" to "SERIF", "Mono" to "MONO", "Bold" to "BOLD"),
+            prefs.keyFont) { prefs.keyFont = it }
+        text("A dyslexia-friendly key font comes next.")
+        choice("App icon (by Team Creative)", AppIcons.ALL.map { it.second to it.first }, AppIcons.current(this)) {
+            AppIcons.use(this, it)
+        }
+        text("Your home screen can take a few seconds to show the new icon.")
+    }
+
+    @Deprecated("Activity result API needs AndroidX; this prototype stays framework-only.")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == SAVE_SETTINGS && resultCode == RESULT_OK) data?.data?.let { uri ->
+            runCatching { contentResolver.openOutputStream(uri, "wt")!!.use { it.write(prefs.exportText().toByteArray()) } }
+                .onSuccess { toast("Settings saved") }.onFailure { toast("Couldn't save: ${it.message}") }
+        }
+        if (requestCode == LOAD_SETTINGS && resultCode == RESULT_OK) data?.data?.let { uri ->
+            runCatching { prefs.importText(contentResolver.openInputStream(uri)!!.use { it.readBytes().decodeToString() }) }
+                .onSuccess { toast("Loaded $it settings") }.onFailure { toast("Couldn't load: ${it.message}") }
+            build()
+        }
+        if (requestCode == SAVE_SWIPES && resultCode == RESULT_OK) data?.data?.let { uri ->
+            runCatching { contentResolver.openOutputStream(uri, "wt")!!.use { it.write(SwipeLog(this).text().toByteArray()) } }
+                .onSuccess { toast("Swipe log saved") }.onFailure { toast("Couldn't save: ${it.message}") }
+        }
+        if (requestCode == SAVE_CRASHES && resultCode == RESULT_OK) data?.data?.let { uri ->
+            val text = CrashLog.history(this).asReversed().joinToString("\n\n=====\n\n")
+            runCatching { contentResolver.openOutputStream(uri, "wt")!!.use { it.write(text.toByteArray()) } }
+                .onSuccess { toast("Crash log saved") }.onFailure { toast("Couldn't save: ${it.message}") }
+        }
+        if (requestCode == LOAD_LAYOUT && resultCode == RESULT_OK) data?.data?.let { uri ->
+            val code = runCatching { contentResolver.openInputStream(uri)!!.use { it.readBytes().decodeToString() } }.getOrNull()
+            if (code == null) toast("Couldn't read that file")
+            else com.herdofhelpers.helperboard.core.LabLayout.parse(code)
+                .onSuccess { prefs.labLayout = code.trim(); toast("Using " + it.name + " on the " + prefs.screenName.substringBefore(",")) }
+                .onFailure { toast(it.message ?: "That file can't be used.") }
+            build()
+        }
+        if (requestCode == SAVE_LAYOUT && resultCode == RESULT_OK) data?.data?.let { uri ->
+            runCatching { contentResolver.openOutputStream(uri, "wt")!!.use { it.write(prefs.labLayout.toByteArray()) } }
+                .onSuccess { toast("Layout saved") }.onFailure { toast("Couldn't save: ${it.message}") }
+        }
+        if (requestCode == PICK_PHOTO && resultCode == RESULT_OK) data?.data?.let { uri ->
+            runCatching {
+                contentResolver.openInputStream(uri)!!.use { input ->
+                    prefs.themePhoto.outputStream().use { input.copyTo(it) }
+                }
+            }.onFailure { toast("Couldn't read that photo") }
+            build()
+        }
+    }
+
+    private fun dictionarySection() {
+        val d = prefs.loadDictionary()
+        val taught = com.herdofhelpers.helperboard.core.SpellOnce.parse(prefs.spellOnce).size
+        section("📖 My words", "${d.words.size} words · ${d.pending.size} to check · $taught taught spellings")
+        text("Words you save are never marked wrong. Nothing is ever changed without your tap.")
+        toggle("Learn new words as I type", prefs.learnWords) { prefs.learnWords = it }
+        page.addView(small("Always asks before saving."))
+        if (d.pending.isNotEmpty()) {
+            text("New words to check (${d.pending.size}):")
+            for (w in d.pending) {
+                val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+                row.addView(TextView(this).apply { text = w; textSize = 16f; setTextColor(pal.text) },
+                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                row.addView(smallButton("✓ Keep") { d.approve(w); prefs.saveDictionary(d); build() })
+                row.addView(smallButton("✕ Skip") { d.reject(w); prefs.saveDictionary(d); build() })
+                page.addView(row)
+            }
+            button("✕ Skip all") { d.pending.toList().forEach { d.reject(it) }; prefs.saveDictionary(d); build() }
+        }
+        if (d.words.isNotEmpty()) {
+            text(d.words.joinToString(" · "))
+            button("Clear all my words") { prefs.saveDictionary(com.herdofhelpers.helperboard.core.PersonalDictionary()); build() }
+        }
+        spellOnceEditor()
+    }
+
+    /**
+     * "Say it, spell it once" (raven575, 11-23): teach how a name sounds and how it is spelled. 12-01: two boxes and
+     * an Add button instead of typing "=" lines, each taught word listed with 🗑, and the keyboard's ✏ Teach chip
+     * opens this form with the heard word already filled in.
+     */
+    private fun spellOnceEditor() {
+        val so = com.herdofhelpers.helperboard.core.SpellOnce
+        page.addView(TextView(this).apply {
+            text = "🗣 Say it, spell it once. When voice typing hears a word you taught, it types your spelling. " +
+                "If it only sounds close, it asks first."
+            textSize = 15f; setTextColor(pal.text); setPadding(0, dp(8), 0, 0)
+        })
+        for ((heard, spelled) in so.parse(prefs.spellOnce)) {
+            page.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL
+                addView(TextView(this@VaultActivity).apply {
+                    text = "🗣 $heard  →  ✍ $spelled"; textSize = 16f; setTextColor(pal.text)
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                })
+                addView(smallButton("🗑") { prefs.spellOnce = so.forget(prefs.spellOnce, heard); build() })
+            })
+        }
+        fun box(hintText: String, value: String) = android.widget.EditText(this).apply {
+            setText(value); setTextColor(pal.text); textSize = 16f; hint = hintText; setSingleLine()
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        }
+        val teach = intent.getStringExtra(EXTRA_TEACH).orEmpty()
+        val sounds = box("Sounds like (what the phone writes), e.g. Alex", teach)
+        val spelled = box("Spelled (your way), e.g. Aleks", "")
+        page.addView(sounds); page.addView(spelled)
+        page.addView(smallButton("＋ Add spelling") {
+            val h = sounds.text.toString().trim(); val sp = spelled.text.toString().trim()
+            if (h.isEmpty() || sp.isEmpty()) { toast("Fill in both boxes"); return@smallButton }
+            prefs.spellOnce = so.teach(prefs.spellOnce, h, sp)
+            toast("Saved: $h → $sp"); build()
+        })
+        if (teach.isNotEmpty()) {
+            intent.removeExtra(EXTRA_TEACH)  // only the first drawing jumps here
+            spelled.post { spelled.requestFocus(); (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).showSoftInput(spelled, 0) }
+        }
+    }
+
+    private fun privacySection() {
+        section("🔒 Privacy", "Saving in private boxes: ${onOff(prefs.allowPrivateSaving)}" + if (prefs.allowPrivateSaving) " (testing)" else "")
+        text("Password boxes and private (incognito) boxes are never learned and their takes are never saved.")
+        // ON for testing (raven575 11-22); turning it on asks first (CRTV-0119). Revisit the default before beta.
+        page.addView(Switch(this).apply {
+            text = "Also save in private boxes (not recommended)"; textSize = 15f; isChecked = prefs.allowPrivateSaving; setTextColor(pal.text)
+            setOnCheckedChangeListener { b: CompoundButton, on: Boolean ->
+                if (!on) { prefs.allowPrivateSaving = false; return@setOnCheckedChangeListener }
+                b.isChecked = false
+                android.app.AlertDialog.Builder(this@VaultActivity)
+                    .setTitle("Are you sure?")
+                    .setMessage("Words and takes from password and private boxes would be saved on this phone.")
+                    .setPositiveButton("Yes, save them") { _, _ -> prefs.allowPrivateSaving = true; build() }
+                    .setNegativeButton("No", null).show()
+            }
+        })
+    }
+
+    /** Settings > 8: type a sentence (or let the robot type it fast) and see speed, dropped keys and aim. */
+    private fun testSection() {
+        section("🧪 Test the keyboard", "Swipe log ${onOff(prefs.swipeLog)}")
+        // Beta swipe log (raven575, 12-05): every swipe's path, the guess, and the right word, kept on the phone.
+        val log = SwipeLog(this)
+        toggle("Keep a swipe log for testing (beta; never in private boxes)", prefs.swipeLog) { prefs.swipeLog = it }
+        text("Swipe log: ${log.count()} swipes. Save it to a file and send it to Claude to tune swipe guessing.")
+        page.addView(FlowRow(this).apply {
+            addView(smallButton("💾 Save swipe log") {
+                startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType("text/plain").putExtra(Intent.EXTRA_TITLE, "helper-board-swipes-${java.time.LocalDate.now()}.jsonl"), SAVE_SWIPES)
+            })
+            addView(smallButton("Clear it") { log.clear(); build() })
+        })
+        text("Type this sentence in the box below, as fast as you like:")
+        page.addView(TextView(this).apply {
+            text = TypingTest.SENTENCE; textSize = 18f; setTypeface(typeface, Typeface.BOLD); setTextColor(pal.text)
+        })
+        text("Tap the letters, or swipe each word, then press Show results. Nothing here is saved.")
+        val box = EditText(this).apply {
+            hint = "Type the sentence here"; contentDescription = "Typing test box"
+            privateImeOptions = TypingTest.FIELD
+            setTextColor(pal.text); setHintTextColor(pal.muted)
+            id = View.generateViewId()
+        }
+        page.addView(box)
+        // The emulator test: put the box on screen and type into it, so the robot can start.
+        if (TypingTest.robotRequest != null) box.post {
+            (root.parent as? ScrollView)?.scrollTo(0, 0)
+            window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE or
+                android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+            box.requestFocus()
+            val imm = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
+            imm.showSoftInput(box, InputMethodManager.SHOW_IMPLICIT); imm.restartInput(box)
+            android.util.Log.i("HBTEST", "page: test box focused=${box.isFocused}")
+            startRobotWhenReady(box, 0)
+        }
+        val results = TextView(this).apply { textSize = 15f; setTextColor(pal.text); setPadding(0, dp(6), 0, dp(6)) }
+        fun show(lines: List<String>) { results.text = lines.joinToString("\n") }
+        button("Show results") {
+            val got = box.text.toString().trim()
+            show(listOf("You typed \"$got\" (${if (got.equals(TypingTest.SENTENCE, true)) "matches" else "does not match"}).") +
+                TypingTest.report().lines())
+        }
+        button("Start over") { TypingTest.log.clear(); box.setText(""); results.text = "" }
+        button("🤖 Robot test: two fast thumbs, 12 keys a second") {
+            box.setText(""); TypingTest.log.clear(); TypingTest.robotResult = emptyList()
+            TypingTest.robotRequest = TypingTest.SENTENCE to 80
+            box.requestFocus()
+            (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).restartInput(box)
+            startRobotWhenReady(box, 0)
+            results.text = "The robot starts in a moment. Keep your fingers off the keyboard, then press Show robot results."
+        }
+        button("Show robot results") { show(TypingTest.robotResult.ifEmpty { listOf("No robot run yet.") }) }
+        page.addView(results)
+    }
+
+    /** Waits (up to 15 s) for the keyboard to come up in the test box, then lets the robot type. */
+    private fun startRobotWhenReady(box: View, tries: Int) {
+        val (sentence, gap) = TypingTest.robotRequest ?: return
+        if (TypingTest.startRobot?.invoke(sentence, gap) == true) {
+            TypingTest.robotRequest = null; android.util.Log.i("HBTEST", "page: robot started after $tries tries"); return
+        }
+        if (tries < 15) box.postDelayed({ startRobotWhenReady(box, tries + 1) }, 1000)
+        else android.util.Log.i("HBTEST", "page: the keyboard never came up in the test box")
+    }
+
+    // ---------- Small UI helpers ----------
+
+    private fun dp(v: Int) = KeyLook.dp(this, v)
+    private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
+    private fun versionName(): String = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: "?"
+
+    // Every piece of the page is drawn in the Herd palette (pal), so Herd Dark, Herd Light and colour vision all apply here too.
+    private fun title(s: String) = page.addView(TextView(this).apply {
+        text = s; textSize = 28f; setTypeface(typeface, Typeface.BOLD); setTextColor(pal.text)
+    })
+    /** Cards fill the columns in turn, so two columns stay about even. */
+    private fun nextColumn(): LinearLayout = columns[cardCount++ % columns.size]
+
+    /** One card: its title, its box, its inside, and whether it is open (phone). */
+    private class Card(val key: String, val title: String, val view: LinearLayout, val body: LinearLayout,
+                       val head: TextView, val summary: TextView, var open: Boolean)
+    private val cards = ArrayList<Card>()
+    private val listButtons = HashMap<String, Button>()
+    /** Wide screens: a part's button under its open category, and each category's first card. */
+    private val subButtons = HashMap<String, Button>()
+    private val groupFirst = HashMap<String, String>()
+
+    /** Which category a card belongs to in the wide-screen list (a card alone is its own category). */
+    private fun groupOf(key: String): String = when {
+        key.startsWith("⌨") || key.startsWith("✍") || key.startsWith("📖") -> "⌨ Keyboard and typing"
+        key.startsWith("🎨") || key.startsWith("🔊") -> "🎨 Look and sound"
+        key.startsWith("🎙") -> "🎙 Voice"
+        key.startsWith("🧪") || key.startsWith("🗂") || key.startsWith("💾") || key.startsWith("📦") -> "🧪 Testing"
+        else -> key
+    }
+    /** Wide screens: the list on the left (null on a phone). */
+    private var paneList: LinearLayout? = null
+    /** Wide screens: the right side's own scroller, and the list + right side pair. */
+    private var detailPane: ScrollView? = null
+    private var split: LinearLayout? = null
+
+    /** The list + right side are as tall as the visible page, so each side scrolls inside the screen. */
+    private fun paneHeight(): Int {
+        val sv = root.parent as? ScrollView
+        val h = if (sv != null && sv.height > 0) sv.height - sv.paddingTop - sv.paddingBottom else resources.displayMetrics.heightPixels - dp(120)
+        return (h - root.paddingBottom).coerceAtLeast(dp(320))
+    }
+
+    /** Keeps the pair as tall as the screen when the keyboard or a turn changes the visible height. */
+    private fun fitPanes() {
+        val sp = split ?: return
+        val h = paneHeight()
+        if (sp.layoutParams.height != h) { sp.layoutParams.height = h; sp.requestLayout() }
+    }
+
+    /** After a pick in the list: the right side starts at its top, and the page scrolls so the pair is all on screen. */
+    private fun showPane(card: String? = null) {
+        val target = card?.let { k -> cards.firstOrNull { it.key == k }?.view }
+        detailPane?.let { pane ->
+            if (target == null) { pane.scrollTo(0, 0); return@let }
+            pane.post {
+                var y = 0; var v: View? = target
+                while (v != null && v !== pane) { y += v.top; v = v.parent as? View }
+                pane.smoothScrollTo(0, y)
+            }
+        }
+        val sv = root.parent as? ScrollView ?: return
+        split?.let { sv.smoothScrollTo(0, it.top) }
+    }
+    /** A card to open on this drawing (the ✏ Teach jump, the try-it box). */
+    private var forceOpen: String? = null
+    private var query = ""
+
+    /**
+     * Starts a new card: a rounded box with a heading you tap to open or close (remembered), like vCGE's Settings.
+     * A closed card shows a one-line [summary] of its values. Everything added after this goes inside the card.
+     * On a wide screen the card shows on the right when it is picked in the list on the left.
+     */
+    private fun section(s: String, summary: String = "") {
+        val key = s.substringBefore(" (").trim()
+        val wideMode = paneList != null
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = KeyLook.keyBackground(this@VaultActivity, pal.surface, 0, edge = pal.border)
+            val p = dp(14); setPadding(p, dp(4), p, dp(10))
+        }
+        val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val isOpen = wideMode || openAll || forceOpen == key || opened.getBoolean(key, key.startsWith("⭐") || key == SET_UP)
+        body.visibility = if (isOpen) View.VISIBLE else View.GONE
+        val sum = small(summary).apply { visibility = if (!isOpen && summary.isNotEmpty()) View.VISIBLE else View.GONE; setPadding(0, 0, 0, dp(6)) }
+        val head = TextView(this).apply {
+            text = (if (wideMode) "" else if (isOpen) "▾  " else "▸  ") + s
+            textSize = 19f; setTypeface(typeface, Typeface.BOLD); setTextColor(pal.accentText())
+            setPadding(0, dp(10), 0, dp(6)); minHeight = dp(56); gravity = android.view.Gravity.CENTER_VERTICAL
+        }
+        val c = Card(key, s, card, body, head, sum, isOpen)
+        if (!wideMode) head.setOnClickListener {
+            c.open = body.visibility != View.VISIBLE
+            body.visibility = if (c.open) View.VISIBLE else View.GONE
+            sum.visibility = if (!c.open && summary.isNotEmpty()) View.VISIBLE else View.GONE
+            head.text = (if (c.open) "▾  " else "▸  ") + s
+            opened.edit().putBoolean(key, c.open).apply()
+        }
+        card.addView(head); card.addView(sum); card.addView(body)
+        (cardTarget ?: nextColumn()).addView(card, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(dp(4), dp(6), dp(4), dp(6)) })
+        cards.removeAll { it.key == key }; cards += c
+        paneList?.let { list ->
+            // Wide screen (raven575 12-11): the list holds categories; the picked one opens like an accordion to show
+            // its parts, the right side shows the whole category, and a part jumps to its spot there.
+            val group = groupOf(key)
+            groupFirst.putIfAbsent(group, key)
+            val g = listButtons[group] ?: styled(Button(this)).apply {
+                gravity = Gravity.START or Gravity.CENTER_VERTICAL; minHeight = dp(56)
+                setOnClickListener { opened.edit().putString(PANE, groupFirst[group] ?: key).apply(); applyFilter(); showPane() }
+                list.addView(this, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                    .apply { setMargins(0, dp(3), 0, dp(3)) })
+                listButtons[group] = this
+            }
+            if (group == key) g.text = if (summary.isEmpty()) s else "$s\n$summary" else if (g.text.isNullOrEmpty()) g.text = group
+            if (group != key) {
+                val sub = subButtons[key] ?: styled(Button(this), size = 13f).apply {
+                    gravity = Gravity.START or Gravity.CENTER_VERTICAL; minHeight = dp(44); minimumHeight = dp(44)
+                    setOnClickListener { opened.edit().putString(PANE, key).apply(); applyFilter(); showPane(key) }
+                    list.addView(this, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                        .apply { setMargins(dp(20), dp(1), 0, dp(1)) })
+                    subButtons[key] = this
+                }
+                sub.text = "↳ " + s
+            }
+        }
+        page = body
+    }
+
+    /** 🔍 at the top: finds settings by name and by the words people use ("bigger keys", "vibrate"). */
+    private fun searchBox() {
+        root.addView(EditText(this).apply {
+            hint = "🔍 Search settings (try \"bigger keys\" or \"vibrate\")"
+            setSingleLine(); setText(query); setTextColor(pal.text); setHintTextColor(pal.muted); minHeight = dp(48)
+            addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(t: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun onTextChanged(t: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun afterTextChanged(e: android.text.Editable?) { query = e?.toString().orEmpty(); applyFilter() }
+            })
+        })
+    }
+
+    /** Shows the cards (and, while searching, only the lines) that match; with no search, the normal open/closed view. */
+    private fun applyFilter() {
+        val q = query.trim().lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
+        val wideMode = paneList != null
+        val picked = opened.getString(PANE, null)?.takeIf { k -> cards.any { it.key == k } } ?: cards.firstOrNull()?.key
+        val pickedGroup = picked?.let { groupOf(it) }
+        for (c in cards) {
+            if (q.isEmpty()) {
+                for (i in 0 until c.body.childCount) c.body.getChildAt(i).visibility = View.VISIBLE
+                c.view.visibility = if (!wideMode || groupOf(c.key) == pickedGroup) View.VISIBLE else View.GONE
+                if (!wideMode) {
+                    c.body.visibility = if (c.open) View.VISIBLE else View.GONE
+                    c.summary.visibility = if (!c.open && c.summary.text.isNotEmpty()) View.VISIBLE else View.GONE
+                }
+            } else {
+                val all = matches(c.title, q)
+                var any = all
+                for (i in 0 until c.body.childCount) {
+                    val v = c.body.getChildAt(i)
+                    val hit = all || matches(textOf(v), q)
+                    v.visibility = if (hit) View.VISIBLE else View.GONE
+                    any = any || hit
+                }
+                c.view.visibility = if (any) View.VISIBLE else View.GONE
+                c.body.visibility = View.VISIBLE; c.summary.visibility = View.GONE
+            }
+        }
+        for ((k, b) in listButtons) styled(b, picked = q.isEmpty() && k == pickedGroup)
+        // Only the open category shows its parts; the part on screen is marked.
+        for ((k, b) in subButtons) {
+            b.visibility = if (q.isEmpty() && groupOf(k) == pickedGroup) View.VISIBLE else View.GONE
+            styled(b, picked = k == picked, size = 13f)
+        }
+    }
+
+    private fun textOf(v: View): String = when (v) {
+        is EditText -> "${v.text} ${v.hint ?: ""}"
+        is TextView -> v.text.toString()
+        is ViewGroup -> (0 until v.childCount).joinToString(" ") { textOf(v.getChildAt(it)) }
+        else -> ""
+    }
+
+    /** Every word of the search must be in the text, or one of the everyday words that mean it. */
+    private fun matches(text: String, q: List<String>): Boolean {
+        val t = text.lowercase()
+        return q.all { w -> val base = w.removeSuffix("s"); t.contains(base) || SEARCH_WORDS[w]?.any { t.contains(it) } == true || SEARCH_WORDS[base]?.any { t.contains(it) } == true }
+    }
+
+    private fun text(s: String) = page.addView(TextView(this).apply {
+        text = s; textSize = 15f; setPadding(0, dp(4), 0, dp(4)); setTextColor(pal.text)
+    })
+    private fun small(s: String) = TextView(this).apply { text = s; textSize = 13f; setTextColor(pal.muted) }
+    private fun styled(b: Button, picked: Boolean = false, size: Float = 15f) = b.apply {
+        isAllCaps = false; textSize = size; stateListAnimator = null
+        setTextColor(if (picked) pal.onAccent else pal.text)
+        background = KeyLook.keyBackground(this@VaultActivity, if (picked) pal.accent else pal.surface, 0,
+            edge = if (picked) pal.text else pal.border, edgeDp = if (picked) 2 else 1)
+        val p = dp(12); setPadding(p, 0, p, 0)
+    }
+    private fun button(s: String, onClick: () -> Unit) = page.addView(styled(Button(this)).apply {
+        text = s; setOnClickListener { onClick() }
+    }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+        setMargins(0, dp(3), 0, dp(3))
+    })
+    private fun smallButton(s: String, picked: Boolean = false, onClick: () -> Unit) = styled(Button(this), picked, 13f).apply {
+        text = s; setOnClickListener { onClick() }
+        // No forced width: a button is as wide as its words, so rows of them fit narrow screens.
+        minWidth = 0; minimumWidth = 0; minHeight = dp(48); minimumHeight = dp(48)
+        setPadding(dp(14), paddingTop, dp(14), paddingBottom)
+        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            setMargins(dp(3), dp(3), dp(3), dp(3))
+        }
+    }
+
+    private fun toggle(s: String, on: Boolean, set: (Boolean) -> Unit) = page.addView(Switch(this).apply {
+        text = s; textSize = 15f; isChecked = on; setTextColor(pal.text)
+        setOnCheckedChangeListener { _: CompoundButton, v: Boolean -> set(v) }
+    })
+
+    /** For feel values with no "right number" (buzz, photo strength). Locked 🔒 until you tap the lock (raven575 12-10). */
+    private fun slider(s: String, min: Int, max: Int, value: Int, unit: String, ticks: Boolean = false, set: (Int) -> Unit) =
+        lockedSlider(s, min.toFloat(), max.toFloat(), 1f, value.toFloat(), unit) { set(Math.round(it)) }
+
+    /** Options as buttons. The picked one is filled in the Herd accent with a ✓ and a bold edge, so it shows on every look. */
+    private fun <T> choice(s: String, options: List<Pair<String, T>>, current: T, set: (T) -> Unit) {
+        val group = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        page.addView(group)
+        group.addView(TextView(this).apply { text = s; textSize = 15f; setTextColor(pal.text); setPadding(0, dp(8), 0, 0) })
+        // The choices wrap onto as many lines as the screen needs.
+        val row = FlowRow(this)
+        for ((name, v) in options) row.addView(smallButton((if (v == current) "✓ " else "") + name, picked = v == current) {
+            set(v); build()
+        })
+        group.addView(row)
+    }
+
+    /** For exact sizes: − value + (Creative CRTV-0119), in steps of [step]. */
+    private fun stepper(s: String, min: Int, max: Int, value: Int, unit: String, step: Int, set: (Int) -> Unit) {
+        var now = value
+        // The name on its own line, then − value + under it, so a narrow screen never squeezes the words.
+        page.addView(TextView(this).apply { text = s; textSize = 15f; setTextColor(pal.text); setPadding(0, dp(8), 0, 0) })
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val shown = TextView(this).apply { textSize = 16f; setTextColor(pal.text); gravity = Gravity.CENTER; minWidth = dp(88) }
+        fun show() { shown.text = "$now $unit".trim() }
+        show()
+        val minus = smallButton("−") { now = (now - step).coerceAtLeast(min); set(now); show() }.apply { minWidth = dp(64); minimumWidth = dp(64) }
+        val plus = smallButton("+") { now = (now + step).coerceAtMost(max); set(now); show() }.apply { minWidth = dp(64); minimumWidth = dp(64) }
+        // Locked 🔒 until the lock is tapped, so a scroll that lands on − or + changes nothing (raven575 21:46 UTC 12-10).
+        var open = false
+        fun look() { minus.isEnabled = open; plus.isEnabled = open; minus.alpha = if (open) 1f else 0.45f; plus.alpha = minus.alpha }
+        val lock = smallButton("🔒") {}
+        lock.setOnClickListener {
+            open = !open; look(); lock.text = if (open) "🔓" else "🔒"
+            styled(lock, picked = false, size = 13f)
+            if (open) { lock.setTextColor(pal.onGood); lock.background = KeyLook.keyBackground(this, pal.good, 0, edge = pal.text, edgeDp = 2) }
+        }
+        look()
+        row.addView(minus); row.addView(shown); row.addView(plus); row.addView(lock)
+        page.addView(row)
+    }
+
+    /** Headings in the accent colour when it reads well on the page, else in the text colour. */
+    private fun HerdPalette.accentText(): Int = if (HerdTheme.contrast(accent, bg) >= 4.5) accent else text
+
+    companion object {
+        private const val SET_UP = "1. Set up"
+        private const val PANE = "pane"
+        /** Everyday words for settings, so search finds them (Creative CRTV-0119: "bigger keys", "vibrate"). */
+        private val SEARCH_WORDS = mapOf(
+            "bigger" to listOf("height"), "smaller" to listOf("height"), "size" to listOf("height"), "tall" to listOf("height"),
+            "taller" to listOf("height"), "vibrate" to listOf("buzz"), "vibration" to listOf("buzz"), "haptic" to listOf("buzz"),
+            "sound" to listOf("buzz"), "theme" to listOf("colour", "look"), "color" to listOf("colour"), "colors" to listOf("colour"),
+            "dark" to listOf("colour"), "light" to listOf("colour"), "wallpaper" to listOf("photo"), "dictionary" to listOf("my words", "spell"),
+            "spelling" to listOf("spell"), "name" to listOf("spell"), "names" to listOf("spell"), "backup" to listOf("back up"),
+            "export" to listOf("back up", "save"), "import" to listOf("load"), "restore" to listOf("load"), "backspace" to listOf("⌫"),
+            "delete" to listOf("⌫"), "digit" to listOf("number"), "digits" to listOf("number"), "dictation" to listOf("voice"),
+            "mic" to listOf("voice", "mic"), "microphone" to listOf("voice", "mic"), "talk" to listOf("voice"), "landscape" to listOf("sideways"),
+            "hand" to listOf("thumb"), "one-handed" to listOf("thumb"), "freeze" to listOf("crash"), "password" to listOf("private"),
+            "incognito" to listOf("private"), "gesture" to listOf("swipe"), "glide" to listOf("swipe"), "correct" to listOf("autocorrect"),
+            "space" to listOf("space", "storage"), "trash" to listOf("trash"), "font" to listOf("font"), "icon" to listOf("icon"),
+        )
+        private const val PICK_PHOTO = 7
+        private const val DIAL_GRID = "dialGrid"
+        private const val DIAL_CELL_DP = 140
+        private const val ASK_NOTICE = 31
+        private const val SAVE_SETTINGS = 8
+        private const val SAVE_SWIPES = 10
+        private const val SAVE_CRASHES = 11
+        private const val LOAD_SETTINGS = 9
+        private const val LOAD_LAYOUT = 12
+        private const val SAVE_LAYOUT = 13
+        /** Used by the emulator smoke test: open with the try-it box focused so the keyboard appears. */
+        const val EXTRA_FOCUS_TRY = "focusTry"
+        /** Used by the emulator test: open on the keyboard test and have the robot type this sentence. */
+        const val EXTRA_ROBOT = "robot"
+        /** A word from the keyboard's ✏ Teach chip, filled into the "Sounds like" box. */
+        const val EXTRA_TEACH = "teach"
+        /** Opens this page on one card, by its heading without the "(…)" part, e.g. [TAKE_VAULT]. */
+        const val EXTRA_OPEN = "open"
+        const val TAKE_VAULT = "🎙 Voice takes and storage"
+        const val EXTRA_ROBOT_GAP = "robotGapMs"
+    }
+}
