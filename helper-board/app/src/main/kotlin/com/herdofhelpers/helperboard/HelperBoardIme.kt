@@ -93,7 +93,7 @@ class HelperBoardIme : InputMethodService() {
     private var noticeTap: (() -> Unit)? = null
 
     /** Short notes; the newest leads the suggestion strip and leaves on its own after a few seconds (raven575 12-09, 12-12). */
-    private class Toast(val text: String, val tap: (() -> Unit)?) { var view: View? = null }
+    private class Toast(val text: String, val tap: (() -> Unit)?) { var view: View? = null; var folded = false }
     private val toasts = ArrayList<Toast>()
     private var toastBox: LinearLayout? = null
 
@@ -125,6 +125,8 @@ class HelperBoardIme : InputMethodService() {
         // Shorter than before (raven575 12-11: the voice notes stayed too long): 3 s plus a little per letter, 9 s at most.
         val stay = if (ms > 0) ms else (3000L + 40L * text.length).coerceAtMost(9_000L)
         main.postDelayed({ dismissToast(t) }, stay)
+        // Option B (raven575 12-12): the pill folds to its icon after 4 s, giving the room back to word guesses.
+        main.postDelayed({ if (t in toasts && !t.folded) { t.folded = true; refreshSuggestions() } }, FOLD_MS)
         showToasts()
     }
 
@@ -147,12 +149,59 @@ class HelperBoardIme : InputMethodService() {
         refreshSuggestions()
     }
 
+    private val FOLD_MS = 4000L
+
+    /**
+     * The newest note as a pill at the left of the strip (raven575 picked option B, 12-12). Folded, it shows only its
+     * first icon; tap a folded note to open it again for 4 s, tap an open one to act on it (or close it). Swipe it
+     * sideways to clear it.
+     */
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
     private fun addToastChip(row: LinearLayout) {
         val t = toasts.lastOrNull() ?: return
-        row.addView(chip(t.text, false) { dismissToast(t); t.tap?.invoke() }.also { t.view = it }.apply {
-            maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
-            maxWidth = (resources.displayMetrics.widthPixels * 0.7f).toInt()
+        val shown = if (t.folded) t.text.substringBefore(' ') else t.text
+        val c = chip(shown, false) {
+            if (t.folded) {
+                t.folded = false; refreshSuggestions()
+                main.postDelayed({ if (t in toasts) { t.folded = true; refreshSuggestions() } }, FOLD_MS)
+            } else { dismissToast(t); t.tap?.invoke() }
+        }
+        c.maxLines = 1; c.ellipsize = android.text.TextUtils.TruncateAt.END
+        c.maxWidth = (resources.displayMetrics.widthPixels * 0.5f).toInt()
+        c.contentDescription = t.text
+        var downX = 0f
+        val swipe = KeyLook.dp(this, 36).toFloat()
+        c.setOnTouchListener { v, e ->
+            when (e.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> { downX = e.rawX; false }
+                android.view.MotionEvent.ACTION_MOVE -> {
+                    val dx = e.rawX - downX; v.translationX = dx; v.alpha = 1f - minOf(1f, Math.abs(dx) / (swipe * 3))
+                    if (Math.abs(dx) > swipe) { v.parent?.requestDisallowInterceptTouchEvent(true) }
+                    Math.abs(dx) > swipe / 3
+                }
+                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                    val dx = e.rawX - downX
+                    if (Math.abs(dx) > swipe) { toasts.remove(t); refreshSuggestions(); true }
+                    else { v.translationX = 0f; v.alpha = 1f; Math.abs(dx) > swipe / 3 }
+                }
+                else -> false
+            }
+        }
+        t.view = c
+        row.addView(c)
+    }
+
+    /** A finished take whose words never reached a box (the keyboard was hidden): one tap types it. */
+    private var unplacedTake: String? = null
+
+    private fun addTakeChip(row: LinearLayout) {
+        val t = unplacedTake ?: return
+        if (policy.isPrivate) return
+        row.addView(chip("🎙 " + com.herdofhelpers.helperboard.core.PastePreview.words(t) + " · take", true) {
+            unplacedTake = null
+            currentInputConnection?.commitText(t.trim() + " ", 1); updateAutoCap(); refresh()
         })
+        row.addView(chip("✕", false) { unplacedTake = null; refreshSuggestions() })
     }
 
     /** The copied item already pasted or closed with ✕, so its chip doesn't come back (its clip timestamp). */
@@ -174,15 +223,22 @@ class HelperBoardIme : InputMethodService() {
         if (text.isEmpty()) return
         val sensitive = android.os.Build.VERSION.SDK_INT >= 33 &&
             desc.extras?.getBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE) == true
+        val link = text.startsWith("http://") || text.startsWith("https://")
+        val tag = com.herdofhelpers.helperboard.core.PastePreview.tag(text)
         val label = when {
-            sensitive || policy.isPrivate -> "📋 Paste"
-            text.startsWith("http://") || text.startsWith("https://") -> "📋 Paste link"
-            else -> "📋 " + com.herdofhelpers.helperboard.core.PastePreview.of(text)
+            sensitive || policy.isPrivate -> "📋 🔒 •••"
+            link -> "📋 · link"
+            else -> "📋 " + com.herdofhelpers.helperboard.core.PastePreview.of(text, 20) + tag
         }
-        row.addView(chip(label, true) {
+        val c = chip(label, true) {
             pasteDoneStamp = stamp
             currentInputConnection?.commitText(text, 1); updateAutoCap(); refresh()
-        })
+        }
+        row.addView(c)
+        // Long copies show about 20 letters first, then shrink to the first few words over 2 s (raven575 12-12).
+        if (!sensitive && !policy.isPrivate && !link && text.length > 20) main.postDelayed({
+            if (c.isAttachedToWindow) c.text = "📋 " + com.herdofhelpers.helperboard.core.PastePreview.words(text) + tag
+        }, 2000)
         row.addView(chip("✕", false) { pasteDoneStamp = stamp; refreshSuggestions() })
     }
 
@@ -255,11 +311,21 @@ class HelperBoardIme : InputMethodService() {
         if (!restarting) mode = Mode.ABC
         typed.clear(); lastFix = null; swipeAlternatives = emptyList(); lastSwiped = null
         loadWords()
-        updateAutoCap()
+        // Opening the keyboard reads the box from what Android already sent with it, not by asking the app: a slow
+        // app froze the keyboard 3 s+ right here (raven575's freeze log, 05:26 UTC 12-12).
+        startBefore = if (android.os.Build.VERSION.SDK_INT >= 30) info.getInitialTextBeforeCursor(120, 0)?.toString() ?: "" else null
+        if (startBefore != null) shift.setAutoCap(info.initialCapsMode != 0) else updateAutoCap()
         render()
+        startBefore = null
         if (testing) startTypingTest()
         android.util.Log.i("HBTEST", "keyboard: started in a box; test box: $testing")
     }
+
+    /** Text before the cursor as Android handed it over when the keyboard opened (null once opened). */
+    private var startBefore: String? = null
+
+    private fun textBefore(n: Int): String =
+        startBefore?.takeLast(n) ?: currentInputConnection?.getTextBeforeCursor(n, 0)?.toString() ?: ""
 
     override fun onDestroy() {
         if (recorder != null) stopRecording(insert = false)
@@ -683,10 +749,13 @@ class HelperBoardIme : InputMethodService() {
     private fun refreshSuggestions() {
         val row = suggestionRow ?: return
         suggestionAsk++  // any answer still being worked out is for an older word now
-        fanEcho?.text = if (policy.isPrivate) "•••" else currentInputConnection?.getTextBeforeCursor(40, 0) ?: ""
+        fanEcho?.text = if (policy.isPrivate) "•••" else textBefore(40)
         row.removeAllViews()
         addToastChip(row)
-        notice?.let { row.addView(chip(it, false) { val tap = noticeTap; notice = null; noticeTap = null; refreshSuggestions(); tap?.invoke() }); addSpellChips(row); return }
+        // Working notes (re-reading, finishing) are a small icon pill; word guesses stay beside them (option B).
+        val working = notice == WHISPER_READING || notice == FINISHING
+        if (working) row.addView(chip(notice!!, false) {})
+        else notice?.let { row.addView(chip(it, false) { val tap = noticeTap; notice = null; noticeTap = null; refreshSuggestions(); tap?.invoke() }); addSpellChips(row); return }
         if (recorder != null) {
             // The flowing wave shows you being heard; the strip stays the same view while you talk, so it never
             // restarts (raven575, 11-23: signal bars looked like phone reception).
@@ -720,11 +789,12 @@ class HelperBoardIme : InputMethodService() {
             swipeAlternatives.forEachIndexed { i, alt -> row.addView(chip(alt, false) { replaceSwiped(swiped, alt, i + 1) }) }
             if (swipeAlternatives.isNotEmpty()) return
         }
-        val before = currentInputConnection?.getTextBeforeCursor(120, 0)?.toString() ?: ""
+        val before = textBefore(120)
         val word = PersonalDictionary.currentWord(before)
         val (prevWord, _) = com.herdofhelpers.helperboard.core.NextWords.context(before)
         if (word.isEmpty()) {
             learnPair(before)
+            addTakeChip(row)
             addPasteChip(row)
             // Likely next words before you type (raven575 12-09): yours first, then everyday ones.
             if (!policy.isPrivate && wordsLang == "en" && (before.isEmpty() || before.last().isWhitespace()))
@@ -2036,7 +2106,7 @@ class HelperBoardIme : InputMethodService() {
             // nothing at all, fall back to reading the whole take.
             liveInsert = insert
             if (holdLive) { holdLive = false; flushHeldLive() }
-            notice = "✍ Finishing the last words…"
+            notice = FINISHING
             if (policy.saveTakes) { take.status = Take.STATUS_TRANSCRIBING; takes.save(take) }
             lt.finish { text ->
                 if (liveInsert) flushHeldMark() else heldMark = null
@@ -2045,7 +2115,7 @@ class HelperBoardIme : InputMethodService() {
                     take.text = text; take.status = Take.STATUS_DONE; takes.save(take); takes.applyRetention(prefs)
                 }
                 notice = null
-                if (lt.emptyParts > 0) timedNotice("⚠ ${lt.emptyParts} of ${lt.parts} parts had no text. Play the take or tap Re-listen.", 12_000)
+                if (lt.emptyParts > 0) timedNotice("🚫 ${lt.emptyParts}/${lt.parts} TXT ↻", 12_000) { openTakeVault() }
                 // Whisper reads what the as-you-go re-reads haven't yet (the whole take if none ran) and swaps in its
                 // words if you haven't typed since (12-08, 12-09).
                 val finalFix = {
@@ -2088,7 +2158,8 @@ class HelperBoardIme : InputMethodService() {
     /** Text before the cursor when live voice started: the live words are everything typed after it. */
     private var liveStartBefore: String? = null
     private val WHOLE = 20_000
-    private val WHISPER_READING = "✨ Whisper is re-reading your take…"
+    private val WHISPER_READING = "📖 ✨…"
+    private val FINISHING = "✍ …"
 
     /**
      * Live voice typed the phone engine's words as you talked. Now offline Whisper reads the whole take (it keeps the
@@ -2124,7 +2195,9 @@ class HelperBoardIme : InputMethodService() {
                 // The box still holds the take's words unchanged: either nothing came after them, or only more was
                 // added after (raven575 12-09: stop and start again right away; that take's fix used to be skipped).
                 if (ic == null || fix == null || now == null || !now.startsWith(fix.end) || (now != fix.end && now.length >= WHOLE)) {
-                    if (keep) timedNotice("✨ Whisper's words ($secs s) are in the Take Vault. Tap to see them.", 8000) { openTakeVault() }
+                    if (keep) timedNotice("✨ Words in Take Vault ↗", 8000) { openTakeVault() }
+                    // The box was gone (keyboard hidden) or changed: offer the take as one tap next time (raven575 12-12).
+                    if (keep && text.isNotBlank()) unplacedTake = text
                     else notice = null
                     refreshSuggestions(); return@post
                 }
@@ -2148,7 +2221,7 @@ class HelperBoardIme : InputMethodService() {
                 liveStartBefore = liveStartBefore?.let { moved(it) }
                 for (p in pendingFixes) { p.start = moved(p.start); p.end = moved(p.end) }
                 forgetWord()
-                timedNotice("✨ Whisper re-read your take ($secs s)", 5000)
+                timedNotice("✅ ${secs}s", 2500)
                 updateAutoCap(); refresh()
             }
         }, "helper-board-whisper-fix").start()
@@ -2201,7 +2274,7 @@ class HelperBoardIme : InputMethodService() {
                     if (currentInputConnection?.getTextBeforeCursor(WHOLE, 0)?.toString() == fix.end) heldMark = null
                     rollWords.append(if (rollWords.isEmpty()) "" else " ").append(text)
                     rollFromByte = to; roll.start = fix.end   // the next re-read starts after these words
-                    timedNotice("✨ Whisper tidied the last bit ($secs s)", 4000)
+                    timedNotice("✅ ${secs}s", 2000)
                 } else if (rollFix === roll) stopRolling()  // the words changed under it: leave them, and stop re-reading
                 afterRoll?.let { afterRoll = null; it() }
             }

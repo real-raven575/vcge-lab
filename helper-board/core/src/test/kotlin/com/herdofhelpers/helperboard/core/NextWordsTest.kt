@@ -46,3 +46,12 @@ class PastePreviewTest {
         assertTrue(PastePreview.of("x".repeat(40)).length <= 21)
     }
 }
+
+class PasteTagTest {
+    @Test fun shrinksAndTags() {
+        assertEquals("“Meet at the…”", PastePreview.words("Meet at the shop on Fifth"))
+        assertEquals(" · 3 lines", PastePreview.tag("a\nb\nc"))
+        assertEquals(" · number", PastePreview.tag("555 0100"))
+        assertEquals(" · all", PastePreview.tag("hello there"))
+    }
+}
