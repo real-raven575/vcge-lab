@@ -8,7 +8,10 @@ class NextWordsTest {
     @Test fun guessesBeforeTypingThenNarrowsByLetters() {
         val n = NextWords()
         assertEquals(listOf("am", "think", "have"), n.guess("I"))
-        assertEquals(listOf("think"), n.guess("I", "th", max = 3))
+        // Known pairs lead; sentence-shape guesses (12-12) may follow, all still starting with the letters typed.
+        val th = n.guess("I", "th", max = 3)
+        assertEquals("think", th.first())
+        assertTrue(th.all { it.startsWith("th") })
         assertEquals("I", n.guess("").first().let { if (it == "i") "I" else it })
     }
 
