@@ -93,7 +93,7 @@ class HelperBoardIme : InputMethodService() {
     private var noticeTap: (() -> Unit)? = null
 
     /** Short notes; the newest leads the suggestion strip and leaves on its own after a few seconds (raven575 12-09, 12-12). */
-    private class Toast(val text: String, val tap: (() -> Unit)?) { var view: View? = null; var folded = false }
+    private class Toast(val text: String, val tap: (() -> Unit)?) { var view: View? = null; var folded = false; var played = false }
     private val toasts = ArrayList<Toast>()
     private var toastBox: LinearLayout? = null
 
@@ -159,7 +159,14 @@ class HelperBoardIme : InputMethodService() {
     @android.annotation.SuppressLint("ClickableViewAccessibility")
     private fun addToastChip(row: LinearLayout) {
         val t = toasts.lastOrNull() ?: return
-        val shown = if (t.folded) t.text.substringBefore(' ') else t.text
+        val art = noticeArt(t)
+        val rest = t.text.substringAfter(' ', "").replace(" TXT", "")
+        val shown = when {
+            art != null && t.folded -> ""
+            art != null -> rest
+            t.folded -> t.text.substringBefore(' ')
+            else -> t.text
+        }
         val c = chip(shown, false) {
             if (t.folded) {
                 t.folded = false; refreshSuggestions()
@@ -187,8 +194,38 @@ class HelperBoardIme : InputMethodService() {
                 else -> false
             }
         }
+        if (art != null) {
+            val d = getDrawable(art)
+            c.setCompoundDrawablesRelativeWithIntrinsicBounds(d, null, null, null)
+            c.compoundDrawablePadding = if (shown.isEmpty()) 0 else KeyLook.dp(this, 4)
+            if (d is android.graphics.drawable.Animatable) { d.start(); t.played = true }
+        }
         t.view = c
         row.addView(c)
+    }
+
+    /**
+     * Creative's Keycap Buddy art for a note (HQ-0494, 12-12), or null to keep the emoji. 📖 re-reading loops,
+     * ✅ draws its crayon check once (a redraw shows the still), 🚫 is the no-text icon. Removed animations in the
+     * phone's settings always get the still. Picks are Creative's v1 defaults until raven575 chooses on their page.
+     */
+    private fun noticeArt(t: Toast): Int? {
+        val key = when {
+            t.text.startsWith("📖") -> "reading_scan"
+            t.text.startsWith("✅") -> "check_fade"
+            t.text.startsWith("🚫") -> "icon_notext"
+            else -> return null
+        }
+        val calm = android.provider.Settings.Global.getFloat(contentResolver,
+            android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+        val theme = if (KeyLook.palette(this, prefs).dark) "dark" else "light"
+        val name = when {
+            key.startsWith("icon") -> "ic_kb_${key}_$theme"
+            calm || (key.startsWith("check") && t.played) -> "ic_kb_${key}_still_$theme"
+            else -> "avd_kb_${key}_$theme"
+        }
+        @Suppress("DiscouragedApi")
+        return resources.getIdentifier(name, "drawable", packageName).takeIf { it != 0 }
     }
 
     /** A finished take whose words never reached a box (the keyboard was hidden): one tap types it. */
