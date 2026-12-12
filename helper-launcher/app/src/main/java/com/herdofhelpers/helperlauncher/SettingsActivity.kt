@@ -10,13 +10,13 @@ import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
 import android.view.Gravity
-import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.View
 import android.widget.GridLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import com.herdofhelpers.helperlauncher.core.HomeColumns
+import com.herdofhelpers.helperlauncher.core.InputKind
 import com.herdofhelpers.helperlauncher.core.SettingsLock
 
 /**
@@ -62,9 +62,26 @@ class SettingsActivity : Activity() {
         render()
     }
 
-    private fun usesMouse(): Boolean = InputDevice.getDeviceIds().any { id ->
-        InputDevice.getDevice(id)?.supportsSource(InputDevice.SOURCE_MOUSE) == true
-    } || !packageManager.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)
+    /** Set the first time a real mouse pointer is used here; then the note switches to mouse wording. */
+    private var mouseUsed = false
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        noteTool(ev); return super.dispatchTouchEvent(ev)
+    }
+
+    override fun dispatchGenericMotionEvent(ev: MotionEvent): Boolean {
+        noteTool(ev); return super.dispatchGenericMotionEvent(ev)
+    }
+
+    private fun noteTool(ev: MotionEvent) {
+        if (!mouseUsed && ev.pointerCount > 0 && ev.getToolType(0) == MotionEvent.TOOL_TYPE_MOUSE) {
+            mouseUsed = true
+            window.decorView.post { render() }
+        }
+    }
+
+    private fun usesMouse(): Boolean =
+        InputKind.choose(packageManager.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN), mouseUsed) == InputKind.MOUSE
 
     private fun render() {
         val unlocked = lock.isUnlocked(now())
@@ -153,8 +170,7 @@ class SettingsActivity : Activity() {
         repeat(n) { i ->
             addView(View(context).apply {
                 background = Ui.round(Ui.TILE_COLOURS[i % Ui.TILE_COLOURS.size], Ui.dp(context, 10).toFloat())
-                minimumHeight = Ui.dp(context, 40)
-            }, Ui.cell(context, marginDp = 4))
+            }, Ui.cell(context, marginDp = 4).apply { height = Ui.dp(context, 40) }) // a plain View would fill the screen
         }
     }
 

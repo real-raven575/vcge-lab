@@ -99,6 +99,8 @@ step "7 of 7: Settings open locked"
 tap "Settings"
 sleep 2
 expect "Locked: hold here to unlock"
+# raven575's phone showed the mouse note on a touch screen (12-12); a touch screen must get the touch note.
+expect "Touch: tap a setting"
 shot 6-settings-locked
 no_crash
 echo; echo "Smoke test passed."
