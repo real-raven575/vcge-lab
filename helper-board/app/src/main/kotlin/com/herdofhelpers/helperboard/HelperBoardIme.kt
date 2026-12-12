@@ -195,7 +195,7 @@ class HelperBoardIme : InputMethodService() {
             }
         }
         if (art != null) {
-            val d = getDrawable(art)
+            val d = getDrawable(art)?.let { scaledFrames(it) }
             c.setCompoundDrawablesRelativeWithIntrinsicBounds(d, null, null, null)
             c.compoundDrawablePadding = if (shown.isEmpty()) 0 else KeyLook.dp(this, 4)
             if (d is android.graphics.drawable.Animatable) { d.start(); t.played = true }
@@ -205,27 +205,36 @@ class HelperBoardIme : InputMethodService() {
     }
 
     /**
-     * Creative's Keycap Buddy art for a note (HQ-0494, 12-12), or null to keep the emoji. 📖 re-reading loops,
-     * ✅ draws its crayon check once (a redraw shows the still), 🚫 is the no-text icon. Removed animations in the
-     * phone's settings always get the still. v2 (HQ-0495): raven575 picked the magnifier; check = chalk erase (Crayon's lean) until raven575 picks A or B.
+     * Creative's Keycap Buddy art for a note, the FINAL set raven575 approved (HQ-0495 final v3.1, 20:23 UTC 12-12):
+     * 📖 the magnifier loops while Whisper re-reads; ✅ the crayon check A (real crayon frames) plays once, then a
+     * redraw shows its still; 🚫 the no-text icon. Removed animations in the phone's settings always get the stills.
      */
     private fun noticeArt(t: Toast): Int? {
-        val key = when {
-            t.text.startsWith("📖") -> "reading_glass_v3"
-            t.text.startsWith("✅") -> "check_chalk_v2"
-            t.text.startsWith("🚫") -> "icon_notext"
-            else -> return null
-        }
         val calm = android.provider.Settings.Global.getFloat(contentResolver,
             android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
         val theme = if (KeyLook.palette(this, prefs).dark) "dark" else "light"
         val name = when {
-            key.startsWith("icon") -> "ic_kb_${key}_$theme"
-            calm || (key.startsWith("check") && t.played) -> "ic_kb_${key}_still_$theme"
-            else -> "avd_kb_${key}_$theme"
+            t.text.startsWith("📖") -> if (calm) "ic_kb_reading_glass_v3_still_$theme" else "avd_kb_reading_glass_v3_$theme"
+            t.text.startsWith("✅") -> if (calm || t.played) "kb_check_crayon_v3_a_${theme}_still" else "anim_kb_check_crayon_v3_a_$theme"
+            t.text.startsWith("🚫") -> "ic_kb_icon_notext_$theme"
+            else -> return null
         }
         @Suppress("DiscouragedApi")
         return resources.getIdentifier(name, "drawable", packageName).takeIf { it != 0 }
+    }
+
+    /**
+     * Frame animations (the crayon check) play at the speed set in Settings > Look ("Status animation speed",
+     * raven575 12-12 asked for a dial). 100 = as Creative made them; 200 = twice as long.
+     */
+    private fun scaledFrames(d: android.graphics.drawable.Drawable): android.graphics.drawable.Drawable {
+        val a = d as? android.graphics.drawable.AnimationDrawable ?: return d
+        val pct = prefs.statusAnimPercent
+        if (pct == 100) return a
+        return android.graphics.drawable.AnimationDrawable().apply {
+            isOneShot = a.isOneShot
+            for (i in 0 until a.numberOfFrames) addFrame(a.getFrame(i), maxOf(10, a.getDuration(i) * pct / 100))
+        }
     }
 
     /** A finished take whose words never reached a box (the keyboard was hidden): one tap types it. */

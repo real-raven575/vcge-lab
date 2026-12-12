@@ -934,6 +934,7 @@ class VaultActivity : Activity() {
 
     private fun themeSection() {
         section("🎨 Look (all free)", "${prefs.herdLook.label} · ${prefs.keyFont.lowercase()} font")
+        slider("Status animation length (100 = as made, 200 = slower)", 50, 200, prefs.statusAnimPercent, "%") { prefs.statusAnimPercent = it }
         keyboardPreview()
         choice("Colours", HerdLook.values().map { it.label to it }, prefs.herdLook) { prefs.herdLook = it }
         if (prefs.herdLook == HerdLook.CUSTOM) customColoursEditor()

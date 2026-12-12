@@ -30,6 +30,7 @@ import java.io.FileInputStream
 class Transcriber(private val context: Context) {
     private companion object {
         const val LEAD_SILENCE_BYTES = 32_000 * 3 / 10   // 0.3 s of 16 kHz 16-bit mono
+        const val FIRST_LEAD_SILENCE_BYTES = 32_000          // 1.0 s before the first words of a take
         const val TAIL_SILENCE_BYTES = 32_000 * 7 / 10   // 0.7 s
     }
     private val main = Handler(Looper.getMainLooper())
@@ -192,7 +193,9 @@ class Transcriber(private val context: Context) {
         Thread({
             try {
                 ParcelFileDescriptor.AutoCloseOutputStream(writeEnd).use { out ->
-                    out.write(ByteArray(LEAD_SILENCE_BYTES))
+                    // The take's first part gets a longer quiet lead-in: the engine was dropping the first word
+                    // or two of a take (raven575 12-12, even after waiting for the red key).
+                    out.write(ByteArray(if (bytes.first == 0L) FIRST_LEAD_SILENCE_BYTES else LEAD_SILENCE_BYTES))
                     java.io.RandomAccessFile(audio, "r").use { raf ->
                         raf.seek(Wav.HEADER_BYTES + bytes.first)
                         var left = bytes.last - bytes.first + 1

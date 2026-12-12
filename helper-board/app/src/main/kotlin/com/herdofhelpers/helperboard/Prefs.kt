@@ -144,6 +144,11 @@ class Prefs(context: Context) {
         get() = sp.getLong("nextWordsCleared", 0L)
         set(v) = sp.edit().putLong("nextWordsCleared", v).apply()
 
+    /** How long the crayon status animations take, in percent of Creative's timing (50 = twice as fast, 200 = half speed). */
+    var statusAnimPercent: Int
+        get() = sp.getInt("statusAnimPercent", 100)
+        set(v) = sp.edit().putInt("statusAnimPercent", v.coerceIn(50, 200)).apply()
+
     /** When the last update pack was actually read by the app it was saved to (ms); the next pack sends only newer things. */
     var lastPackAt: Long
         get() = sp.getLong("lastPackAt", 0L)

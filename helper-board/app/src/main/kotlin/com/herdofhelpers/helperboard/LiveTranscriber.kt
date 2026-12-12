@@ -67,8 +67,11 @@ class LiveTranscriber(
             levels += Pauses.levels(buf)
             level = levels.takeLast(5).maxOrNull() ?: 0
         }
-        val ready = Pauses.finishedParts(levels, sentUpTo, final)
+        var ready = Pauses.finishedParts(levels, sentUpTo, final)
         if (ready.isEmpty()) return
+        // The first part always starts at the very beginning of the take, so a soft first word that stayed under
+        // the loudness bar is still sent (raven575 12-12: the first word or two went missing).
+        if (sentUpTo == 0 && ready.first().first > 0) ready = listOf(0..ready.first().last) + ready.drop(1)
         sentUpTo = ready.last().last + 1
         val ranges = ready.map { Pauses.byteRange(it, levels.size.toLong() * Pauses.FRAME_BYTES) }
         main.post { queue.addAll(ranges); parts += ranges.size; pump() }
