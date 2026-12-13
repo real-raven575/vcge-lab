@@ -4,12 +4,15 @@ import android.app.Activity
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.text.Editable
 import android.text.TextWatcher
 import android.util.Log
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.InputMethodManager
@@ -48,7 +51,7 @@ class HomeActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         store = Store(this)
-        catalog = AppCatalog(this) { render() }
+        catalog = AppCatalog(this) { appsChanged() }
         readTestExtras(intent)
     }
 
@@ -67,7 +70,31 @@ class HomeActivity : Activity() {
         render()
     }
 
+    // Apps change in bursts (at start-up Android can report dozens in two seconds). Rebuilding the screen for each
+    // one swallowed taps: the finger went down on the old screen and up on the new one (CI run 49060641248). So
+    // app changes wait for a quiet moment and never redraw while a finger is on the screen.
+    private val main = Handler(Looper.getMainLooper())
+    private var fingerDown = false
+    private var renderWaiting = false
+    private val quietRender = Runnable { if (fingerDown) renderWaiting = true else render() }
+
+    private fun appsChanged() {
+        main.removeCallbacks(quietRender)
+        main.postDelayed(quietRender, APPS_QUIET_MS)
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> fingerDown = true
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> fingerDown = false
+        }
+        val handled = super.dispatchTouchEvent(ev)
+        if (!fingerDown && renderWaiting) { renderWaiting = false; appsChanged() }
+        return handled
+    }
+
     override fun onDestroy() {
+        main.removeCallbacks(quietRender)
         catalog.close()
         super.onDestroy()
     }
@@ -311,5 +338,8 @@ class HomeActivity : Activity() {
 
     private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_LONG).show()
 
-    private companion object { const val TAG = "HLTEST" }
+    private companion object {
+        const val APPS_QUIET_MS = 400L
+        const val TAG = "HLTEST"
+    }
 }
