@@ -93,7 +93,7 @@ class HelperBoardIme : InputMethodService() {
     private var noticeTap: (() -> Unit)? = null
 
     /** Short notes; the newest leads the suggestion strip and leaves on its own after a few seconds (raven575 12-09, 12-12). */
-    private class Toast(val text: String, val tap: (() -> Unit)?) { var view: View? = null; var folded = false; var played = false }
+    private class Toast(val text: String, val tap: (() -> Unit)?) { var view: View? = null; var folded = false; var played = false; var art: android.graphics.drawable.Drawable? = null }
     private val toasts = ArrayList<Toast>()
     private var toastBox: LinearLayout? = null
 
@@ -178,10 +178,13 @@ class HelperBoardIme : InputMethodService() {
         // One note at a time, in the suggestion strip (raven575 12-12: stacked notes covered the app's Send button).
         while (toasts.size > 1) toasts.removeAt(0)
         // Shorter than before (raven575 12-11: the voice notes stayed too long): 3 s plus a little per letter, 9 s at most.
-        val stay = if (ms > 0) ms else (3000L + 40L * text.length).coerceAtMost(9_000L)
+        // A note with an animation stays until it has fully played plus a moment to see the end (raven575 12-13: the
+        // crayon check left before it finished).
+        val anim = artLength(t)
+        val stay = maxOf(if (ms > 0) ms else (3000L + 40L * text.length).coerceAtMost(9_000L), anim + 2500L)
         main.postDelayed({ dismissToast(t) }, stay)
         // Option B (raven575 12-12): the pill folds to its icon after 4 s, giving the room back to word guesses.
-        main.postDelayed({ if (t in toasts && !t.folded) { t.folded = true; refreshSuggestions() } }, FOLD_MS)
+        main.postDelayed({ if (t in toasts && !t.folded) { t.folded = true; refreshSuggestions() } }, maxOf(FOLD_MS, anim + 1500L))
         showToasts()
     }
 
@@ -205,6 +208,14 @@ class HelperBoardIme : InputMethodService() {
     }
 
     private val FOLD_MS = 4000L
+
+    /** How long a note's animation runs (frame animations only), 0 if it has none. */
+    private fun artLength(t: Toast): Long {
+        val id = noticeArt(t) ?: return 0L
+        val a = (try { getDrawable(id) } catch (e: Exception) { null }) as? android.graphics.drawable.AnimationDrawable ?: return 0L
+        val pct = prefs.statusAnimPercent
+        return (0 until a.numberOfFrames).sumOf { maxOf(10, a.getDuration(it) * pct / 100).toLong() }
+    }
 
     /**
      * The newest note as a pill at the left of the strip (raven575 picked option B, 12-12). Folded, it shows only its
@@ -249,11 +260,13 @@ class HelperBoardIme : InputMethodService() {
                 else -> false
             }
         }
-        if (art != null) {
-            val d = getDrawable(art)?.let { scaledFrames(it) }
+        // The note's picture is made once and kept: the strip is redrawn often, and a fresh picture each time showed
+        // the finished check at once (raven575 12-13). It starts the first time only.
+        val d = t.art ?: art?.let { id -> getDrawable(id)?.let { scaledFrames(it) } }?.also { t.art = it }
+        if (d != null) {
             c.setCompoundDrawablesRelativeWithIntrinsicBounds(d, null, null, null)
             c.compoundDrawablePadding = if (shown.isEmpty()) 0 else KeyLook.dp(this, 4)
-            if (d is android.graphics.drawable.Animatable) { d.start(); t.played = true }
+            if (d is android.graphics.drawable.Animatable && !t.played) { t.played = true; c.post { d.start() } }
         }
         t.view = c
         row.addView(c)
@@ -411,6 +424,15 @@ class HelperBoardIme : InputMethodService() {
     private fun sameBox() = recBox != null && currentInputConnection != null && boxId(currentInputEditorInfo) == recBox
     /** Hidden mid-take and the words should wait (the setting says hold, or the box the take began in is gone). */
     private fun holdWhileHidden() = wentHidden && (!prefs.hiddenTypeLive || !sameBox())
+    /**
+     * Stopped while the keyboard was hidden and the box couldn't be reached (most apps let go of the box when the
+     * keyboard hides): the held words wait for that box and go in by themselves when the keyboard next opens there,
+     * within [DEFER_MS] (raven575 12-13: stopping with the keyboard hidden never filled the box).
+     */
+    private var deferBox: String? = null
+    private var deferTake: String? = null
+    private var deferAt = 0L
+    private val DEFER_MS = 30 * 60_000L
     private val floater by lazy { FloatingRecorder(this, prefs) { stopFromOutside() } }
 
     /** Stop from the floating key or the notification: the take is kept, nothing is typed into whatever box is open. */
@@ -448,6 +470,13 @@ class HelperBoardIme : InputMethodService() {
         if (!restarting) sendPicking = false
         super.onStartInputView(info, restarting)
         floater.hide()  // the keyboard is back; its own 🎙 key shows the take is still recording
+        if (recorder == null && deferBox != null) {
+            if (boxId(info) == deferBox && SystemClock.uptimeMillis() - deferAt < DEFER_MS) {
+                val text = heldLive.toString().trim(); heldLive.setLength(0)
+                if (text.isNotEmpty()) insertDictation(text, true)
+                deferBox = null
+            } else if (SystemClock.uptimeMillis() - deferAt >= DEFER_MS) { deferBox = null; heldLive.setLength(0) }
+        }
         if (recorder != null && wentHidden && boxId(info) == recBox) {
             // Back in the same box mid-take: type what was said while hidden, then carry on typing as you talk.
             wentHidden = false
@@ -2158,7 +2187,7 @@ class HelperBoardIme : InputMethodService() {
         if (prefs.floatingRecorder > 0) RecordingService.start(this)
         // Live voice: text appears while you talk; the whole take is still saved first, as always.
         val tr = Transcriber(this)
-        holdLive = false; heldLive.setLength(0)
+        holdLive = false; heldLive.setLength(0); deferBox = null; deferTake = null
         if (prefs.liveVoice && tr.available()) {
             liveInsert = true
             liveStartBefore = currentInputConnection?.getTextBeforeCursor(WHOLE, 0)?.toString()
@@ -2167,7 +2196,7 @@ class HelperBoardIme : InputMethodService() {
                 .also { it.threshold = com.herdofhelpers.helperboard.core.LaughMarks.threshold(prefs.laughEasy) } to w }
             startRolling(take, liveStartBefore)
             live = LiveTranscriber(tr, takes.audio(take.id), take.language, { text, gapMs, range ->
-                if (holdLive || holdWhileHidden()) heldLive.append(if (heldLive.isEmpty()) "" else " ").append(text)
+                if (holdLive || holdWhileHidden() || deferBox != null) heldLive.append(if (heldLive.isEmpty()) "" else " ").append(text)
                 else insertDictation(text, liveInsert, gapMs, hold = true) { seam -> rollAt(seam, gapMs) }
                 rollUpTo = range.last + 1
                 // No new words for 2.5 s: snip here and tidy it while you're quiet.
@@ -2243,11 +2272,15 @@ class HelperBoardIme : InputMethodService() {
     @Suppress("NAME_SHADOWING")
     private fun stopRecording(insert: Boolean) {
         val rec = recorder ?: return
+        val insert0 = insert
         // After the keyboard hid mid-take, the held words go in only if the box the take started in is still the one
         // open; never into some other box (they stay in the Take Vault, with a note to find them).
         val hidden = wentHidden
         val insert = insert && (!hidden || sameBox())
-        if (hidden && !insert && heldLive.isNotEmpty()) timedNotice("📼 Your words are saved in the Take Vault. Tap to open it.", 12_000) { openTakeVault() }
+        if (hidden && !insert && insert0) {
+            deferBox = recBox; deferTake = recordingTake?.id; deferAt = SystemClock.uptimeMillis()
+            timedNotice("📼 Your words go in when you open that box again (also in the Take Vault).", 12_000) { openTakeVault() }
+        }
         wentHidden = false
         floater.hide(); RecordingService.stop(this)
         val take = recordingTake ?: return
@@ -2266,7 +2299,7 @@ class HelperBoardIme : InputMethodService() {
             // Text already went in as you talked. Read the last part, then save the take's text. If live voice heard
             // nothing at all, fall back to reading the whole take.
             liveInsert = insert
-            holdLive = false; flushHeldLive()  // words held by Pause or while the keyboard was hidden
+            holdLive = false; if (deferBox == null) flushHeldLive()  // words held by Pause or while the keyboard was hidden
             notice = FINISHING
             if (policy.saveTakes) { take.status = Take.STATUS_TRANSCRIBING; takes.save(take) }
             lt.finish { text ->
@@ -2358,7 +2391,7 @@ class HelperBoardIme : InputMethodService() {
                 if (ic == null || fix == null || now == null || !now.startsWith(fix.end) || (now != fix.end && now.length >= WHOLE)) {
                     if (keep) timedNotice("✨ Words in Take Vault ↗", 8000) { openTakeVault() }
                     // The box was gone (keyboard hidden) or changed: offer the take as one tap next time (raven575 12-12).
-                    if (keep && text.isNotBlank()) unplacedTake = text
+                    if (keep && text.isNotBlank() && take.id != deferTake) unplacedTake = text
                     else notice = null
                     refreshSuggestions(); return@post
                 }

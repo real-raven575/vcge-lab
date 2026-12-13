@@ -50,7 +50,18 @@ class SwipeDecoder(private val keys: Map<Char, Pt>, private val keyWidth: Float,
         for (w in mine) consider(w, WordList.plain(w.lowercase()), MINE_RANK)
         if (scored.isEmpty()) return emptyList()
         val bestFit = scored.minOf { it.location }
-        val common = scored.filter { it.location <= bestFit + CLOSE }.minByOrNull { it.rank }!!
+        var common = scored.filter { it.location <= bestFit + CLOSE }.minByOrNull { it.rank }!!
+        // The everyday base words ("and", "the", "you") win over a better-fitting rarer word from a wider window
+        // (raven575 12-13: "sms" kept beating "and"), unless the swipe began and ended right on the rarer word's
+        // first and last keys while missing the everyday word's: then it was meant.
+        fun ends(w: String): Double {
+            val l = WordList.plain(w.lowercase()).replace("'", "")
+            val a = keys[l.first()] ?: return 9.0; val b = keys[l.last()] ?: return 9.0
+            return maxOf(dist(moved.first(), a), dist(moved.last(), b)) / keyWidth
+        }
+        scored.filter { it.rank < TOP_RANK && it.location <= bestFit + TOP_CLOSE }.minByOrNull { it.rank }?.let { top ->
+            if (top.rank < common.rank && !(ends(common.word) <= ON_KEY && ends(top.word) > OFF_KEY)) common = top
+        }
         val ordered = (listOf(common) + scored.sortedBy { it.score }.filter { it !== common }).map { it.word }
         // A taught word only wins when it fits this swipe about as well as the best one. (raven575 12-07: "not" and
         // "bit" each taught to the other kept swapping places, whichever key the swipe started on.)
@@ -74,6 +85,12 @@ class SwipeDecoder(private val keys: Map<Char, Pt>, private val keyWidth: Float,
         const val CLOSE = 0.3
         /** How much worse a taught word's fit may be and still come first. */
         const val TAUGHT_CLOSE = 0.45
+        /** The most common words (base words like "and") come first when their fit is within this of the best. */
+        const val TOP_RANK = 200
+        const val TOP_CLOSE = 0.6
+        /** "Started and stopped right on its keys": within this many key widths of the first and last letters. */
+        const val ON_KEY = 0.3
+        const val OFF_KEY = 0.55
         /** Short words (3 letters or fewer) rarer than this are left out of the choices: mostly letter strings, not words. */
         const val RARE_SHORT_RANK = 16_000
         /** Where a word from My words ranks among common words when a swipe fits several. */

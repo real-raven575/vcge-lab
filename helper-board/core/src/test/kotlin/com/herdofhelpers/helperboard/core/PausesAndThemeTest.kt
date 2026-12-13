@@ -312,6 +312,21 @@ class WordsTest {
         assertTrue(dd.x > 0)
     }
 
+    @Test fun everydayWordsBeatRareOnesUnlessTheSwipeSitsOnTheRareKeys() {
+        val keys = HashMap<Char, Pt>()
+        listOf("qwertyuiop" to 0f, "asdfghjkl" to 25f, "zxcvbnm" to 75f).forEachIndexed { r, (row, off) ->
+            row.forEachIndexed { c, ch -> keys[ch] = Pt(off + c * 100f + 50f, r * 100f + 50f) }
+        }
+        val d = SwipeDecoder(keys, 100f, en)
+        val a = keys['a']!!; val s = keys['s']!!; val n = keys['n']!!; val m = keys['m']!!; val dd = keys['d']!!
+        // raven575 12-13: a sloppy "and" (starting between a and s, ending between s and d, dipping to n/m) came out "sms".
+        val sloppy = listOf(Pt((a.x + s.x) / 2, a.y), Pt((n.x + m.x) / 2, n.y), Pt((s.x + dd.x) / 2, s.y))
+        assertEquals("and", d.decode(sloppy, max = 6).first(), "${d.decode(sloppy, max = 6)}")
+        // Started and ended right on s, through m: that one is meant, it stays first if it is a word at all.
+        val onKeys = d.decode(listOf(s, m, s), max = 6)
+        assertTrue(onKeys.first() != "and" || "sms" !in onKeys, "$onKeys")
+    }
+
     @Test fun aTaughtWordOnlyWinsWhenTheSwipeFitsIt() {
         val keys = HashMap<Char, Pt>()
         listOf("qwertyuiop" to 0f, "asdfghjkl" to 25f, "zxcvbnm" to 75f).forEachIndexed { r, (row, off) ->
