@@ -5,9 +5,6 @@ import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
-import android.os.SystemClock
 import android.provider.Settings
 import android.view.Gravity
 import android.view.MotionEvent
@@ -16,7 +13,7 @@ import android.widget.GridLayout
 import android.widget.LinearLayout
 import com.herdofhelpers.helperlauncher.core.HomeColumns
 import com.herdofhelpers.helperlauncher.core.InputKind
-import com.herdofhelpers.helperlauncher.core.SettingsLock
+import com.herdofhelpers.helperlauncher.core.HoldLock
 
 /**
  * Settings, locked until the person holds the lock on purpose (Herd settings rule, raven575 12-10). Every look
@@ -24,38 +21,25 @@ import com.herdofhelpers.helperlauncher.core.SettingsLock
  */
 class SettingsActivity : Activity() {
     private lateinit var store: Store
-    private val lock = SettingsLock()
-    private val ticker = Handler(Looper.getMainLooper())
-    private var wasUnlocked = false
-
-    // Re-checks the lock every few seconds, so the screen shows it locking itself after a minute idle.
-    private val tick = object : Runnable {
-        override fun run() {
-            val now = SystemClock.elapsedRealtime()
-            if (wasUnlocked != lock.isUnlocked(now)) render()
-            ticker.postDelayed(this, 3000)
-        }
-    }
+    /** Same hold-to-unlock as Helper Board's dial (raven575 12-13). Stays open until held again or Settings closes. */
+    private val lock = HoldLock()
+    private var scroller: android.widget.ScrollView? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         store = Store(this) // onResume draws the page
     }
 
-    override fun onResume() { super.onResume(); render(); ticker.post(tick) } // re-check the home app after the phone's settings
+    override fun onResume() { super.onResume(); render() } // re-check the home app after the phone's settings
 
     override fun onPause() {
-        ticker.removeCallbacks(tick)
         lock.lock() // leaving Settings always locks it again
         super.onPause()
     }
 
-    private fun now() = SystemClock.elapsedRealtime()
-
     /** Runs a change only while unlocked, and counts it as activity so the lock stays open. */
     private fun change(action: () -> Unit) {
-        if (!lock.isUnlocked(now())) { render(); return }
-        lock.touched(now())
+        if (!lock.open) { render(); return }
         action()
         render()
     }
@@ -82,19 +66,18 @@ class SettingsActivity : Activity() {
         InputKind.choose(packageManager.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN), mouseUsed) == InputKind.MOUSE
 
     private fun render() {
-        val unlocked = lock.isUnlocked(now())
-        wasUnlocked = unlocked
+        val unlocked = lock.open
         val page = Ui.vertical(this, 18)
         page.setBackgroundColor(Ui.NAVY)
 
         page.addView(Ui.text(this, "Settings", 30f, bold = true))
         val how = if (usesMouse())
-            "🖱 Mouse: click a setting to change it. To unlock, hold the mouse button down on the lock for 2 seconds."
+            "🖱 Mouse: click a setting to change it. To unlock, hold the mouse button down on the lock until the gold ring fills (a quarter second)."
         else
-            "👆 Touch: tap a setting to change it. To unlock, press and hold the lock for 2 seconds."
+            "👆 Touch: tap a setting to change it. To unlock, press and hold the lock until the gold ring fills (a quarter second)."
         page.addView(Ui.text(this, how, 16f).apply { setPadding(0, Ui.dp(context, 6), 0, Ui.dp(context, 12)) })
 
-        page.addView(lockButton(unlocked), Ui.wide(this, 6))
+        page.addView(LockHoldView(this, lock) { render() }, Ui.wide(this, 6))
 
         val controls = Ui.vertical(this)
         controls.alpha = if (unlocked) 1f else 0.45f
@@ -165,7 +148,10 @@ class SettingsActivity : Activity() {
         page.addView(Ui.text(this, badge, 14f).apply {
             setPadding(0, Ui.dp(context, 24), 0, 0)
         })
-        setContentView(Ui.page(this, page))
+        val keepY = scroller?.scrollY ?: 0 // a change redraws the page; stay where the person was
+        val sv = Ui.page(this, page); scroller = sv
+        setContentView(sv)
+        if (keepY > 0) sv.post { sv.scrollTo(0, keepY) }
     }
 
     private fun openHomeSettings() {
@@ -186,28 +172,6 @@ class SettingsActivity : Activity() {
     private fun count(n: Int, word: String) = if (n == 1) "1 $word" else "$n ${word}s"
 
     @SuppressLint("ClickableViewAccessibility")
-    private fun lockButton(unlocked: Boolean): View {
-        val b = Ui.button(this, if (unlocked) "🔓 Unlocked: tap to lock now" else "🔒 Locked: hold here to unlock",
-            if (unlocked) Ui.TILE_COLOURS[2] else Ui.TILE_COLOURS[0]) {}
-        b.contentDescription = if (unlocked) "Settings unlocked. Tap to lock." else "Settings locked. Press and hold to unlock."
-        var downAt = 0L
-        b.setOnTouchListener { v, e ->
-            when (e.action) {
-                MotionEvent.ACTION_DOWN -> { downAt = now(); v.isPressed = true }
-                MotionEvent.ACTION_UP -> {
-                    v.isPressed = false
-                    if (lock.isUnlocked(now())) lock.lock() else lock.release(now() - downAt, now())
-                    render()
-                }
-                MotionEvent.ACTION_CANCEL -> v.isPressed = false
-            }
-            true
-        }
-        // Screen readers: a long-press action unlocks too.
-        b.setOnLongClickListener { lock.release(SettingsLock.HOLD_MS, now()); render(); true }
-        return b
-    }
-
     /** Live preview: one row of the Full home screen at the chosen width. */
     private fun columnsPreview(n: Int): View = GridLayout(this).apply {
         columnCount = n

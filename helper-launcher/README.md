@@ -15,7 +15,7 @@ Plan: <https://claude.ai/artifact/HkJenbn5ZN5s77dY5YGbDq> · Project tree: <http
 | 🔷 Full: pinned apps grid (3 to 6 across), hold an app to move it, remove it or see App info | ✅ |
 | ▦ All apps: A to Z with letter headings, forgiving search (ignores case and accents; the first letters of each word are enough) | ✅ |
 | 🕐 Big clock, greeting and date at the top | ✅ |
-| 🔒 Settings locked until you hold the lock 2 seconds; locks again after a minute idle or when you leave; touch or mouse note at the top | ✅ |
+| 🔒 Settings locked until you press and hold the lock (0.25 s, gold ring fills, same as Helper Board's dial; hold again to lock); locks again when you leave; touch or mouse note at the top | ✅ |
 | 🔍 **What this app can see**: every permission in plain words, a ✅ No internet badge, and a button to the phone's own switches (project tree step 1.1) | ✅ |
 | ↩️ **Recent changes** with one-tap **Undo** for style, apps across, Easy buttons and home-screen apps; the log only grows, an undo is a new line (step 1.2) | ✅ |
 | 🚪 **Go back to my old home screen**: a button and plain steps in Settings that never lock (step 1.3) | ✅ |

@@ -58,6 +58,16 @@ tap() {
   echo "tap \"$1\" at $(((X1+X2)/2)),$(((Y1+Y2)/2))"
   adb shell input tap $(((X1+X2)/2)) $(((Y1+Y2)/2))
 }
+# Press and hold (ms) on the first element whose text or description contains $1.
+hold() {
+  wait_focus
+  local b; b=$(screen_xml | tr '>' '\n' | grep -E "(text|content-desc)=\"[^\"]*$1" | head -1 \
+    | grep -o 'bounds="\[[0-9]*,[0-9]*\]\[[0-9]*,[0-9]*\]"' | tr -c '0-9\n' ' ' || true)
+  read -r X1 Y1 X2 Y2 <<<"$b"
+  [[ -n "${Y2:-}" ]] || { echo "::error::Nothing to hold for: $1"; diagnose; exit 1; }
+  echo "hold \"$1\" at $(((X1+X2)/2)),$(((Y1+Y2)/2)) for $2 ms"
+  adb shell input swipe $(((X1+X2)/2)) $(((Y1+Y2)/2)) $(((X1+X2)/2)) $(((Y1+Y2)/2)) "$2"
+}
 no_crash() {
   local crashes; crashes=$(adb logcat -d -b crash || true)
   if grep -q "$PKG" <<<"$crashes"; then
@@ -121,6 +131,11 @@ expect "Locked: hold here to unlock"
 # raven575's phone showed the mouse note on a touch screen (12-12); a touch screen must get the touch note.
 expect "Touch: tap a setting"
 shot 6-settings-locked
+# Hold the lock like a finger (0.6 s, no movement): the dial-style lock opens at 0.25 s, while the finger is down.
+hold "Locked: hold here to unlock" 600
+sleep 1
+expect "Settings unlocked"
+shot 6b-settings-unlocked
 no_crash
 
 step "8 of 8: What this app can see (never locked) shows the no-internet badge"
