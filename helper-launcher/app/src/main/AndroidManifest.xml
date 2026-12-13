@@ -81,6 +81,11 @@
             android:label="@string/settings_title" />
 
         <activity
+            android:name=".PermissionsActivity"
+            android:exported="false"
+            android:label="@string/permissions_title" />
+
+        <activity
             android:name=".EasyPickerActivity"
             android:exported="false"
             android:label="@string/easy_picker_title" />

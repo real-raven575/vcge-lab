@@ -107,16 +107,16 @@ class SettingsActivity : Activity() {
             val on = store.mode == m
             val label = (if (on) "✓ " else "") + if (m == Store.Mode.EASY) "Easy" else "Full"
             modes.addView(Ui.button(this, label, if (on) Ui.TILE_COLOURS[2] else 0x33FFFFFF) {
-                change { store.mode = m }
+                change { store.changeMode(m) }
             }.apply { isEnabled = unlocked }, Ui.weighted(this))
         }
         controls.addView(modes)
 
         controls.addView(section("Apps across (Full style)"))
         val cols = Ui.row(this)
-        cols.addView(Ui.button(this, "−") { change { store.columns = HomeColumns.step(store.columns, -1) } }.apply { isEnabled = unlocked })
+        cols.addView(Ui.button(this, "−") { change { store.changeColumns(HomeColumns.step(store.columns, -1)) } }.apply { isEnabled = unlocked })
         cols.addView(Ui.text(this, "${store.columns} across", 22f, bold = true).apply { gravity = Gravity.CENTER }, Ui.weighted(this))
-        cols.addView(Ui.button(this, "+") { change { store.columns = HomeColumns.step(store.columns, 1) } }.apply { isEnabled = unlocked })
+        cols.addView(Ui.button(this, "+") { change { store.changeColumns(HomeColumns.step(store.columns, 1)) } }.apply { isEnabled = unlocked })
         controls.addView(cols)
         controls.addView(columnsPreview(store.columns), Ui.wide(this, 8))
 
@@ -125,20 +125,64 @@ class SettingsActivity : Activity() {
             change { startActivity(Intent(this, EasyPickerActivity::class.java)) }
         }.apply { isEnabled = unlocked }, Ui.wide(this, 4))
 
+        controls.addView(section("Recent changes"))
+        val log = store.log
+        val recent = log.recent(5)
+        if (recent.isEmpty()) controls.addView(Ui.text(this, "No changes yet.", 16f))
+        recent.forEach { c ->
+            val line = Ui.row(this)
+            line.addView(Ui.text(this, "${c.label}: ${shortValue(c.before)} → ${shortValue(c.after)}", 16f), Ui.weighted(this))
+            if (log.canUndo(c.id)) line.addView(Ui.button(this, "↩ Undo", Ui.TILE_COLOURS[3]) {
+                change { store.undo(c.id) }
+            }.apply { isEnabled = unlocked; contentDescription = "Undo ${c.label}" })
+            controls.addView(line, Ui.wide(this, 2))
+        }
+
         controls.addView(section("Home app"))
         controls.addView(Ui.button(this, "Make Helper Launcher my home app", Ui.NAVY) {
             change {
-                runCatching { startActivity(Intent(Settings.ACTION_HOME_SETTINGS)) }
-                    .onFailure { runCatching { startActivity(Intent(Settings.ACTION_SETTINGS)) } }
+                openHomeSettings()
             }
+        }.apply { isEnabled = unlocked }, Ui.wide(this, 4))
+        controls.addView(Ui.button(this, "Go back to my old home screen", Ui.TILE_COLOURS[7]) {
+            change { openHomeSettings() }
         }.apply { isEnabled = unlocked }, Ui.wide(this, 4))
         page.addView(controls)
 
-        page.addView(Ui.text(this, "🔒 Prototype. Helper Launcher has no internet access; your choices stay on this phone.", 14f).apply {
+        // These two never lock: seeing what the app can do and getting back out must always work.
+        page.addView(section("Privacy"))
+        page.addView(Ui.button(this, "🔍 What this app can see") {
+            startActivity(Intent(this, PermissionsActivity::class.java))
+        }, Ui.wide(this, 4))
+        page.addView(section("If something goes wrong"))
+        page.addView(Ui.text(this, "To get your old home screen back: open the phone's Settings, then Apps, then " +
+            "Default apps, then Home app, and pick the one you used before. The button below opens that page.", 16f))
+        page.addView(Ui.button(this, "Open the Home app choice", Ui.TILE_COLOURS[7]) { openHomeSettings() }, Ui.wide(this, 4))
+
+        val badge = if (Permissions.offline(this)) "✅ No internet: Helper Launcher cannot go online; your choices stay on this phone."
+        else "⚠️ This build can go online."
+        page.addView(Ui.text(this, badge, 14f).apply {
             setPadding(0, Ui.dp(context, 24), 0, 0)
         })
         setContentView(ScrollView(this).apply { isFillViewport = true; setBackgroundColor(Ui.NAVY); addView(page) })
     }
+
+    private fun openHomeSettings() {
+        runCatching { startActivity(Intent(Settings.ACTION_HOME_SETTINGS)) }
+            .onFailure { runCatching { startActivity(Intent(Settings.ACTION_SETTINGS)) } }
+    }
+
+    /** Log values are stored text; show short, plain versions of them. */
+    private fun shortValue(v: String): String = when {
+        v.isEmpty() -> "none"
+        v == "EASY" -> "Easy"
+        v == "FULL" -> "Full"
+        v.contains('/') -> count(v.split('|').size, "app")
+        v.all { it.isUpperCase() || it == '_' || it == ',' } -> count(v.split(',').size, "button")
+        else -> v
+    }
+
+    private fun count(n: Int, word: String) = if (n == 1) "1 $word" else "$n ${word}s"
 
     @SuppressLint("ClickableViewAccessibility")
     private fun lockButton(unlocked: Boolean): View {
