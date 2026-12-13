@@ -43,11 +43,17 @@ wait_focus() {
 # Taps the middle of the first element whose text or description contains $1.
 tap() {
   wait_focus
-  local b
-  local xml; xml=$(screen_xml)
-  b=$(tr '>' '\n' <<<"$xml" | grep -E "(text|content-desc)=\"[^\"]*$1" | head -1 \
-    | grep -o 'bounds="\[[0-9]*,[0-9]*\]\[[0-9]*,[0-9]*\]"' | tr -c '0-9\n' ' ' || true)
-  read -r X1 Y1 X2 Y2 <<<"$b"
+  local b xml
+  # The home screen redraws when Android reports app changes; a dump taken mid-redraw can miss the target, so look
+  # again for up to 5 seconds (CI run 49061031646). The target must still really be there to pass.
+  for _ in 1 2 3 4 5; do
+    xml=$(screen_xml)
+    b=$(tr '>' '\n' <<<"$xml" | grep -E "(text|content-desc)=\"[^\"]*$1" | head -1 \
+      | grep -o 'bounds="\[[0-9]*,[0-9]*\]\[[0-9]*,[0-9]*\]"' | tr -c '0-9\n' ' ' || true)
+    read -r X1 Y1 X2 Y2 <<<"$b"
+    [[ -n "${Y2:-}" && "$Y2" -gt "$Y1" ]] && break
+    sleep 1
+  done
   [[ -n "${Y2:-}" ]] || { echo "::error::Nothing to tap for: $1"; diagnose; exit 1; }
   echo "tap \"$1\" at $(((X1+X2)/2)),$(((Y1+Y2)/2))"
   adb shell input tap $(((X1+X2)/2)) $(((Y1+Y2)/2))
