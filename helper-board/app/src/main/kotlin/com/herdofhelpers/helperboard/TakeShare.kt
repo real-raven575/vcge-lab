@@ -49,6 +49,8 @@ class TakeShare : ContentProvider() {
         return when (uri.lastPathSegment) {
             PACK_SETTINGS -> Prefs(c).exportText().toByteArray()
             PACK_SWIPES -> swipesBetween(SwipeLog(c).text(), since, upto).toByteArray()
+            // Crash and freeze records (raven575 12-13: a crash on stop could only be read on the phone).
+            PACK_CRASHES -> (CrashLog.history(c).joinToString("\n=====\n").ifEmpty { "(no crashes or freezes recorded)" } + "\n").toByteArray()
             else -> null
         }
     }
@@ -84,14 +86,18 @@ class TakeShare : ContentProvider() {
 
     override fun getType(uri: Uri) = when {
         uri.lastPathSegment == PACK_SETTINGS -> "application/json"
-        uri.lastPathSegment == PACK_SWIPES || parts(uri)?.second == true -> "text/plain"
+        uri.lastPathSegment == PACK_SWIPES || uri.lastPathSegment == PACK_CRASHES || parts(uri)?.second == true -> "text/plain"
         else -> "audio/wav"
     }
 
     override fun query(uri: Uri, projection: Array<out String>?, s: String?, a: Array<out String>?, o: String?): Cursor? {
         packFor(uri)?.let { bytes ->
             val day = java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd_HHmm"))
-            val name = if (uri.lastPathSegment == PACK_SETTINGS) "helper-board-settings-$day.json" else "helper-board-swipes-$day.jsonl"
+            val name = when (uri.lastPathSegment) {
+                PACK_SETTINGS -> "helper-board-settings-$day.json"
+                PACK_CRASHES -> "helper-board-crashes-$day.txt"
+                else -> "helper-board-swipes-$day.jsonl"
+            }
             return MatrixCursor(arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)).apply { addRow(arrayOf(name, bytes.size.toLong())) }
         }
         val (id, text) = parts(uri) ?: return null
@@ -108,6 +114,7 @@ class TakeShare : ContentProvider() {
     companion object {
         const val PACK_SETTINGS = "pack-settings.json"
         const val PACK_SWIPES = "pack-swipes.jsonl"
+        const val PACK_CRASHES = "pack-crashes.txt"
 
         /**
          * Beta "get ready to update" pack (raven575 12-11: one button instead of saving settings, the swipe log and
@@ -119,6 +126,7 @@ class TakeShare : ContentProvider() {
             val window = "?since=$since&upto=${System.currentTimeMillis()}"
             val uris = arrayListOf(Uri.parse(base + PACK_SETTINGS + window))
             if (withSwipes) uris += Uri.parse(base + PACK_SWIPES + window)
+            uris += Uri.parse(base + PACK_CRASHES)
             for (t in takes) { uris += Uri.parse("$base${t.id}.wav"); uris += Uri.parse("$base${t.id}.txt") }
             return Intent.createChooser(Intent(Intent.ACTION_SEND_MULTIPLE).apply {
                 type = "*/*"

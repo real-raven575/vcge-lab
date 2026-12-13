@@ -658,9 +658,11 @@ class VaultActivity : Activity() {
         val names = listOf("Stop recording", "Keep recording, small key", "Keep recording, keyboard-size key", "Keep recording, big key")
         section("🎙 When the keyboard hides mid-take", names[prefs.floatingRecorder.coerceIn(0, 3)])
         text("If the keyboard goes away while you talk, the take can keep going. The recording key then floats over " +
-            "your apps: drag it anywhere, tap it to stop. A \"recording\" notice with Stop shows too. The words from " +
-            "then on go to the Take Vault, not into a box.")
+            "your apps: drag it anywhere, tap it to stop. A \"recording\" notice with Stop shows too. The words you say " +
+            "meanwhile are held, so the app doesn't jump around while you read. When you stop (or the keyboard comes " +
+            "back) in the same box, they are typed in one go; in any other box they stay in the Take Vault.")
         choice("When the keyboard hides", names.mapIndexed { i, n -> n to i }, prefs.floatingRecorder) { prefs.floatingRecorder = it }
+        toggle("Show the voice wave beside Buddy while recording", prefs.recWave) { prefs.recWave = it }
         if (prefs.floatingRecorder > 0) {
             text((if (float) "✅" else "⬜") + " Floating key: " + (if (float) "allowed" else "needs \"Display over other apps\""))
             if (!float) button("Allow the floating key") {

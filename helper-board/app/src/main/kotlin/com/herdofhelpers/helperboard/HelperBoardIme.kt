@@ -274,10 +274,18 @@ class HelperBoardIme : InputMethodService() {
         c.contentDescription = said
         @Suppress("DiscouragedApi")
         val id = resources.getIdentifier(name, "drawable", packageName)
-        val d = buddyArt[name] ?: (if (id != 0) getDrawable(id) else null)?.also { buddyArt[name] = it }
+        // A picture that fails to load or start must never take the keyboard down: show the emoji and note it.
+        val d = try {
+            (buddyArt[name] ?: (if (id != 0) getDrawable(id) else null)?.also { buddyArt[name] = it })?.also { d ->
+                if (d is android.graphics.drawable.Animatable && !d.isRunning) d.start()
+            }
+        } catch (e: Exception) {
+            buddyArt.remove(name)
+            CrashLog.addToHistory(this, "Buddy picture $name failed: " + android.util.Log.getStackTraceString(e).take(1500))
+            null
+        }
         if (d != null) {
             c.setCompoundDrawablesRelativeWithIntrinsicBounds(d, null, null, null); c.compoundDrawablePadding = 0
-            if (d is android.graphics.drawable.Animatable && !d.isRunning) d.start()
         } else c.text = if (part == "reading_glass") "📖" else "👂"
         return c
     }
@@ -391,12 +399,20 @@ class HelperBoardIme : InputMethodService() {
         @Volatile var instance: HelperBoardIme? = null
     }
 
-    /** The keyboard hid while recording, and the take kept going (raven575 12-11). Its words go only to the Take Vault. */
+    /**
+     * The keyboard hid while recording, and the take kept going (raven575 12-11). Its words are held, not typed, so the
+     * app doesn't jump back to the box while you read elsewhere; they go into the box in one go when you stop (or the
+     * keyboard comes back) in the same box, else they stay in the Take Vault (raven575 12-13).
+     */
     private var wentHidden = false
+    /** Which box the take started in (app + field), so held words only ever go back into that box. */
+    private var recBox: String? = null
+    private fun boxId(info: EditorInfo?) = info?.let { "${it.packageName}#${it.fieldId}#${it.inputType}" }
+    private fun sameBox() = recBox != null && currentInputConnection != null && boxId(currentInputEditorInfo) == recBox
     private val floater by lazy { FloatingRecorder(this, prefs) { stopFromOutside() } }
 
     /** Stop from the floating key or the notification: the take is kept, nothing is typed into whatever box is open. */
-    fun stopFromOutside() = main.post { if (recorder != null) stopRecording(insert = false) }
+    fun stopFromOutside() = main.post { if (recorder != null) stopRecording(insert = true) }
 
     override fun onCreateInputView(): View {
         val r = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -430,6 +446,11 @@ class HelperBoardIme : InputMethodService() {
         if (!restarting) sendPicking = false
         super.onStartInputView(info, restarting)
         floater.hide()  // the keyboard is back; its own 🎙 key shows the take is still recording
+        if (recorder != null && wentHidden && boxId(info) == recBox) {
+            // Back in the same box mid-take: type what was said while hidden, then carry on typing as you talk.
+            wentHidden = false
+            if (!holdLive) flushHeldLive()
+        }
         dict = prefs.loadDictionary()
         policy = FieldPolicy.from(info.inputType, info.imeOptions, prefs.allowPrivateSaving)
         shift.doubleTapMs = 350
@@ -483,7 +504,7 @@ class HelperBoardIme : InputMethodService() {
             if (prefs.floatingRecorder > 0) {
                 // Keep talking: the take goes on, its words now go to the Take Vault only (the box may be gone), and
                 // the recording key floats over other apps (tap it, or the notification's Stop, to stop).
-                wentHidden = true; liveInsert = false; heldMark = null
+                wentHidden = true; heldMark = null
                 val p = KeyLook.palette(this, prefs)
                 floater.show(recStartedAt, p.dark, p.accent, p.onAccent)
             } else stopRecording(insert = false)
@@ -876,6 +897,18 @@ class HelperBoardIme : InputMethodService() {
         suggestionAsk++  // any answer still being worked out is for an older word now
         fanEcho?.text = if (policy.isPrivate) "•••" else textBefore(40)
         row.removeAllViews()
+        // While recording, the listening Buddy and the wave are always first and the same size, so they never move;
+        // notes, checks and chips come and go to their right (raven575 12-13: a check bumped the wave and it jumped).
+        if (recorder != null) {
+            row.addView(buddyChip("listen_ears_glow", "Listening"))
+            if (prefs.recWave) {
+                val wave = waveView ?: VoiceWaveView(this) { recorder?.wave }.also { waveView = it }
+                wave.color = KeyLook.palette(this, prefs).accent
+                (wave.parent as? ViewGroup)?.removeView(wave)
+                wave.setOnClickListener { if (live != null && !wentHidden) setHoldLive(!holdLive) }
+                row.addView(wave, LinearLayout.LayoutParams(KeyLook.dp(this, 96), KeyLook.dp(this, 28)))
+            }
+        }
         addToastChip(row)
         // Working notes (re-reading, finishing) are a small icon pill; word guesses stay beside them (option B).
         val working = notice == WHISPER_READING || notice == FINISHING
@@ -883,19 +916,8 @@ class HelperBoardIme : InputMethodService() {
         else if (working) row.addView(chip(notice!!, false) {})
         else notice?.let { row.addView(chip(it, false) { val tap = noticeTap; notice = null; noticeTap = null; refreshSuggestions(); tap?.invoke() }); addSpellChips(row); return }
         if (recorder != null) {
-            // The flowing wave shows you being heard; the strip stays the same view while you talk, so it never
-            // restarts (raven575, 11-23: signal bars looked like phone reception).
-            val wave = waveView ?: VoiceWaveView(this) { recorder?.wave }.also { waveView = it }
-            wave.color = KeyLook.palette(this, prefs).accent
-            (wave.parent as? ViewGroup)?.removeView(wave)
-            val strip = (row.parent as? View)?.width ?: resources.displayMetrics.widthPixels
-            // No "Live · tap 🎙 to stop" chip any more (raven575 12-12): the 🎙 key's own timer says it is recording.
-            // One fixed layout while recording so nothing jumps (raven575 12-13): listening Buddy, a smaller wave,
-            // then the pause chip. Pause = words you say are kept back instead of typed, so the app stops scrolling
-            // to the box while you read; tap again (or stop) to type them all at once.
-            row.addView(buddyChip("listen_ears_glow", "Listening"), 0)
-            wave.setOnClickListener { if (live != null && !wentHidden) setHoldLive(!holdLive) }
-            row.addView(wave, LinearLayout.LayoutParams((strip * 0.3f).toInt(), KeyLook.dp(this, 28)))
+            // Pause = words you say are kept back instead of typed, so the app stops scrolling to the box while you
+            // read; tap again (or stop) to type them all at once.
             if (live != null && !wentHidden) row.addView(
                 if (holdLive) chip("▶ Type held words", true) { setHoldLive(false) }
                 else chip("⏸ Pause typing", false) { setHoldLive(true) })
@@ -2130,6 +2152,7 @@ class HelperBoardIme : InputMethodService() {
         // The screen stays on while you talk, and only then (raven575 12-11: it dimmed and timed out mid-take).
         window?.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         wentHidden = false
+        recBox = boxId(currentInputEditorInfo)
         if (prefs.floatingRecorder > 0) RecordingService.start(this)
         // Live voice: text appears while you talk; the whole take is still saved first, as always.
         val tr = Transcriber(this)
@@ -2142,7 +2165,7 @@ class HelperBoardIme : InputMethodService() {
                 .also { it.threshold = com.herdofhelpers.helperboard.core.LaughMarks.threshold(prefs.laughEasy) } to w }
             startRolling(take, liveStartBefore)
             live = LiveTranscriber(tr, takes.audio(take.id), take.language, { text, gapMs, range ->
-                if (holdLive && !wentHidden) heldLive.append(if (heldLive.isEmpty()) "" else " ").append(text)
+                if (holdLive || wentHidden) heldLive.append(if (heldLive.isEmpty()) "" else " ").append(text)
                 else insertDictation(text, liveInsert, gapMs, hold = true) { seam -> rollAt(seam, gapMs) }
                 rollUpTo = range.last + 1
                 // No new words for 2.5 s: snip here and tidy it while you're quiet.
@@ -2218,9 +2241,11 @@ class HelperBoardIme : InputMethodService() {
     @Suppress("NAME_SHADOWING")
     private fun stopRecording(insert: Boolean) {
         val rec = recorder ?: return
-        // After the keyboard hid mid-take, the rest of the words are in the Take Vault only: don't type a late tail
-        // into whatever box is open now.
-        val insert = insert && !wentHidden
+        // After the keyboard hid mid-take, the held words go in only if the box the take started in is still the one
+        // open; never into some other box (they stay in the Take Vault, with a note to find them).
+        val hidden = wentHidden
+        val insert = insert && (!hidden || sameBox())
+        if (hidden && !insert && heldLive.isNotEmpty()) timedNotice("📼 Your words are saved in the Take Vault. Tap to open it.", 12_000) { openTakeVault() }
         wentHidden = false
         floater.hide(); RecordingService.stop(this)
         val take = recordingTake ?: return
@@ -2239,7 +2264,7 @@ class HelperBoardIme : InputMethodService() {
             // Text already went in as you talked. Read the last part, then save the take's text. If live voice heard
             // nothing at all, fall back to reading the whole take.
             liveInsert = insert
-            if (holdLive) { holdLive = false; flushHeldLive() }
+            holdLive = false; flushHeldLive()  // words held by Pause or while the keyboard was hidden
             notice = FINISHING
             if (policy.saveTakes) { take.status = Take.STATUS_TRANSCRIBING; takes.save(take) }
             lt.finish { text ->

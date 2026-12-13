@@ -191,6 +191,11 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putInt("floatY", v).apply()
 
     /** Live voice: words appear while you talk (offline), instead of after you stop. */
+    /** The voice wave beside the listening Buddy while recording (raven575 12-13: an option to turn it off). */
+    var recWave: Boolean
+        get() = sp.getBoolean("recWave", true)
+        set(v) = sp.edit().putBoolean("recWave", v).apply()
+
     var liveVoice: Boolean
         get() = sp.getBoolean("liveVoice", true)
         set(v) = sp.edit().putBoolean("liveVoice", v).apply()
