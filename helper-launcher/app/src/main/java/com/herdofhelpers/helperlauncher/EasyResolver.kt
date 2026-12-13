@@ -2,10 +2,13 @@ package com.herdofhelpers.helperlauncher
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.provider.AlarmClock
 import android.provider.MediaStore
 import android.provider.Settings
+import com.herdofhelpers.helperlauncher.core.AppOption
+import com.herdofhelpers.helperlauncher.core.AppPick
 import com.herdofhelpers.helperlauncher.core.EasyChoice
 
 /**
@@ -18,7 +21,13 @@ object EasyResolver {
         val pm = context.packageManager
         val action = actionIntent(choice)
         if (action != null) {
-            return if (pm.resolveActivity(action, PackageManager.MATCH_DEFAULT_ONLY) != null) action.newTask() else null
+            val options = pm.queryIntentActivities(action, PackageManager.MATCH_DEFAULT_ONLY).map {
+                AppOption(it.activityInfo.packageName, it.activityInfo.applicationInfo.flags and ApplicationInfo.FLAG_SYSTEM != 0)
+            }
+            val default = pm.resolveActivity(action, PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName
+            // More than one app and no default = Android's "Complete action using" list; open one app instead.
+            val pkg = AppPick.pick(default, options) ?: return null
+            return action.setPackage(pkg).newTask()
         }
         val category = category(choice) ?: return null
         val query = Intent(Intent.ACTION_MAIN).addCategory(category)
@@ -52,7 +61,7 @@ object EasyResolver {
         val intent = resolve(context, choice) ?: return null
         return intent.`package` ?: intent.component?.packageName
             ?: context.packageManager.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName
-                ?.takeIf { it != "android" } // "android" = the system's "choose an app" screen, not a real app
+                ?.takeIf { it != AppPick.CHOOSER } // the system's "choose an app" screen, not a real app
     }
 
     private fun Intent.newTask(): Intent = addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

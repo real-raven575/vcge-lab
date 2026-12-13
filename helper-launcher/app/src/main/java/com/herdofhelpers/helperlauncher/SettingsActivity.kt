@@ -14,7 +14,6 @@ import android.view.MotionEvent
 import android.view.View
 import android.widget.GridLayout
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import com.herdofhelpers.helperlauncher.core.HomeColumns
 import com.herdofhelpers.helperlauncher.core.InputKind
 import com.herdofhelpers.helperlauncher.core.SettingsLock
@@ -40,11 +39,10 @@ class SettingsActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        store = Store(this)
-        render()
+        store = Store(this) // onResume draws the page
     }
 
-    override fun onResume() { super.onResume(); ticker.post(tick) }
+    override fun onResume() { super.onResume(); render(); ticker.post(tick) } // re-check the home app after the phone's settings
 
     override fun onPause() {
         ticker.removeCallbacks(tick)
@@ -139,11 +137,14 @@ class SettingsActivity : Activity() {
         }
 
         controls.addView(section("Home app"))
-        controls.addView(Ui.button(this, "Make Helper Launcher my home app", Ui.NAVY) {
-            change {
-                openHomeSettings()
-            }
-        }.apply { isEnabled = unlocked }, Ui.wide(this, 4))
+        if (Ui.isMyHome(this)) {
+            controls.addView(Ui.text(this, "✅ Helper Launcher is your home app.", 17f), Ui.wide(this, 4))
+        } else {
+            controls.addView(Ui.text(this, "🏠 Your Home button opens another app right now.", 17f), Ui.wide(this, 4))
+            controls.addView(Ui.button(this, "Make Helper Launcher my home app", Ui.BLUE) {
+                change { openHomeSettings() }
+            }.apply { isEnabled = unlocked }, Ui.wide(this, 4))
+        }
         controls.addView(Ui.button(this, "Go back to my old home screen", Ui.TILE_COLOURS[7]) {
             change { openHomeSettings() }
         }.apply { isEnabled = unlocked }, Ui.wide(this, 4))
@@ -164,7 +165,7 @@ class SettingsActivity : Activity() {
         page.addView(Ui.text(this, badge, 14f).apply {
             setPadding(0, Ui.dp(context, 24), 0, 0)
         })
-        setContentView(ScrollView(this).apply { isFillViewport = true; setBackgroundColor(Ui.NAVY); addView(page) })
+        setContentView(Ui.page(this, page))
     }
 
     private fun openHomeSettings() {

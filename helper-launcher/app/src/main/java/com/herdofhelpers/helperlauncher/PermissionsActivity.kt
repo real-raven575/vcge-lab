@@ -5,7 +5,6 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
-import android.widget.ScrollView
 
 /**
  * "What this app can see" (project tree step 1.1, Vault's spec): every permission in one plain line, a badge that
@@ -46,6 +45,6 @@ class PermissionsActivity : Activity() {
                 startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
             }
         }, Ui.wide(this, 12))
-        setContentView(ScrollView(this).apply { isFillViewport = true; setBackgroundColor(Ui.NAVY); addView(page) })
+        setContentView(Ui.page(this, page))
     }
 }

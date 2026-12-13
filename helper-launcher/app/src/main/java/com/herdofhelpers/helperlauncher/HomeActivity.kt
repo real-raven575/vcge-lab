@@ -171,7 +171,7 @@ class HomeActivity : Activity() {
         addView(Ui.text(context, "🏠 To use Helper Launcher every time you press Home, choose it as your home app:", 16f).apply {
             setPadding(0, Ui.dp(context, 24), 0, Ui.dp(context, 6))
         })
-        addView(Ui.button(context, "Choose my home app", Ui.NAVY) { openHomeSettings() }, Ui.wide(context, 10))
+        addView(Ui.button(context, "Choose my home app", Ui.BLUE) { openHomeSettings() }, Ui.wide(context, 10))
         addView(Ui.text(context, "🔒 Helper Launcher has no internet access. Your apps and choices stay on this phone.", 15f).apply {
             setPadding(0, Ui.dp(context, 20), 0, 0)
         })

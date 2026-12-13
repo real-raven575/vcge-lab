@@ -5,7 +5,6 @@ import android.os.Bundle
 import android.view.Gravity
 import android.view.View
 import android.widget.GridLayout
-import android.widget.ScrollView
 import com.herdofhelpers.helperlauncher.core.EasyChoice
 import com.herdofhelpers.helperlauncher.core.EasyChoices
 
@@ -47,7 +46,7 @@ class EasyPickerActivity : Activity() {
         EasyChoice.entries.forEach { c -> page.addView(choiceButton(c, c in picks), Ui.wide(this, 4)) }
 
         page.addView(Ui.button(this, "Done", Ui.TILE_COLOURS[2]) { finish() }, Ui.wide(this, 12))
-        setContentView(ScrollView(this).apply { setBackgroundColor(Ui.NAVY); addView(page) })
+        setContentView(Ui.page(this, page))
     }
 
     private fun choiceButton(c: EasyChoice, on: Boolean): View {

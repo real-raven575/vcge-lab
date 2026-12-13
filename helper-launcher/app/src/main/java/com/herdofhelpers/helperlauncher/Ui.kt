@@ -46,6 +46,20 @@ object Ui {
         setOnClickListener(onClick)
     }
 
+    /** True when this phone's Home button opens Helper Launcher. */
+    fun isMyHome(c: Context): Boolean = c.packageManager.resolveActivity(
+        android.content.Intent(android.content.Intent.ACTION_MAIN).addCategory(android.content.Intent.CATEGORY_HOME),
+        android.content.pm.PackageManager.MATCH_DEFAULT_ONLY
+    )?.activityInfo?.packageName == c.packageName
+
+    /** A scrolling page that stays below the status bar and above the gesture bar (Android 15 draws edge to edge). */
+    fun page(c: Context, content: View) = android.widget.ScrollView(c).apply {
+        isFillViewport = true
+        fitsSystemWindows = true
+        setBackgroundColor(NAVY)
+        addView(content)
+    }
+
     fun vertical(c: Context, padDp: Int = 0) = LinearLayout(c).apply {
         orientation = LinearLayout.VERTICAL
         val p = dp(c, padDp); setPadding(p, p, p, p)
