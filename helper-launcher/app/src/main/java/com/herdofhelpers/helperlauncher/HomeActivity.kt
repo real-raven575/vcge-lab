@@ -76,9 +76,18 @@ class HomeActivity : Activity() {
     private val main = Handler(Looper.getMainLooper())
     private var fingerDown = false
     private var renderWaiting = false
-    private val quietRender = Runnable { if (fingerDown) renderWaiting = true else render() }
+    /** While the All apps list is open, app changes only refill the list, so the search box keeps its typing. */
+    private var refillDrawer: (() -> Unit)? = null
+    private val quietRender = Runnable {
+        when {
+            fingerDown -> renderWaiting = true
+            drawerOpen && refillDrawer != null -> { Log.i(TAG, "apps changed: refill list"); refillDrawer?.invoke() }
+            else -> render()
+        }
+    }
 
     private fun appsChanged() {
+        Log.i(TAG, "apps changed")
         main.removeCallbacks(quietRender)
         main.postDelayed(quietRender, APPS_QUIET_MS)
     }
@@ -117,6 +126,7 @@ class HomeActivity : Activity() {
 
     private fun render() {
         Log.i(TAG, "render firstRun=${store.firstRun} mode=$mode drawer=$drawerOpen")
+        refillDrawer = null // set again below only if the drawer is built
         val body = when {
             previewMode == null && store.firstRun -> welcomeView()
             mode == Store.Mode.EASY -> easyView()
@@ -249,6 +259,7 @@ class HomeActivity : Activity() {
         }
         page.addView(searchBox(focus = query.isNotEmpty()) { typed -> query = typed; fill() }, Ui.wide(this, 8))
         fill()
+        refillDrawer = ::fill
         page.addView(grid, Ui.wide(this, 0))
         return scroll(page)
     }
