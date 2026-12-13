@@ -13,6 +13,30 @@ package com.herdofhelpers.helperboard.core
  * Nothing else is changed: dictated words are never autocorrected (tester T7).
  */
 object DictationJoin {
+    /**
+     * Whisper sometimes loops and writes a long stretch twice in a row (raven575 12-13 take: about 30 words came out
+     * twice, the cloud read had them once). Drops the second copy of any run of [minWords]+ words that repeats right
+     * away, allowing up to 2 stray words between the copies. Short repeats ("let's do let's do") are left alone.
+     */
+    fun dropLoops(text: String, minWords: Int = 6): String {
+        val toks = text.split(Regex("\\s+")).filter { it.isNotEmpty() }.toMutableList()
+        fun norm(t: String) = t.lowercase().trim { !it.isLetterOrDigit() && it != '\'' }
+        var changed = true
+        while (changed) {
+            changed = false
+            val n = toks.map(::norm)
+            search@ for (len in (n.size / 2) downTo minWords) for (i in 0..n.size - 2 * len) for (gap in 0..2) {
+                val j = i + len + gap
+                if (j + len > n.size) continue
+                if ((0 until len).all { n[i + it] == n[j + it] }) {
+                    for (k in 0 until len + gap) toks.removeAt(i + len)
+                    changed = true; break@search
+                }
+            }
+        }
+        return toks.joinToString(" ")
+    }
+
     private val fillers = setOf("uh", "um", "umm", "uhm", "er", "erm", "ah", "hmm", "mm")
 
     fun clean(part: String, before: CharSequence, dropFillers: Boolean = true): String {

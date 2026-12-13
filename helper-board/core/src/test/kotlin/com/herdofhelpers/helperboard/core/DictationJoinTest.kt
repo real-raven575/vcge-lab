@@ -4,6 +4,14 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class DictationJoinTest {
+    @Test fun dropsWhisperLoops() {
+        val x = "we finish the icons and then please make a list of every picture you drew"
+        assertEquals("okay after $x so we can sort them", DictationJoin.dropLoops("okay after $x the $x so we can sort them"))
+        assertEquals("okay after $x so", DictationJoin.dropLoops("okay after $x $x so"))
+        assertEquals("let's do let's do more", DictationJoin.dropLoops("let's do let's do more"))
+        assertEquals("one two three four five six seven", DictationJoin.dropLoops("one two three four five six seven"))
+    }
+
     @Test fun rebuildsRaven575sExample() {
         // The parts as the recognizer sent them, one per pause.
         val parts = listOf("Also I put the", "The What's that gift", "Coupon", "Whatever the free",

@@ -70,7 +70,7 @@ object Whisper {
                 .joinToString(" ").ifEmpty { null }
             val bytes = nativeTranscribe(handle, samples, threads, prompt) ?: run { problem = "Whisper couldn't read this take"; return null }
             problem = null
-            return clean(String(bytes, Charsets.UTF_8)).takeIf { it.isNotEmpty() }
+            return com.herdofhelpers.helperboard.core.DictationJoin.dropLoops(clean(String(bytes, Charsets.UTF_8))).takeIf { it.isNotEmpty() }
         } catch (t: Throwable) {
             problem = "Whisper stopped: ${t.javaClass.simpleName}"
             return null
