@@ -13,6 +13,7 @@ import java.io.File
  * chip was tapped, else how the guess stayed (space, next swipe, typing on, box closed). On the phone only, never in password or private boxes, newest 1,000 swipes. Settings > 8 saves it to a file.
  */
 class SwipeLog(context: Context) {
+    private val build = AppBuild.name(context)
     private val file = File(context.applicationContext.filesDir, "swipe-log.jsonl")
     private var pending: JSONObject? = null
     /** ⌫ removed the guess: the next finished word is the right one. */
@@ -22,7 +23,7 @@ class SwipeLog(context: Context) {
     fun swiped(path: List<Pt>, width: Int, height: Int, layout: String, guess: String, others: List<String>, ms: Long = -1) {
         kept("kept, swiped on")
         pending = JSONObject().apply {
-            put("when", java.time.Instant.now().toString()); put("layout", layout); put("kbW", width); put("kbH", height)
+            put("when", java.time.Instant.now().toString()); put("build", build); put("layout", layout); put("kbW", width); put("kbH", height)
             put("path", JSONArray().apply { path.forEach { put(JSONArray().put(round(it.x)).put(round(it.y))) } })
             put("guess", guess); put("others", JSONArray(others)); if (ms >= 0) put("ms", ms)
         }

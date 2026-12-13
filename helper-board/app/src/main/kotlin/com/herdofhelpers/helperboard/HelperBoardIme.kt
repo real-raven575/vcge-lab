@@ -2178,7 +2178,7 @@ class HelperBoardIme : InputMethodService() {
             startActivity(Intent(this, VaultActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             refreshSuggestions(); return
         }
-        val take = Take(id = takes.newId(), createdAtMs = System.currentTimeMillis(), language = prefs.language)
+        val take = Take(id = takes.newId(), createdAtMs = System.currentTimeMillis(), language = prefs.language, build = AppBuild.name(this))
         val rec = TakeRecorder(this, takes.audio(take.id), prefs.useBluetoothMic)
         if (policy.saveTakes) takes.save(take)
         rec.start()

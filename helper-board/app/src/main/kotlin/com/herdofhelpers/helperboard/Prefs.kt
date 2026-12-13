@@ -341,7 +341,7 @@ class Prefs(context: Context) {
             is Set<*> -> org.json.JSONObject().put("set", org.json.JSONArray(v.map { it.toString() }))
             else -> org.json.JSONObject().put("s", v.toString())
         })
-        o.put("format", "helper-board-settings").put("version", 1).put("settings", values)
+        o.put("format", "helper-board-settings").put("version", 1).put("build", AppBuild.name(app)).put("settings", values)
         if (dictFile.exists()) o.put("dictionary", dictFile.readText())
         return o.toString(1)
     }

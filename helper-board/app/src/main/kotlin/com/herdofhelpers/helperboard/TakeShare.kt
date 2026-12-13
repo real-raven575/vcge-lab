@@ -98,10 +98,11 @@ class TakeShare : ContentProvider() {
     override fun query(uri: Uri, projection: Array<out String>?, s: String?, a: Array<out String>?, o: String?): Cursor? {
         packFor(uri)?.let { bytes ->
             val day = java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd_HHmm"))
+            val b = AppBuild.tag(context!!)
             val name = when (uri.lastPathSegment) {
-                PACK_SETTINGS -> "helper-board-settings-$day.json"
-                PACK_CRASHES -> "helper-board-crashes-$day.txt"
-                else -> "helper-board-swipes-$day.jsonl"
+                PACK_SETTINGS -> "helper-board-settings-${day}_$b.json"
+                PACK_CRASHES -> "helper-board-crashes-${day}_$b.txt"
+                else -> "helper-board-swipes-${day}_$b.jsonl"
             }
             return MatrixCursor(arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)).apply { addRow(arrayOf(name, bytes.size.toLong())) }
         }
@@ -109,7 +110,7 @@ class TakeShare : ContentProvider() {
         val size: Long = if (text) (textFor(uri) ?: return null).size.toLong() else (audioFor(uri) ?: return null).length()
         val t = TakeStore(context ?: return null).load(id)
         return MatrixCursor(arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE))
-            .apply { addRow(arrayOf(fileName(t?.createdAtMs ?: 0L, id, if (text) "txt" else "wav"), size)) }
+            .apply { addRow(arrayOf(fileName(t?.createdAtMs ?: 0L, id, if (text) "txt" else "wav", t?.build ?: ""), size)) }
     }
 
     override fun insert(uri: Uri, values: ContentValues?): Uri? = null
@@ -154,9 +155,11 @@ class TakeShare : ContentProvider() {
             }.joinToString("\n", postfix = "\n")
 
         /** HelperBoard_take_20261208-153900.wav and .txt: the pair sorts together, by when it was said. */
-        fun fileName(createdAtMs: Long, id: String, ext: String): String {
+        fun fileName(createdAtMs: Long, id: String, ext: String, build: String = ""): String {
             val stamp = if (createdAtMs > 0) java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(java.util.Date(createdAtMs)) else id
-            return "HelperBoard_take_$stamp.$ext"
+            // The build that recorded it (12-13): HelperBoard_take_20261213-115642_b123.wav
+            val b = build.substringBefore('-').substringAfterLast('.').takeIf { build.isNotEmpty() }?.let { "_b$it" } ?: ""
+            return "HelperBoard_take_$stamp$b.$ext"
         }
 
         /**
@@ -170,7 +173,7 @@ class TakeShare : ContentProvider() {
             return Intent.createChooser(Intent(Intent.ACTION_SEND_MULTIPLE).apply {
                 type = "*/*"
                 putParcelableArrayListExtra(Intent.EXTRA_STREAM, arrayListOf(wav, txt))
-                putExtra(Intent.EXTRA_SUBJECT, fileName(take.createdAtMs, take.id, "wav").removeSuffix(".wav"))
+                putExtra(Intent.EXTRA_SUBJECT, fileName(take.createdAtMs, take.id, "wav", take.build).removeSuffix(".wav"))
                 putExtra(Intent.EXTRA_TEXT, "What Helper Board heard:\n$words")
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 clipData = android.content.ClipData.newRawUri("take", wav).apply { addItem(android.content.ClipData.Item(txt)) }

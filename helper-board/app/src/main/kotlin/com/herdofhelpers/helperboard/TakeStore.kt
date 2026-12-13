@@ -21,6 +21,8 @@ data class Take(
     var text: String = "",
     var status: String = STATUS_RECORDING,
     var language: String = "en-US",
+    /** The app build that recorded it ("0.1.123-proto"); empty for takes from before 12-13. */
+    val build: String = "",
 ) {
     companion object {
         const val STATUS_RECORDING = "recording"
@@ -44,7 +46,7 @@ class TakeStore(context: Context) {
     fun save(t: Take) {
         val j = JSONObject()
             .put("id", t.id).put("createdAtMs", t.createdAtMs).put("lastTouchedMs", t.lastTouchedMs)
-            .put("kept", t.kept).put("text", t.text).put("status", t.status).put("language", t.language)
+            .put("kept", t.kept).put("text", t.text).put("status", t.status).put("language", t.language).put("build", t.build)
         t.trashedAtMs?.let { j.put("trashedAtMs", it) }
         val tmp = File(dir, "${t.id}.json.tmp")
         tmp.writeText(j.toString())
@@ -62,6 +64,7 @@ class TakeStore(context: Context) {
             text = j.optString("text"),
             status = j.optString("status", Take.STATUS_SAVED),
             language = j.optString("language", "en-US"),
+            build = j.optString("build", ""),
         )
     }.getOrNull()
 
