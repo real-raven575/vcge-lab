@@ -112,9 +112,64 @@ class HelperBoardIme : InputMethodService() {
         when {
             sends -> { ic.finishComposingText(); ic.performEditorAction(action) }
             custom != 0 -> { ic.finishComposingText(); ic.performEditorAction(custom) }
-            else -> { ic.commitText("\n", 1); timedNotice("This box has no Send for the keyboard to press, so holding ⏎ made a new line.") }
+            else -> {
+                ic.finishComposingText()
+                val way = sendWays.getInt(currentInputEditorInfo?.packageName ?: "", -1)
+                if (way in SEND_WAYS.indices) trySend(way, learn = false) else { sendPicking = true; refreshSuggestions() }
+            }
         }
         updateAutoCap(); refresh()
+    }
+
+    /**
+     * Boxes with no Send action (raven575 12-13: the Claude app's chat box). An app's own Send button can't be pressed
+     * by a keyboard directly, but many apps answer a key the way a real keyboard would. Holding ⏎ shows these ways as
+     * chips; the one that sends is remembered for that app and used on the next hold. A tap of ⏎ is never changed.
+     */
+    private var sendPicking = false
+    private val sendWays by lazy { getSharedPreferences("hold_enter_ways", MODE_PRIVATE) }
+    private val SEND_WAYS = listOf("Send action", "Ctrl+⏎", "⏎ key", "Shift+⏎", "Alt+⏎", "⇥ then ⏎")
+
+    private fun trySend(way: Int, learn: Boolean) {
+        val ic = currentInputConnection ?: return
+        val pkg = currentInputEditorInfo?.packageName ?: ""
+        fun boxText() = ic.getExtractedText(android.view.inputmethod.ExtractedTextRequest(), 0)?.text?.toString()
+            ?: ic.getTextBeforeCursor(4000, 0)?.toString()
+        fun key(code: Int, meta: Int = 0) {
+            val t = SystemClock.uptimeMillis()
+            ic.sendKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_DOWN, code, 0, meta))
+            ic.sendKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_UP, code, 0, meta))
+        }
+        val before = boxText()
+        val name = SEND_WAYS[way]
+        when (way) {
+            0 -> ic.performEditorAction(EditorInfo.IME_ACTION_SEND)
+            1 -> key(KeyEvent.KEYCODE_ENTER, KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON)
+            2 -> key(KeyEvent.KEYCODE_ENTER)
+            3 -> key(KeyEvent.KEYCODE_ENTER, KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON)
+            4 -> key(KeyEvent.KEYCODE_ENTER, KeyEvent.META_ALT_ON or KeyEvent.META_ALT_LEFT_ON)
+            5 -> { key(KeyEvent.KEYCODE_TAB); Handler(mainLooper).postDelayed({ key(KeyEvent.KEYCODE_ENTER) }, 150) }
+        }
+        Handler(mainLooper).postDelayed({
+            val same = currentInputConnection === ic
+            val after = if (same) boxText() else null
+            when {
+                same && after != null && before != null && after.length == before.length + 1 -> {
+                    // it typed a new line or a tab instead of sending: take it back
+                    ic.deleteSurroundingText(1, 0)
+                    if (!learn) sendWays.edit().remove(pkg).apply()
+                    timedNotice("$name made a new line here, not a send. Hold ⏎ to try another way.")
+                }
+                !same || after != before -> {
+                    if (learn) { sendWays.edit().putInt(pkg, way).apply(); timedNotice("✓ $name sent it. Holding ⏎ in this app will use it from now on.") }
+                }
+                else -> {
+                    if (!learn) sendWays.edit().remove(pkg).apply()
+                    timedNotice("$name did nothing here. Hold ⏎ to try another way.")
+                }
+            }
+            updateAutoCap(); refreshSuggestions()
+        }, if (way == 5) 550L else 400L)
     }
 
     private fun timedNotice(text: String, ms: Long = 0, tap: (() -> Unit)? = null) {
@@ -349,6 +404,7 @@ class HelperBoardIme : InputMethodService() {
     }
 
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
+        if (!restarting) sendPicking = false
         super.onStartInputView(info, restarting)
         floater.hide()  // the keyboard is back; its own 🎙 key shows the take is still recording
         dict = prefs.loadDictionary()
@@ -818,6 +874,12 @@ class HelperBoardIme : InputMethodService() {
             if (holdLive) row.addView(chip("⏸ Holding words · tap to type them", true) { setHoldLive(false) })
             else if (live != null && !wentHidden && toasts.isEmpty()) row.addView(chip("Tap wave to hold", false) { setHoldLive(true) })
             addSpellChips(row)
+            return
+        }
+        if (sendPicking) {
+            row.addView(chip("Send with:", true) {})
+            SEND_WAYS.forEachIndexed { i, w -> row.addView(chip(w, false) { sendPicking = false; trySend(i, learn = true) }) }
+            row.addView(chip("✕", false) { sendPicking = false; refreshSuggestions() })
             return
         }
         if (policy.isPrivate && !prefs.allowPrivateSaving) {
