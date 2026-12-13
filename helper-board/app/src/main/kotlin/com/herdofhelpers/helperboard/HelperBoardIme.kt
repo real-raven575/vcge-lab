@@ -409,6 +409,8 @@ class HelperBoardIme : InputMethodService() {
     private var recBox: String? = null
     private fun boxId(info: EditorInfo?) = info?.let { "${it.packageName}#${it.fieldId}#${it.inputType}" }
     private fun sameBox() = recBox != null && currentInputConnection != null && boxId(currentInputEditorInfo) == recBox
+    /** Hidden mid-take and the words should wait (the setting says hold, or the box the take began in is gone). */
+    private fun holdWhileHidden() = wentHidden && (!prefs.hiddenTypeLive || !sameBox())
     private val floater by lazy { FloatingRecorder(this, prefs) { stopFromOutside() } }
 
     /** Stop from the floating key or the notification: the take is kept, nothing is typed into whatever box is open. */
@@ -2165,7 +2167,7 @@ class HelperBoardIme : InputMethodService() {
                 .also { it.threshold = com.herdofhelpers.helperboard.core.LaughMarks.threshold(prefs.laughEasy) } to w }
             startRolling(take, liveStartBefore)
             live = LiveTranscriber(tr, takes.audio(take.id), take.language, { text, gapMs, range ->
-                if (holdLive || wentHidden) heldLive.append(if (heldLive.isEmpty()) "" else " ").append(text)
+                if (holdLive || holdWhileHidden()) heldLive.append(if (heldLive.isEmpty()) "" else " ").append(text)
                 else insertDictation(text, liveInsert, gapMs, hold = true) { seam -> rollAt(seam, gapMs) }
                 rollUpTo = range.last + 1
                 // No new words for 2.5 s: snip here and tidy it while you're quiet.
@@ -2413,7 +2415,7 @@ class HelperBoardIme : InputMethodService() {
     private fun rollAt(seam: String, gapMs: Long) {
         val roll = rollFix ?: return
         val audio = rollAudio ?: return
-        if (wentHidden || rolling || gapMs < SNIP_PAUSE_MS || rollUpTo - rollFromByte < ROLL_MIN_BYTES || !seam.startsWith(roll.start)) return
+        if (holdWhileHidden() || rolling || gapMs < SNIP_PAUSE_MS || rollUpTo - rollFromByte < ROLL_MIN_BYTES || !seam.startsWith(roll.start)) return
         val from = rollFromByte; val to = rollUpTo
         val fix = PendingFix(roll.start, seam).also { pendingFixes += it }
         val sentenceEnds = true   // a 2.5 s silence ends the thought; the final read fixes it if not
@@ -2447,7 +2449,7 @@ class HelperBoardIme : InputMethodService() {
     private fun swapIn(fix: PendingFix, text: String, keepEnd: Boolean): Boolean {
         // Floating recorder (keyboard hidden): never touch the box, so the app doesn't scroll back to it while you
         // read elsewhere (raven575 12-13). The words are kept in the Take Vault.
-        if (wentHidden) return false
+        if (holdWhileHidden()) return false
         val ic = currentInputConnection ?: return false
         val now = ic.getTextBeforeCursor(WHOLE, 0)?.toString() ?: return false
         val start = fix.start; val end = fix.end
