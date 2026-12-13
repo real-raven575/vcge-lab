@@ -124,7 +124,10 @@ shot 6-settings-locked
 no_crash
 
 step "8 of 8: What this app can see (never locked) shows the no-internet badge"
-for _ in 1 2 3; do adb shell input swipe 540 1600 540 400 300; sleep 1; done
+# Swipe up inside the real screen (this emulator is small; a fixed 1600 px start was off the screen, run 49061779071).
+read -r SW SH <<<"$(adb shell wm size | tr -d '\r' | grep -o '[0-9]*x[0-9]*' | tail -1 | tr x ' ')"
+echo "screen ${SW}x${SH}"
+for _ in 1 2 3 4; do adb shell input swipe $((SW/2)) $((SH*8/10)) $((SW/2)) $((SH*2/10)) 300; sleep 1; done
 tap "What this app can see"
 sleep 2
 expect "No internet: Helper Launcher cannot go online"
