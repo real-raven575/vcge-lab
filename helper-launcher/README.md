@@ -3,8 +3,8 @@
 *One easy home screen that every Herd helper app plugs into. Never goes online.*
 
 An Android home-screen app from the Herd of Helpers, owned by Team vCGE. This folder holds the **prototype**
-(plan step 2): real enough to install and use as your home screen, not yet the store app.
-Plan: <https://claude.ai/artifact/HkJenbn5ZN5s77dY5YGbDq>
+(plan step 2, plus project tree phase 1): real enough to install and use as your home screen, not yet the store app.
+Plan: <https://claude.ai/artifact/HkJenbn5ZN5s77dY5YGbDq> · Project tree: <https://claude.ai/artifact/Na2D2ZXZpoFJGDJQXdrLTe>
 
 ## What works in this prototype
 
@@ -16,6 +16,9 @@ Plan: <https://claude.ai/artifact/HkJenbn5ZN5s77dY5YGbDq>
 | ▦ All apps: A to Z with letter headings, forgiving search (ignores case and accents; the first letters of each word are enough) | ✅ |
 | 🕐 Big clock, greeting and date at the top | ✅ |
 | 🔒 Settings locked until you hold the lock 2 seconds; locks again after a minute idle or when you leave; touch or mouse note at the top | ✅ |
+| 🔍 **What this app can see**: every permission in plain words, a ✅ No internet badge, and a button to the phone's own switches (project tree step 1.1) | ✅ |
+| ↩️ **Recent changes** with one-tap **Undo** for style, apps across, Easy buttons and home-screen apps; the log only grows, an undo is a new line (step 1.2) | ✅ |
+| 🚪 **Go back to my old home screen**: a button and plain steps in Settings that never lock (step 1.3) | ✅ |
 | 🚫 No internet permission and no "see all apps" permission (CI fails the build if either appears) | ✅ |
 | 📞 Helper Phone, 🪪 Scan a card, ⌨️ Helper Board link, widgets, folders, gestures, Herd art icon | ⏭ later steps |
 
@@ -30,7 +33,7 @@ Plan: <https://claude.ai/artifact/HkJenbn5ZN5s77dY5YGbDq>
 
 ## Folders
 
-- `core/`: the home rules in plain Kotlin (search, pinned layout, Easy choices, settings lock), with tests that run anywhere.
+- `core/`: the home rules in plain Kotlin (search, pinned layout, Easy choices, settings lock, permission lines, change log), with tests that run anywhere.
 - `app/`: the Android home screen. No third-party libraries; it lists apps through Android's own launcher service.
 - `ci/emulator-smoke.sh`: the emulator walk-through CI runs on every change.
 

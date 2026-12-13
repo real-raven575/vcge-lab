@@ -59,11 +59,11 @@ no_crash() {
   fi
 }
 
-step "1 of 7: install"
+step "1 of 8: install"
 adb install -r -g "$APK"
 adb logcat -c; adb logcat -b crash -c || true
 
-step "2 of 7: make Helper Launcher the home app and press Home"
+step "2 of 8: make Helper Launcher the home app and press Home"
 adb shell cmd role add-role-holder android.app.role.HOME "$PKG" 0 || adb shell cmd package set-home-activity "$HOME_ACT"
 sleep 2
 adb shell input keyevent KEYCODE_HOME
@@ -75,14 +75,14 @@ expect "Welcome to Helper Launcher"
 shot 1-welcome
 no_crash
 
-step "3 of 7: choose Full, like a person would"
+step "3 of 8: choose Full, like a person would"
 tap "Full: all my apps"
 sleep 2
 expect "All apps"
 shot 2-full-home
 no_crash
 
-step "4 of 7: open All apps and search"
+step "4 of 8: open All apps and search"
 tap "All apps"
 sleep 2
 expect "Search apps"
@@ -95,25 +95,33 @@ expect "Settings"
 shot 4-search
 no_crash
 
-step "5 of 7: Home closes the drawer"
+step "5 of 8: Home closes the drawer"
 adb shell input keyevent KEYCODE_HOME
 sleep 2
 expect "Good "
 no_crash
 
-step "6 of 7: Easy preview (big buttons)"
+step "6 of 8: Easy preview (big buttons)"
 adb shell am start -W -n "$HOME_ACT" --es previewMode easy
 sleep 2
 expect "Phone"
 shot 5-easy-home
 no_crash
 
-step "7 of 7: Settings open locked"
+step "7 of 8: Settings open locked"
 tap "Settings"
 sleep 2
 expect "Locked: hold here to unlock"
 # raven575's phone showed the mouse note on a touch screen (12-12); a touch screen must get the touch note.
 expect "Touch: tap a setting"
 shot 6-settings-locked
+no_crash
+
+step "8 of 8: What this app can see (never locked) shows the no-internet badge"
+for _ in 1 2 3; do adb shell input swipe 540 1600 540 400 300; sleep 1; done
+tap "What this app can see"
+sleep 2
+expect "No internet: Helper Launcher cannot go online"
+shot 7-permissions
 no_crash
 echo; echo "Smoke test passed."

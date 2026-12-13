@@ -1,6 +1,7 @@
 package com.herdofhelpers.helperlauncher
 
 import android.content.Context
+import com.herdofhelpers.helperlauncher.core.ChangeLog
 import com.herdofhelpers.helperlauncher.core.EasyChoice
 import com.herdofhelpers.helperlauncher.core.EasyChoices
 import com.herdofhelpers.helperlauncher.core.HomeColumns
@@ -31,7 +32,47 @@ class Store(context: Context) {
         get() = EasyChoices.decode(prefs.getString(KEY_EASY, null))
         set(v) { prefs.edit().putString(KEY_EASY, EasyChoices.encode(v)).apply() }
 
+    /** Every settings change, so one tap can put it back (project tree step 1.2). On the phone only. */
+    val log: ChangeLog get() = ChangeLog.decode(prefs.getString(KEY_LOG, null))
+
+    private fun raw(key: String): String = prefs.all[key]?.toString() ?: ""
+
+    private fun setRaw(key: String, value: String) {
+        val e = prefs.edit()
+        when {
+            value.isEmpty() -> e.remove(key)
+            key == KEY_COLUMNS -> e.putInt(key, HomeColumns.clamp(value.toIntOrNull() ?: HomeColumns.DEFAULT))
+            else -> e.putString(key, value)
+        }
+        e.apply()
+    }
+
+    /** Changes one setting and writes it in the log with what it was before. */
+    private fun changeTo(key: String, label: String, value: String) {
+        val before = raw(key)
+        setRaw(key, value)
+        val l = log
+        if (l.record(System.currentTimeMillis(), key, label, before, raw(key)) != null) saveLog(l)
+    }
+
+    /** Puts one logged change back. Returns false when it was already undone. */
+    fun undo(id: Long): Boolean {
+        val l = log
+        val u = l.undo(id, System.currentTimeMillis()) ?: return false
+        setRaw(u.key, u.after)
+        saveLog(l)
+        return true
+    }
+
+    fun changeMode(m: Mode) = changeTo(KEY_MODE, "Home screen style", m.name)
+    fun changeColumns(n: Int) = changeTo(KEY_COLUMNS, "Apps across", HomeColumns.clamp(n).toString())
+    fun changeEasy(v: List<EasyChoice>) = changeTo(KEY_EASY, "Easy home buttons", EasyChoices.encode(v))
+    fun changeHome(v: HomeLayout) = changeTo(KEY_HOME, "Apps on the home screen", v.encode())
+
+    private fun saveLog(l: ChangeLog) { prefs.edit().putString(KEY_LOG, l.encode()).apply() }
+
     private companion object {
+        const val KEY_LOG = "change_log"
         const val KEY_MODE = "mode"
         const val KEY_COLUMNS = "columns"
         const val KEY_HOME = "home"

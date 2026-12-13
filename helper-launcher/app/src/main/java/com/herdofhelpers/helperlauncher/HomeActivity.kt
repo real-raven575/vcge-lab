@@ -272,12 +272,12 @@ class HomeActivity : Activity() {
         menu.menu.add(0, 5, 3, "App info")
         menu.setOnMenuItemClickListener { item ->
             when (item.itemId) {
-                1 -> store.home = store.home.move(app.key, -1)
-                2 -> store.home = store.home.move(app.key, 1)
-                3 -> store.home = store.home.remove(app.key)
+                1 -> store.changeHome(store.home.move(app.key, -1))
+                2 -> store.changeHome(store.home.move(app.key, 1))
+                3 -> store.changeHome(store.home.remove(app.key))
                 4 -> {
                     val before = store.home
-                    store.home = before.add(app.key)
+                    store.changeHome(before.add(app.key))
                     toast(if (store.home == before) "The home screen is full." else "${app.label} is on your home screen.")
                 }
                 5 -> catalog.openAppInfo(app)
