@@ -50,7 +50,12 @@ class TakeShare : ContentProvider() {
             PACK_SETTINGS -> Prefs(c).exportText().toByteArray()
             PACK_SWIPES -> swipesBetween(SwipeLog(c).text(), since, upto).toByteArray()
             // Crash and freeze records (raven575 12-13: a crash on stop could only be read on the phone).
-            PACK_CRASHES -> (CrashLog.history(c).joinToString("\n=====\n").ifEmpty { "(no crashes or freezes recorded)" } + "\n").toByteArray()
+            PACK_CRASHES -> {
+                // Which build made this pack, so old records can be told from new ones (12-13).
+                val build = runCatching { c.packageManager.getPackageInfo(c.packageName, 0).versionName }.getOrNull()
+                ("Pack from build $build at ${java.time.Instant.now()}\n=====\n" +
+                    CrashLog.history(c).joinToString("\n=====\n").ifEmpty { "(no crashes or freezes recorded)" } + "\n").toByteArray()
+            }
             else -> null
         }
     }

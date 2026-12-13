@@ -278,6 +278,7 @@ class HelperBoardIme : InputMethodService() {
      * Removed animations in the phone's settings get the still picture.
      */
     private val buddyArt = HashMap<String, android.graphics.drawable.Drawable>()
+    private val buddyFailed = HashSet<String>()
     private fun buddyChip(part: String, said: String): TextView {
         val calm = android.provider.Settings.Global.getFloat(contentResolver,
             android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
@@ -294,7 +295,10 @@ class HelperBoardIme : InputMethodService() {
             }
         } catch (e: Exception) {
             buddyArt.remove(name)
-            CrashLog.addToHistory(this, "Buddy picture $name failed: " + android.util.Log.getStackTraceString(e).take(1500))
+            // Once per picture per run, with the build and time, so a repeat can't push real crashes out of the log.
+            if (buddyFailed.add(name)) CrashLog.addToHistory(this, "Buddy picture $name failed (build " +
+                runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() + ", " +
+                java.time.Instant.now() + "): " + android.util.Log.getStackTraceString(e).take(1500))
             null
         }
         if (d != null) {
