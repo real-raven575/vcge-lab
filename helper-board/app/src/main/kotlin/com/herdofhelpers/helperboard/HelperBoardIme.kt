@@ -260,6 +260,29 @@ class HelperBoardIme : InputMethodService() {
     }
 
     /**
+     * A small pill showing a looping Keycap Buddy animation (Creative HQ-0495 final): "reading_glass" while Whisper
+     * re-reads, "listen_ears_glow" while recording. The drawable is kept, so redrawing the strip doesn't restart it.
+     * Removed animations in the phone's settings get the still picture.
+     */
+    private val buddyArt = HashMap<String, android.graphics.drawable.Drawable>()
+    private fun buddyChip(part: String, said: String): TextView {
+        val calm = android.provider.Settings.Global.getFloat(contentResolver,
+            android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+        val theme = if (KeyLook.palette(this, prefs).dark) "dark" else "light"
+        val name = if (calm) "ic_kb_${part}_v3_still_$theme" else "avd_kb_${part}_v3_$theme"
+        val c = chip("", false) {}
+        c.contentDescription = said
+        @Suppress("DiscouragedApi")
+        val id = resources.getIdentifier(name, "drawable", packageName)
+        val d = buddyArt[name] ?: (if (id != 0) getDrawable(id) else null)?.also { buddyArt[name] = it }
+        if (d != null) {
+            c.setCompoundDrawablesRelativeWithIntrinsicBounds(d, null, null, null); c.compoundDrawablePadding = 0
+            if (d is android.graphics.drawable.Animatable && !d.isRunning) d.start()
+        } else c.text = if (part == "reading_glass") "📖" else "👂"
+        return c
+    }
+
+    /**
      * Creative's Keycap Buddy art for a note, the FINAL set raven575 approved (HQ-0495 final v3.1, 20:23 UTC 12-12):
      * 📖 the magnifier loops while Whisper re-reads; ✅ the crayon check A (real crayon frames) plays once, then a
      * redraw shows its still; 🚫 the no-text icon. Removed animations in the phone's settings always get the stills.
@@ -856,7 +879,8 @@ class HelperBoardIme : InputMethodService() {
         addToastChip(row)
         // Working notes (re-reading, finishing) are a small icon pill; word guesses stay beside them (option B).
         val working = notice == WHISPER_READING || notice == FINISHING
-        if (working) row.addView(chip(notice!!, false) {})
+        if (working && notice == WHISPER_READING) row.addView(buddyChip("reading_glass", "Re-reading your words"))
+        else if (working) row.addView(chip(notice!!, false) {})
         else notice?.let { row.addView(chip(it, false) { val tap = noticeTap; notice = null; noticeTap = null; refreshSuggestions(); tap?.invoke() }); addSpellChips(row); return }
         if (recorder != null) {
             // The flowing wave shows you being heard; the strip stays the same view while you talk, so it never
@@ -866,13 +890,15 @@ class HelperBoardIme : InputMethodService() {
             (wave.parent as? ViewGroup)?.removeView(wave)
             val strip = (row.parent as? View)?.width ?: resources.displayMetrics.widthPixels
             // No "Live · tap 🎙 to stop" chip any more (raven575 12-12): the 🎙 key's own timer says it is recording.
-            val wide = if (toasts.isEmpty() && !holdLive) 0.8f else 0.4f
-            // Tap the wave to hold the words while you scroll the app (raven575 12-12: each new part scrolled the
-            // page back down to the box). Tap again, or stop, to type them all at once.
+            // One fixed layout while recording so nothing jumps (raven575 12-13): listening Buddy, a smaller wave,
+            // then the pause chip. Pause = words you say are kept back instead of typed, so the app stops scrolling
+            // to the box while you read; tap again (or stop) to type them all at once.
+            row.addView(buddyChip("listen_ears_glow", "Listening"), 0)
             wave.setOnClickListener { if (live != null && !wentHidden) setHoldLive(!holdLive) }
-            row.addView(wave, LinearLayout.LayoutParams((strip * wide).toInt(), KeyLook.dp(this, 28)))
-            if (holdLive) row.addView(chip("⏸ Holding words · tap to type them", true) { setHoldLive(false) })
-            else if (live != null && !wentHidden && toasts.isEmpty()) row.addView(chip("Tap wave to hold", false) { setHoldLive(true) })
+            row.addView(wave, LinearLayout.LayoutParams((strip * 0.3f).toInt(), KeyLook.dp(this, 28)))
+            if (live != null && !wentHidden) row.addView(
+                if (holdLive) chip("▶ Type held words", true) { setHoldLive(false) }
+                else chip("⏸ Pause typing", false) { setHoldLive(true) })
             addSpellChips(row)
             return
         }
