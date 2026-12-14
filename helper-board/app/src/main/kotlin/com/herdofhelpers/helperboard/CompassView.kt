@@ -47,7 +47,17 @@ class CompassView(context: Context) : View(context) {
         visibility = VISIBLE; invalidate()
     }
 
-    fun hide() { options = emptyList(); onTap = null; visibility = GONE }
+    /** INVISIBLE, not GONE, so it keeps the keyboard's size and show() can fit the ring inside it. */
+    fun hide() { options = emptyList(); onTap = null; visibility = INVISIBLE }
+
+    /**
+     * Asks for no room of its own, like InkTrail: the frame is sized by the keys, then stretches the ring over them.
+     * Asking for the full height pushed the keyboard to the top of the screen while a ring was open (raven575 12-14).
+     */
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        fun size(spec: Int) = if (MeasureSpec.getMode(spec) == MeasureSpec.EXACTLY) MeasureSpec.getSize(spec) else 0
+        setMeasuredDimension(size(widthMeasureSpec), size(heightMeasureSpec))
+    }
 
     /** The choice the finger points at, measured from where the ring opened. */
     fun pickAt(x: Float, y: Float): Int? = CompassRing.pick(options.size, (x - anchorX) / unit, (y - anchorY) / unit, scale)

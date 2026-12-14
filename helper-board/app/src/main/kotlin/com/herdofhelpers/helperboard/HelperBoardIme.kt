@@ -528,7 +528,7 @@ class HelperBoardIme : InputMethodService() {
         altBar = bar
         frame.addView(bar, FrameLayout.LayoutParams(0, 0))
         // Hold lists as a compass ring (raven575 picked Creative's option B, 03:05 UTC 12-14).
-        val ring = CompassView(this).apply { visibility = View.GONE; elevation = KeyLook.dp(this@HelperBoardIme, 10).toFloat() }
+        val ring = CompassView(this).apply { visibility = View.INVISIBLE; elevation = KeyLook.dp(this@HelperBoardIme, 10).toFloat() }
         compass = ring
         frame.addView(ring, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         // The swipe trail sits on top of everything and never takes touches.
