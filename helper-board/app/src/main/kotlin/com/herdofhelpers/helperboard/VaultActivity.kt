@@ -548,6 +548,7 @@ class VaultActivity : Activity() {
             fin.addView(smallButton((if (st.finish == k) "✓ " else "") + name, st.finish == k) { saveAnd(st.copy(finish = k)) })
         page.addView(fin)
         toggle("Dials follow my keyboard colours (off = Herd colours)", st.followTheme) { saveAnd(st.copy(followTheme = it)) }
+        toggle("Colour-blind ring (open = white ring, locked = grey)", st.cbRing) { saveAnd(st.copy(cbRing = it)) }
     }
 
     // ---------- 🎙 Recording key look (HQ-0478 v7, raven575 card "Clean, with Advanced" 21:45 UTC 12-10) ----------
@@ -725,12 +726,13 @@ class VaultActivity : Activity() {
         }
         cell.addView(TextView(this).apply { text = s; textSize = 12f; setTextColor(pal.text); gravity = Gravity.CENTER; maxLines = 2
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO })
-        val num = TextView(this).apply { textSize = 15f; setTypeface(typeface, Typeface.BOLD); setTextColor(pal.text); gravity = Gravity.CENTER
+        // v4.4: the number lives under the dial in big type (22 dp compact, 30 dp large); tap ✎ to type one
+        val num = TextView(this).apply { textSize = if (max - min > 0 && (max - min) / step <= 100.5f) 22f else 26f; setTypeface(typeface, Typeface.BOLD); setTextColor(pal.text); gravity = Gravity.CENTER
             minHeight = dp(40); minWidth = dp(72); contentDescription = "Type a number for $s" }
-        val dial = DialView(this, min, max, step, value.coerceIn(min, max), unit, pal, value) { v -> num.text = fmt(v); set(v) }
+        val dial = DialView(this, min, max, step, value.coerceIn(min, max), unit, pal, value) { v -> num.text = fmt(v) + " ✎"; set(v) }
         dial.contentDescription = s
         dial.onLock = { o -> dialOpened(dial, o) }
-        num.text = fmt(dial.value)
+        num.text = fmt(dial.value) + " ✎"
         num.setOnClickListener {
             val box = EditText(this).apply {
                 setText(if (step >= 1f) Math.round(dial.value).toString() else "%.2f".format(dial.value)); setSelectAllOnFocus(true)
@@ -806,7 +808,7 @@ class VaultActivity : Activity() {
         val mouse = im?.inputDeviceIds?.any { id -> im.getInputDevice(id)?.let { !it.isVirtual && it.supportsSource(android.view.InputDevice.SOURCE_MOUSE) } == true } == true
         val touch = packageManager.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)
         val lines = ArrayList<String>()
-        if (touch || !mouse) lines += "✋ Touch: press and HOLD a dial's middle 🔒 until the gold ring fills to unlock it. Turn the outer ring for big moves, the inner ring for fine ones. Open, hold on the scale to jump there."
+        if (touch || !mouse) lines += "✋ Touch: press and HOLD a dial's middle 🔒 until the gold ring fills to unlock it. Most dials have one knob: one turn covers everything. Fine-tuning dials add an inner ring for small moves. Open, hold on the scale to jump there."
         if (mouse) lines += "🖱 Mouse: hold the middle to unlock. Drag round the outer ring = big moves, inner ring = fine. Wheel = 1 step (Shift = 10)."
         lines += "Tap a dial's number to type one. Hold the middle 🔓 again to lock it."
         page.addView(TextView(this).apply {
