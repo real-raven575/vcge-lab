@@ -501,6 +501,7 @@ class VaultActivity : Activity() {
     private fun typingSection() {
         section("✍ Typing help", "Autocorrect ${onOff(prefs.autocorrect)} · swipe ${onOff(prefs.swipeTyping)}")
         toggle("Autocorrect: fix clear slips when I press space (⌫ undoes it)", prefs.autocorrect) { prefs.autocorrect = it }
+        toggle("Emoji ideas: typing, swiping or saying an emoji's name (\"thumbs up\", \"happy\") offers it in the strip; tap it to swap the words for the emoji", prefs.emojiSuggest) { prefs.emojiSuggest = it }
         toggle("Offer a missed space (\"fora\" → \"for a\")", prefs.offerMissedSpace) { prefs.offerMissedSpace = it }
         toggle("Swipe typing (slide across the letters)", prefs.swipeTyping) { prefs.swipeTyping = it }
         toggle("⌫ after a swipe deletes the whole word (off = one letter)", prefs.swipeBackspaceWord) { prefs.swipeBackspaceWord = it }

@@ -1082,7 +1082,7 @@ class HelperBoardIme : InputMethodService() {
             // The typed best guess comes first (lit), then the other choices; tapping one swaps it in.
             if (swipeAlternatives.isNotEmpty()) row.addView(chip("✓ $swiped", true) { if (logSwipes()) swipeLog.tappedGuess(); lastSwiped = null; swipeAlternatives = emptyList(); refreshSuggestions() })
             swipeAlternatives.forEachIndexed { i, alt -> row.addView(chip(alt, false) { replaceSwiped(swiped, alt, i + 1) }) }
-            if (swipeAlternatives.isNotEmpty()) return
+            if (swipeAlternatives.isNotEmpty()) { addEmojiChips(row, textBefore(120)); return }
         }
         val before = textBefore(120)
         val word = PersonalDictionary.currentWord(before)
@@ -1091,6 +1091,7 @@ class HelperBoardIme : InputMethodService() {
             learnPair(before)
             addTakeChip(row)
             addPasteChip(row)
+            addEmojiChips(row, before)
             // Likely next words before you type (raven575 12-09): yours first, then everyday ones.
             if (!policy.isPrivate && wordsLang == "en" && (before.isEmpty() || before.last().isWhitespace()))
                 for (g in nextWords.guess(prevWord, max = 4)) {
@@ -1126,6 +1127,7 @@ class HelperBoardIme : InputMethodService() {
                 val (fix, picks, unknown) = found
                 if (wantFix) fixReady = word to fix
                 fix?.let { row.addView(chip("→ $it", true) { replaceCurrentWord(word, it) }) }
+                addEmojiChips(row, before)
                 for (s in picks) row.addView(chip(s, false) { replaceCurrentWord(word, s) })
                 if (unknown) row.addView(chip("＋ save \"$word\"", false) {
                     dict.approve(word); prefs.saveDictionary(dict); refreshSuggestions()
@@ -2400,6 +2402,23 @@ class HelperBoardIme : InputMethodService() {
         ic.beginBatchEdit(); ic.deleteSurroundingText(1, 0); ic.commitText("$out ", 1); ic.endBatchEdit()
         forgetWord()
         return true   // the space after it is the keyboard's too, so "?!" still joins up
+    }
+
+    /**
+     * Emoji whose name was just typed, swiped or spoken (raven575 12-14): a tap swaps those words for the emoji.
+     * English names only, never in private boxes.
+     */
+    private fun addEmojiChips(row: LinearLayout, before: String) {
+        if (!prefs.emojiSuggest || wordsLang != "en" || policy.isPrivate) return
+        for (h in EmojiBook.forText(before)) row.addView(chip(h.emoji, false) {
+            val ic = currentInputConnection ?: return@chip
+            // Only if the text is still what the chip was made for.
+            if (ic.getTextBeforeCursor(before.length, 0)?.toString() != before) { refreshSuggestions(); return@chip }
+            ic.beginBatchEdit(); ic.deleteSurroundingText(h.replaceLen, 0); ic.commitText(h.emoji + " ", 1); ic.endBatchEdit()
+            prefs.recentEmoji = Layouts.rememberEmoji(prefs.recentEmoji, h.emoji, EmojiBook.MAX_RECENT)
+            lastSwiped = null; swipeAlternatives = emptyList(); typed.setLength(0); autoSpace = true
+            updateAutoCap(); refresh(); refreshSuggestions()
+        })
     }
 
     private fun replaceCurrentWord(word: String, with: String) {

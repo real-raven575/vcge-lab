@@ -197,6 +197,10 @@ class Prefs(context: Context) {
 
     /** Live voice: words appear while you talk (offline), instead of after you stop. */
     /** Keyboard hidden mid-take: keep typing words into the same box as you talk (true), or hold them until you stop. */
+    /** Offer an emoji in the strip when its name is typed, swiped or spoken (raven575 22:37 UTC 12-14). */
+    var emojiSuggest: Boolean
+        get() = sp.getBoolean("emojiSuggest", true)
+        set(v) = sp.edit().putBoolean("emojiSuggest", v).apply()
     /** ⏎ (tap or hold) that sends waits until the voice clean-up has finished (raven575 16:19 UTC 12-14). */
     var finishVoiceBeforeSend: Boolean
         get() = sp.getBoolean("finishVoiceBeforeSend", true)

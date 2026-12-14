@@ -11,6 +11,9 @@ data class EmojiInfo(val char: String, val name: String, val tags: List<String>,
     fun nameMatches(query: String) = name.lowercase().split(' ').any { it.startsWith(query.lowercase().trim()) }
 }
 
+/** An emoji to offer, and how many characters before the cursor it replaces. */
+data class EmojiHit(val emoji: String, val replaceLen: Int)
+
 enum class EmojiGroup(val icon: String, val label: String) {
     FEELINGS("😀", "Feelings"), PEOPLE("👋", "People"), ANIMALS("🐘", "Animals"), FOOD("🍕", "Food"),
     PLACES("🚗", "Places"), THINGS("💡", "Things"), SYMBOLS("❤️", "Symbols"),
@@ -360,6 +363,46 @@ object EmojiBook {
         if (query.isBlank()) return emptyList()
         val hits = ALL.filter { it.matches(query) }
         return hits.filter { it.nameMatches(query) } + hits.filterNot { it.nameMatches(query) }
+    }
+
+    /** Small words inside names ("tears of joy") that must never bring up an emoji on their own. */
+    private val SKIP = setOf("a", "an", "the", "of", "on", "in", "to", "and", "with", "for", "over", "at", "by", "up",
+        "down", "off", "out", "big", "two", "face", "hand", "mouth", "eyes", "no", "ok")
+
+    /**
+     * Emoji to offer for the words just before the cursor (raven575 12-14: typed, swiped or spoken). [before] is the
+     * text before the cursor, ending in the word or with one space after it. A whole name of up to four words
+     * ("thumbs up") comes first, then one word that is a name, part of a name, or a search word ("happy").
+     * [EmojiHit.replaceLen] is how many characters before the cursor the emoji takes the place of.
+     */
+    fun forText(before: String, max: Int = 2): List<EmojiHit> {
+        val gap = before.length - before.trimEnd(' ').length
+        if (gap > 1) return emptyList()
+        val body = before.dropLast(gap)
+        // The last few words, each with where it starts.
+        val words = ArrayList<Pair<String, Int>>()
+        var end = body.length
+        while (words.size < 4 && end > 0 && body[end - 1].isLetter()) {
+            var start = end
+            while (start > 0 && (body[start - 1].isLetter() || body[start - 1] == '\'')) start--
+            words.add(0, body.substring(start, end).lowercase() to start)
+            if (start == 0 || body[start - 1] != ' ') break
+            end = start - 1
+        }
+        if (words.isEmpty()) return emptyList()
+        val hits = LinkedHashMap<String, EmojiHit>()
+        fun add(e: EmojiInfo, from: Int) { if (hits.size < max) hits.putIfAbsent(e.char, EmojiHit(e.char, before.length - from)) }
+        for (n in words.size downTo 2) {
+            val phrase = words.takeLast(n).joinToString(" ") { it.first }
+            ALL.filter { it.name.lowercase() == phrase }.forEach { add(it, words[words.size - n].second) }
+        }
+        val (w, from) = words.last()
+        if (w.length >= 3 && w !in SKIP) {
+            ALL.filter { it.name.lowercase() == w }.forEach { add(it, from) }
+            ALL.filter { e -> e.name.lowercase().split(' ').any { it == w } }.forEach { add(it, from) }
+            ALL.filter { e -> e.tags.any { it.lowercase() == w } }.forEach { add(it, from) }
+        }
+        return hits.values.toList()
     }
 
     const val MIN_RECENT = 4

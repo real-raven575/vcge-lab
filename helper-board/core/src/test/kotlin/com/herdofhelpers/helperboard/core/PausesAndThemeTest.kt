@@ -98,6 +98,17 @@ class EmojiTest {
         assertEquals(listOf(KeyKind.ENTER, KeyKind.BACKSPACE), rows.first().map { it.kind })
     }
 
+    @Test fun emojiOfferedForTheWordsJustTyped() {
+        assertEquals(EmojiHit("👍", 9), EmojiBook.forText("great thumbs up").first(), "a whole name, typed")
+        assertEquals(EmojiHit("👍", 10), EmojiBook.forText("great thumbs up ").first(), "after a space (swiped or spoken)")
+        assertEquals("🐘", EmojiBook.forText("an elephant").first().emoji)
+        val happy = EmojiBook.forText("so happy ")
+        assertTrue(happy.size == 2 && happy.all { it.replaceLen == 6 }, "a search word, at most two")
+        assertTrue(EmojiBook.forText("the").isEmpty() && EmojiBook.forText("tears of").isEmpty(), "small words never")
+        assertTrue(EmojiBook.forText("happ").isEmpty(), "a part of a word never")
+        assertTrue(EmojiBook.forText("happy  ").isEmpty() && EmojiBook.forText("happy.").isEmpty() && EmojiBook.forText("").isEmpty())
+    }
+
     @Test fun searchFindsEmojiByNameOrFeeling() {
         assertEquals("🐘", EmojiBook.search("elephant").first().char)
         val happy = EmojiBook.search("happy").map { it.char }
