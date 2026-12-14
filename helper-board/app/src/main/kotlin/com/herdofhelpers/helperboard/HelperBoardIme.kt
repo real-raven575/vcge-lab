@@ -969,6 +969,17 @@ class HelperBoardIme : InputMethodService() {
             pick("⏸ Pause music", now == 0, { prefs.recMusic = 0 })
             pick("🔉 Lower music", now == 1, { prefs.recMusic = 1 })
             pick("🎵 Keep music playing", now == 2, { prefs.recMusic = 2 })
+            // Which mic: headset and wired choices only show while one is connected.
+            val mic = prefs.recMic
+            fun micPick(choice: Int) = row.addView(chip((if (mic == choice) "✓ " else "") + MicChoice.label(choice), mic == choice) {
+                prefs.recMic = choice; micPicking = false
+                timedNotice("🎙 ${MicChoice.label(choice)} from the next recording" +
+                    (if (choice == MicChoice.BLUETOOTH_MIC) " (music pauses: a headset mic puts the headset in call mode)" else ""), 6000)
+                refreshSuggestions()
+            })
+            micPick(MicChoice.AUTO); micPick(MicChoice.PHONE)
+            if (mic == MicChoice.BLUETOOTH_MIC || MicChoice.has(this, MicChoice.BLUETOOTH)) micPick(MicChoice.BLUETOOTH_MIC)
+            if (mic == MicChoice.WIRED_MIC || MicChoice.has(this, MicChoice.WIRED)) micPick(MicChoice.WIRED_MIC)
             row.addView(chip("⚙", false) { micPicking = false; refreshSuggestions()
                 startActivity(Intent(this, VaultActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     .putExtra(VaultActivity.EXTRA_OPEN, VaultActivity.TAKE_VAULT)) })
@@ -2197,7 +2208,7 @@ class HelperBoardIme : InputMethodService() {
             refreshSuggestions(); return
         }
         val take = Take(id = takes.newId(), createdAtMs = System.currentTimeMillis(), language = prefs.language, build = AppBuild.name(this))
-        val rec = TakeRecorder(this, takes.audio(take.id), prefs.useBluetoothMic, prefs.recMusic)
+        val rec = TakeRecorder(this, takes.audio(take.id), prefs.useBluetoothMic, prefs.recMusic, prefs.recMic)
         if (policy.saveTakes) takes.save(take)
         rec.start()
         rec.error?.let { notice = "🎙 $it"; render(); return }

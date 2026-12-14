@@ -253,6 +253,11 @@ class Prefs(context: Context) {
         get() = sp.getInt("recMusic", 0)
         set(v) = sp.edit().putInt("recMusic", v).apply()
 
+    /** 0 auto, 1 phone, 2 Bluetooth headset, 3 wired or USB (MicChoice). */
+    var recMic: Int
+        get() = sp.getInt("recMic", 0)
+        set(v) = sp.edit().putInt("recMic", v).apply()
+
     var useBluetoothMic: Boolean
         get() = sp.getBoolean("useBluetoothMic", true)
         set(v) = sp.edit().putBoolean("useBluetoothMic", v).apply()

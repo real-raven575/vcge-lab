@@ -390,7 +390,11 @@ class VaultActivity : Activity() {
         text("Pause gives the clearest recording. Lower or Keep playing use the phone's own mic, because a Bluetooth " +
             "headset's mic switches the headset into call mode and the music sounds like an old phone call. How a " +
             "headset splits its sound between music and mic is set by Bluetooth itself, not by apps.")
-        toggle("Use Bluetooth mic (car, headset) when music is paused", prefs.useBluetoothMic) { prefs.useBluetoothMic = it }
+        choice("Which mic (also: hold 🎙)", (0..3).map { MicChoice.label(it) to it }, prefs.recMic) { prefs.recMic = it; build() }
+        text("Phone mic or a wired/USB mic: music keeps full quality in your headset. Headset mic: the headset " +
+            "switches to call mode, so music pauses while you talk. If the mic you picked isn't connected, the phone mic is used.")
+        if (prefs.recMic == MicChoice.AUTO)
+            toggle("Auto: use Bluetooth mic (car, headset) when music is paused", prefs.useBluetoothMic) { prefs.useBluetoothMic = it }
     }
 
     private fun takeCard(t: Take, inTrash: Boolean) {

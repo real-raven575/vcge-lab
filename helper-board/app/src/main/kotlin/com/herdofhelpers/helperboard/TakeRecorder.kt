@@ -23,9 +23,16 @@ import java.io.RandomAccessFile
  * While recording it holds "transient exclusive" audio focus and lets go cleanly afterwards, which should stop music
  * apps from treating the end of a voice message as a cue to start playing (tester T5; needs a real car test).
  */
-class TakeRecorder(private val context: Context, private val file: File, useBluetoothMic: Boolean, private val music: Int = 0) {
-    // Keeping music playing needs the phone's mic: a headset mic switches the headset to call mode (raven575 12-14).
-    private val useBluetoothMic = useBluetoothMic && music == 0
+class TakeRecorder(
+    private val context: Context, private val file: File, useBluetoothMic: Boolean, music: Int = 0,
+    /** Which mic: 0 auto, 1 phone, 2 Bluetooth headset, 3 wired or USB (Prefs.recMic). */
+    private val mic: Int = 0,
+) {
+    // A Bluetooth headset mic switches the headset to call mode, so music would sound like an old phone call:
+    // picking that mic always pauses the music (raven575 12-14).
+    private val music = if (mic == 2) 0 else music
+    // Auto keeps the old rule: Bluetooth only when music is paused and the Settings switch allows it.
+    private val useBluetoothMic = mic == 2 || (mic == 0 && useBluetoothMic && this.music == 0)
     @Volatile private var running = false
     private var thread: Thread? = null
     private var focus: AudioFocusRequest? = null
@@ -57,8 +64,12 @@ class TakeRecorder(private val context: Context, private val file: File, useBlue
 
     private fun chooseMic(record: AudioRecord) {
         val inputs = audioManager.getDevices(AudioManager.GET_DEVICES_INPUTS)
-        val wanted = if (useBluetoothMic) inputs.firstOrNull { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO }
-        else inputs.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_MIC }
+        val wanted = when {
+            useBluetoothMic -> inputs.firstOrNull { it.type in MicChoice.BLUETOOTH }
+            mic == 3 -> inputs.firstOrNull { it.type in MicChoice.WIRED }
+                ?: inputs.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_MIC }
+            else -> inputs.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_MIC }
+        }
         if (wanted != null) record.preferredDevice = wanted
         // A Bluetooth headset or car only sends its mic once it is the call ("communication") device.
         if (useBluetoothMic && wanted != null && Build.VERSION.SDK_INT >= 31) {
