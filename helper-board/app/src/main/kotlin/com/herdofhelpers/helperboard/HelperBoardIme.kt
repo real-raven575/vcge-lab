@@ -96,7 +96,7 @@ class HelperBoardIme : InputMethodService() {
     private var noticeTap: (() -> Unit)? = null
 
     /** Short notes; the newest leads the suggestion strip and leaves on its own after a few seconds (raven575 12-09, 12-12). */
-    private class Toast(val text: String, val tap: (() -> Unit)?) { var view: View? = null; var folded = false; var played = false; var art: android.graphics.drawable.Drawable? = null }
+    private class Toast(val text: String, val tap: (() -> Unit)?) { var view: View? = null; var folded = false; var played = false; var art: android.graphics.drawable.Drawable? = null; var animEnd = 0L }
     private val toasts = ArrayList<Toast>()
     private var toastBox: LinearLayout? = null
 
@@ -213,6 +213,21 @@ class HelperBoardIme : InputMethodService() {
 
     private val FOLD_MS = 4000L
 
+    /**
+     * The crayon check after a Whisper re-read. While talking, re-reads come every few seconds and the check kept
+     * restarting (raven575 03:19 UTC 12-14), so: never while one is still showing, and at most once per [CHECK_GAP_MS]
+     * for as-you-go re-reads. The last re-read after stopping always gets one unless a check is already up.
+     */
+    private var lastCheckAt = 0L
+    private val CHECK_GAP_MS = 10_000L
+    private fun checkNotice(secs: String, ms: Long, final: Boolean) {
+        val now = SystemClock.uptimeMillis()
+        if (toasts.any { it.text.startsWith("✅") }) return
+        if (!final && now - lastCheckAt < CHECK_GAP_MS) return
+        lastCheckAt = now
+        timedNotice("✅ ${secs}s", ms)
+    }
+
     /** How long a note's animation runs (frame animations only), 0 if it has none. */
     private fun artLength(t: Toast): Long {
         val id = noticeArt(t) ?: return 0L
@@ -270,7 +285,13 @@ class HelperBoardIme : InputMethodService() {
         if (d != null) {
             c.setCompoundDrawablesRelativeWithIntrinsicBounds(d, null, null, null)
             c.compoundDrawablePadding = if (shown.isEmpty()) 0 else KeyLook.dp(this, 4)
-            if (d is android.graphics.drawable.Animatable && !t.played) { t.played = true; c.post { d.start() } }
+            if (d is android.graphics.drawable.Animatable && !t.played) {
+                t.played = true; t.animEnd = SystemClock.uptimeMillis() + artLength(t); c.post { d.start() }
+            } else if (d is android.graphics.drawable.Animatable && SystemClock.uptimeMillis() < t.animEnd) {
+                // The strip was redrawn mid-play: the old chip let go of the picture and froze it on a frame
+                // (raven575 03:19 UTC 12-14). Hide and show it once the new chip is up, so it carries on from there.
+                c.post { d.setVisible(false, false); d.setVisible(true, false) }
+            }
         }
         t.view = c
         row.addView(c)
@@ -2585,7 +2606,7 @@ class HelperBoardIme : InputMethodService() {
                 liveStartBefore = liveStartBefore?.let { moved(it) }
                 for (p in pendingFixes) { p.start = moved(p.start); p.end = moved(p.end) }
                 forgetWord()
-                timedNotice("✅ ${secs}s", 2500)
+                checkNotice(secs, 2500, final = true)
                 updateAutoCap(); refresh()
             }
         }, "helper-board-whisper-fix").start()
@@ -2638,7 +2659,7 @@ class HelperBoardIme : InputMethodService() {
                     if (currentInputConnection?.getTextBeforeCursor(WHOLE, 0)?.toString() == fix.end) heldMark = null
                     rollWords.append(if (rollWords.isEmpty()) "" else " ").append(text)
                     rollFromByte = to; roll.start = fix.end   // the next re-read starts after these words
-                    timedNotice("✅ ${secs}s", 2000)
+                    checkNotice(secs, 2000, final = false)
                 } else if (rollFix === roll) stopRolling()  // the words changed under it: leave them, and stop re-reading
                 afterRoll?.let { afterRoll = null; it() }
             }
