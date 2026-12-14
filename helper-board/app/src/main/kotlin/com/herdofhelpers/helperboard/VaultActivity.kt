@@ -674,6 +674,7 @@ class VaultActivity : Activity() {
         choice("When the keyboard hides", names.mapIndexed { i, n -> n to i }, prefs.floatingRecorder) { prefs.floatingRecorder = it }
         toggle("Show the voice wave beside Buddy while recording", prefs.recWave) { prefs.recWave = it }
         toggle("Keep typing my words into the box while the keyboard is hidden", prefs.hiddenTypeLive) { prefs.hiddenTypeLive = it }
+        toggle("⏎ waits for my words to finish before sending (stops the recording, cleans up, then sends)", prefs.finishVoiceBeforeSend) { prefs.finishVoiceBeforeSend = it }
         if (prefs.floatingRecorder > 0) {
             text((if (float) "✅" else "⬜") + " Floating key: " + (if (float) "allowed" else "needs \"Display over other apps\""))
             if (!float) button("Allow the floating key") {

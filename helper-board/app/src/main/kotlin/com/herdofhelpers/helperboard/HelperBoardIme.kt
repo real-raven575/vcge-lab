@@ -108,6 +108,7 @@ class HelperBoardIme : InputMethodService() {
      */
     private fun holdEnter() {
         val ic = currentInputConnection ?: return
+        if (sendAfterVoice { holdEnter() }) return
         val action = (currentInputEditorInfo?.imeOptions ?: 0) and EditorInfo.IME_MASK_ACTION
         val custom = currentInputEditorInfo?.actionId ?: 0
         val sends = action in listOf(EditorInfo.IME_ACTION_SEND, EditorInfo.IME_ACTION_GO, EditorInfo.IME_ACTION_DONE,
@@ -1829,7 +1830,8 @@ class HelperBoardIme : InputMethodService() {
                 val action = currentInputEditorInfo?.imeOptions?.and(EditorInfo.IME_MASK_ACTION) ?: EditorInfo.IME_ACTION_NONE
                 val multiLine = ((currentInputEditorInfo?.inputType ?: 0) and EditorInfo.TYPE_TEXT_FLAG_MULTI_LINE) != 0
                 if (!multiLine && action != EditorInfo.IME_ACTION_NONE && action != EditorInfo.IME_ACTION_UNSPECIFIED) {
-                    ic.performEditorAction(action)
+                    if (!sendAfterVoice { currentInputConnection?.finishComposingText(); currentInputConnection?.performEditorAction(action) })
+                        ic.performEditorAction(action)
                 } else sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER)
                 updateAutoCap(); refresh()
             }
@@ -2178,6 +2180,33 @@ class HelperBoardIme : InputMethodService() {
 
     /** When a key or chip was last pressed: a cursor move long after that was you tapping into the text. */
     private var lastKeyAt = 0L
+
+    /**
+     * raven575 16:19 UTC 12-14: a send while you talk sent the phone's rough words. When ⏎ would send and voice is still
+     * recording or being cleaned up, this stops the recording, waits for the clean-up (Whisper) to finish, then runs
+     * [send]. Typing another key, leaving the box, or 60 s passing cancels the wait (60 s sends anyway). False = no
+     * wait needed, send now. Setting: "⏎ waits for my words to finish before sending" (on by default).
+     */
+    private var waitingSend: (() -> Unit)? = null
+    private fun voiceBusy() = recorder != null || rolling || notice == FINISHING || notice == WHISPER_READING || pendingFixes.isNotEmpty()
+    private fun sendAfterVoice(send: () -> Unit): Boolean {
+        if (!prefs.finishVoiceBeforeSend || waitingSend != null || !voiceBusy()) return false
+        val ic = currentInputConnection; val keyAt = lastKeyAt; val began = SystemClock.uptimeMillis()
+        waitingSend = send
+        if (recorder != null) stopRecording(insert = true)
+        timedNotice("✍ Finishing your words, then sending…", 4000)
+        val check = object : Runnable { override fun run() {
+            if (waitingSend !== send) return
+            if (currentInputConnection !== ic || lastKeyAt != keyAt) { waitingSend = null; timedNotice("Send cancelled: you typed on.", 3000); return }
+            val waited = SystemClock.uptimeMillis() - began
+            if (voiceBusy() && waited < 60_000L) { main.postDelayed(this, 150); return }
+            waitingSend = null
+            if (waited >= 60_000L) timedNotice("Sent before the clean-up finished (it took over a minute).", 5000)
+            send(); updateAutoCap(); refresh()
+        } }
+        main.postDelayed(check, 300)
+        return true
+    }
 
     /**
      * Words the keyboard changed (autocorrect) or guessed (swipe), with what else it could have been, newest last.

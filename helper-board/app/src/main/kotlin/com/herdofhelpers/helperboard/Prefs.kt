@@ -197,6 +197,11 @@ class Prefs(context: Context) {
 
     /** Live voice: words appear while you talk (offline), instead of after you stop. */
     /** Keyboard hidden mid-take: keep typing words into the same box as you talk (true), or hold them until you stop. */
+    /** ⏎ (tap or hold) that sends waits until the voice clean-up has finished (raven575 16:19 UTC 12-14). */
+    var finishVoiceBeforeSend: Boolean
+        get() = sp.getBoolean("finishVoiceBeforeSend", true)
+        set(v) = sp.edit().putBoolean("finishVoiceBeforeSend", v).apply()
+
     var hiddenTypeLive: Boolean
         get() = sp.getBoolean("hiddenTypeLive", true)
         set(v) = sp.edit().putBoolean("hiddenTypeLive", v).apply()
