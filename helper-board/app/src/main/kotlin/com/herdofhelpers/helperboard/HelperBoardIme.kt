@@ -118,7 +118,15 @@ class HelperBoardIme : InputMethodService() {
             else -> {
                 ic.finishComposingText()
                 val way = sendWays.getInt(currentInputEditorInfo?.packageName ?: "", -1)
-                if (way in SEND_WAYS.indices) trySend(way, learn = false) else { sendPicking = true; refreshSuggestions() }
+                when {
+                    way in SEND_WAYS.indices -> trySend(way, learn = false)
+                    // Every way was tried here and none sent (raven575 card 05:43 UTC 12-14: remember it, stop asking).
+                    way == NO_SEND && SendHelper.isOn -> trySend(HELPER_WAY, learn = false)
+                    way == NO_SEND -> timedNotice("This app ignores keyboard sends: tap its own Send button. (Tap here to try the ways again.)", 5000) {
+                        sendWays.edit().remove(currentInputEditorInfo?.packageName ?: "").remove("failed." + (currentInputEditorInfo?.packageName ?: "")).apply()
+                    }
+                    else -> { sendPicking = true; refreshSuggestions() }
+                }
             }
         }
         updateAutoCap(); refresh()
@@ -132,7 +140,22 @@ class HelperBoardIme : InputMethodService() {
     private var sendPicking = false
     /** Hold 🎙: the music-while-you-talk choices are showing in the strip. */
     private val sendWays by lazy { getSharedPreferences("hold_enter_ways", MODE_PRIVATE) }
-    private val SEND_WAYS = listOf("Send action", "Ctrl+⏎", "⏎ key", "Shift+⏎", "Alt+⏎", "⇥ then ⏎")
+    private val NO_SEND = -2
+    /** A way failed while picking; once all have failed, the app is marked [NO_SEND]. */
+    private fun sendWayFailed(pkg: String, way: Int) {
+        val failed = (sendWays.getStringSet("failed.$pkg", emptySet()) ?: emptySet()) + way.toString()
+        val e = sendWays.edit().putStringSet("failed.$pkg", failed)
+        if ((0 until HELPER_WAY).all { it.toString() in failed }) {
+            e.putInt(pkg, NO_SEND)
+            e.apply()
+            timedNotice("None of the ways send in this app. Holding ⏎ here will just remind you to tap its Send button.", 6000)
+            return
+        }
+        e.apply()
+    }
+    private val SEND_WAYS = listOf("Send action", "Ctrl+⏎", "⏎ key", "Shift+⏎", "Alt+⏎", "⇥ then ⏎", "🖐 Tap Send (helper)")
+    /** The optional Accessibility helper (SendHelper) taps the app's own Send button. raven575 05:44 UTC 12-14. */
+    private val HELPER_WAY = 6
 
     private fun trySend(way: Int, learn: Boolean) {
         val ic = currentInputConnection ?: return
@@ -153,6 +176,17 @@ class HelperBoardIme : InputMethodService() {
             3 -> key(KeyEvent.KEYCODE_ENTER, KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON)
             4 -> key(KeyEvent.KEYCODE_ENTER, KeyEvent.META_ALT_ON or KeyEvent.META_ALT_LEFT_ON)
             5 -> { key(KeyEvent.KEYCODE_TAB); Handler(mainLooper).postDelayed({ key(KeyEvent.KEYCODE_ENTER) }, 150) }
+            HELPER_WAY -> if (!SendHelper.isOn) {
+                // Off: open Android's Accessibility page so it can be turned on there (it is never turned on for you).
+                timedNotice("🖐 Turn on \"Helper Board: hold ⏎ to Send\" in Accessibility, then hold ⏎ again.", 8000)
+                runCatching { startActivity(android.content.Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                return
+            } else if (!SendHelper.tapSend(pkg)) {
+                if (!learn) sendWays.edit().remove(pkg).apply()
+                timedNotice("🖐 The helper found no Send button here.", 5000)
+                return
+            }
         }
         Handler(mainLooper).postDelayed({
             val same = currentInputConnection === ic
@@ -163,13 +197,15 @@ class HelperBoardIme : InputMethodService() {
                     ic.deleteSurroundingText(1, 0)
                     if (!learn) sendWays.edit().remove(pkg).apply()
                     timedNotice("$name made a new line here, not a send. Hold ⏎ to try another way.")
+                    if (learn) sendWayFailed(pkg, way)
                 }
                 !same || after != before -> {
-                    if (learn) { sendWays.edit().putInt(pkg, way).apply(); timedNotice("✓ $name sent it. Holding ⏎ in this app will use it from now on.") }
+                    if (learn) { sendWays.edit().putInt(pkg, way).remove("failed.$pkg").apply(); timedNotice("✓ $name sent it. Holding ⏎ in this app will use it from now on.") }
                 }
                 else -> {
                     if (!learn) sendWays.edit().remove(pkg).apply()
                     timedNotice("$name did nothing here. Hold ⏎ to try another way.")
+                    if (learn) sendWayFailed(pkg, way)
                 }
             }
             updateAutoCap(); refreshSuggestions()
