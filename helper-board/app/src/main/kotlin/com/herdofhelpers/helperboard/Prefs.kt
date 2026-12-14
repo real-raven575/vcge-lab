@@ -245,6 +245,14 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putBoolean("keyPreview", v).apply()
 
     /** Which microphone voice typing uses: phone or Bluetooth (tester T5). */
+    /**
+     * Music while you talk (raven575 12-14): 0 pause it (best sound), 1 lower it, 2 keep it playing. With 1 and 2 the
+     * phone's own mic is used, because a Bluetooth headset's mic turns its music into call sound ("tin can").
+     */
+    var recMusic: Int
+        get() = sp.getInt("recMusic", 0)
+        set(v) = sp.edit().putInt("recMusic", v).apply()
+
     var useBluetoothMic: Boolean
         get() = sp.getBoolean("useBluetoothMic", true)
         set(v) = sp.edit().putBoolean("useBluetoothMic", v).apply()

@@ -386,7 +386,11 @@ class VaultActivity : Activity() {
             "Full notice: MODEL-NOTICE.txt in the app.")
         text("Words are read by Whisper (OpenAI) running in whisper.cpp, both MIT, on this phone only. " +
             "English takes are re-read as a whole when you stop; Spanish takes use the phone's own engine.")
-        toggle("Use Bluetooth mic (car, headset)", prefs.useBluetoothMic) { prefs.useBluetoothMic = it }
+        choice("Music while I talk (also: hold 🎙)", listOf("⏸ Pause it" to 0, "🔉 Lower it" to 1, "🎵 Keep it playing" to 2), prefs.recMusic) { prefs.recMusic = it; build() }
+        text("Pause gives the clearest recording. Lower or Keep playing use the phone's own mic, because a Bluetooth " +
+            "headset's mic switches the headset into call mode and the music sounds like an old phone call. How a " +
+            "headset splits its sound between music and mic is set by Bluetooth itself, not by apps.")
+        toggle("Use Bluetooth mic (car, headset) when music is paused", prefs.useBluetoothMic) { prefs.useBluetoothMic = it }
     }
 
     private fun takeCard(t: Take, inTrash: Boolean) {

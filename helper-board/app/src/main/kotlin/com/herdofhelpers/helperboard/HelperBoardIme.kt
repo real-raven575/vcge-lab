@@ -127,6 +127,8 @@ class HelperBoardIme : InputMethodService() {
      * chips; the one that sends is remembered for that app and used on the next hold. A tap of ⏎ is never changed.
      */
     private var sendPicking = false
+    /** Hold 🎙: the music-while-you-talk choices are showing in the strip. */
+    private var micPicking = false
     private val sendWays by lazy { getSharedPreferences("hold_enter_ways", MODE_PRIVATE) }
     private val SEND_WAYS = listOf("Send action", "Ctrl+⏎", "⏎ key", "Shift+⏎", "Alt+⏎", "⇥ then ⏎")
 
@@ -471,7 +473,7 @@ class HelperBoardIme : InputMethodService() {
     }
 
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
-        if (!restarting) sendPicking = false
+        if (!restarting) { sendPicking = false; micPicking = false }
         super.onStartInputView(info, restarting)
         floater.hide()  // the keyboard is back; its own 🎙 key shows the take is still recording
         if (recorder == null && deferBox != null) {
@@ -957,6 +959,20 @@ class HelperBoardIme : InputMethodService() {
                 if (holdLive) chip("▶ Type held words", true) { setHoldLive(false) }
                 else chip("⏸ Pause typing", false) { setHoldLive(true) })
             addSpellChips(row)
+            return
+        }
+        if (micPicking) {
+            val now = prefs.recMusic
+            fun pick(label: String, on: Boolean, set: () -> Unit) = row.addView(chip((if (on) "✓ " else "") + label, on) {
+                set(); micPicking = false; timedNotice("🎙 ${label} from the next recording", 5000); refreshSuggestions()
+            })
+            pick("⏸ Pause music", now == 0, { prefs.recMusic = 0 })
+            pick("🔉 Lower music", now == 1, { prefs.recMusic = 1 })
+            pick("🎵 Keep music playing", now == 2, { prefs.recMusic = 2 })
+            row.addView(chip("⚙", false) { micPicking = false; refreshSuggestions()
+                startActivity(Intent(this, VaultActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    .putExtra(VaultActivity.EXTRA_OPEN, VaultActivity.TAKE_VAULT)) })
+            row.addView(chip("✕", false) { micPicking = false; refreshSuggestions() })
             return
         }
         if (sendPicking) {
@@ -1578,6 +1594,8 @@ class HelperBoardIme : InputMethodService() {
                 // Hold ⏎ to press the box's own Send (raven575 01:12 UTC 12-12: no reaching up for the app's send button,
                 // or waiting for a note that covers it). A box with no Send of its own gets a new line, as before (v2.2).
                 KeyKind.ENTER -> { holdEnter(); buzz(tv); true }
+                // Hold 🎙 for recording choices (raven575 12-14). A fanned-out picker is being designed with Creative.
+                KeyKind.MIC -> { micPicking = !micPicking; sendPicking = false; refreshSuggestions(); buzz(tv); true }
                 KeyKind.CHAR, KeyKind.MULTI -> {
                     val upper = shift.state != Shift.OFF
                     val options = if (k.kind == KeyKind.MULTI) k.items ?: prefs.multiKeyItems else Alternates.forKey(k.label, upper, k.hold)
@@ -2179,7 +2197,7 @@ class HelperBoardIme : InputMethodService() {
             refreshSuggestions(); return
         }
         val take = Take(id = takes.newId(), createdAtMs = System.currentTimeMillis(), language = prefs.language, build = AppBuild.name(this))
-        val rec = TakeRecorder(this, takes.audio(take.id), prefs.useBluetoothMic)
+        val rec = TakeRecorder(this, takes.audio(take.id), prefs.useBluetoothMic, prefs.recMusic)
         if (policy.saveTakes) takes.save(take)
         rec.start()
         rec.error?.let { notice = "🎙 $it"; render(); return }

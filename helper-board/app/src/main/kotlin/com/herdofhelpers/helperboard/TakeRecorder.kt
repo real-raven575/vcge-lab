@@ -23,7 +23,9 @@ import java.io.RandomAccessFile
  * While recording it holds "transient exclusive" audio focus and lets go cleanly afterwards, which should stop music
  * apps from treating the end of a voice message as a cue to start playing (tester T5; needs a real car test).
  */
-class TakeRecorder(private val context: Context, private val file: File, private val useBluetoothMic: Boolean) {
+class TakeRecorder(private val context: Context, private val file: File, useBluetoothMic: Boolean, private val music: Int = 0) {
+    // Keeping music playing needs the phone's mic: a headset mic switches the headset to call mode (raven575 12-14).
+    private val useBluetoothMic = useBluetoothMic && music == 0
     @Volatile private var running = false
     private var thread: Thread? = null
     private var focus: AudioFocusRequest? = null
@@ -46,7 +48,7 @@ class TakeRecorder(private val context: Context, private val file: File, private
             record.release(); error = "The microphone could not start."; return
         }
         chooseMic(record)
-        requestFocus()
+        if (music != 2) requestFocus()
 
         running = true
         record.startRecording()
@@ -69,7 +71,7 @@ class TakeRecorder(private val context: Context, private val file: File, private
         val attrs = AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_ASSISTANT)
             .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
-        val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
+        val req = AudioFocusRequest.Builder(if (music == 1) AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK else AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
             .setAudioAttributes(attrs)
             .setOnAudioFocusChangeListener { }
             .build()
