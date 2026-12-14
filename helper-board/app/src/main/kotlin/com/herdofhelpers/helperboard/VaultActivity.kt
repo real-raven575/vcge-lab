@@ -130,6 +130,7 @@ class VaultActivity : Activity() {
         watchTakes()
         takes.applyRetention(prefs)
         if (intent.hasExtra(EXTRA_OPEN)) savedScroll = null  // a link to a part wins over the old spot
+        touchedCard = null  // coming back: the saved spot below, not a tapped part
         build()
         // Back from sharing or saving a file: the page, the list and the right side return to exactly where you were
         // (raven575 12-12: it came back at the top of the part every time you exported).
@@ -261,7 +262,7 @@ class VaultActivity : Activity() {
                 while (v != null && v !== root) { y += v.top; v = v.parent as? View }
                 sv.scrollTo(0, y)
             }
-        }
+        } else touchedCard?.let { scrollToCard(it) }
     }
 
     /**
@@ -1123,16 +1124,29 @@ class VaultActivity : Activity() {
         }
     }
 
-    /**
-     * Redraws the page and puts the page, the list and the right side back where they were scrolled
-     * (raven575 12-14: Keep/Skip in My words jumped to the top every time).
-     */
-    private fun rebuildHere() {
-        val at = Triple((root.parent as? ScrollView)?.scrollY ?: 0, listPane?.scrollY ?: 0, detailPane?.scrollY ?: 0)
-        build()
+    /** Any redraw after a tap reloads at the top of the part (card) that was tapped in (raven575 22:42 UTC 12-14). */
+    private fun rebuildHere() = build()
+
+    /** The part (card) the last touch landed in; a redraw after that tap opens at its top. Cleared on return to the page. */
+    private var touchedCard: String? = null
+
+    override fun dispatchTouchEvent(e: android.view.MotionEvent): Boolean {
+        if (e.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
+            val r = android.graphics.Rect()
+            touchedCard = cards.lastOrNull { c -> c.view.isShown && c.view.getGlobalVisibleRect(r) && r.contains(e.rawX.toInt(), e.rawY.toInt()) }?.key
+        }
+        return super.dispatchTouchEvent(e)
+    }
+
+    /** After a redraw: the tapped part's top, on the right side (wide screen) or on the page (phone). */
+    private fun scrollToCard(key: String) {
+        val card = cards.firstOrNull { it.key == key }?.view ?: return
         root.post {
-            (root.parent as? ScrollView)?.scrollTo(0, at.first)
-            listPane?.scrollTo(0, at.second); detailPane?.scrollTo(0, at.third)
+            val pane = detailPane
+            val sv = root.parent as? ScrollView
+            fun top(inside: View): Int { var y = 0; var v: View? = card; while (v != null && v !== inside) { y += v.top; v = v.parent as? View }; return y }
+            if (pane != null) { pane.scrollTo(0, top(pane)); split?.let { sv?.scrollTo(0, it.top) } }
+            else if (sv != null) sv.scrollTo(0, top(root))
         }
     }
 
