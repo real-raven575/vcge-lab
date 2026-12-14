@@ -2184,9 +2184,10 @@ class HelperBoardIme : InputMethodService() {
     /**
      * raven575 16:19 UTC 12-14: a send while you talk sent the phone's rough words. When ⏎ would send and voice is still
      * recording or being cleaned up, this stops the recording, waits for the clean-up (Whisper) to finish, then runs
-     * [send]. Typing another key, leaving the box, or 60 s passing cancels the wait (60 s sends anyway). False = no
+     * [send]. Typing another key, leaving the box, or 40 s passing ends the wait (40 s sends anyway; raven575 16:41 UTC 12-14: longest seen ~28 s). False = no
      * wait needed, send now. Setting: "⏎ waits for my words to finish before sending" (on by default).
      */
+    private val SEND_WAIT_MS = 40_000L
     private var waitingSend: (() -> Unit)? = null
     private fun voiceBusy() = recorder != null || rolling || notice == FINISHING || notice == WHISPER_READING || pendingFixes.isNotEmpty()
     private fun sendAfterVoice(send: () -> Unit): Boolean {
@@ -2199,9 +2200,9 @@ class HelperBoardIme : InputMethodService() {
             if (waitingSend !== send) return
             if (currentInputConnection !== ic || lastKeyAt != keyAt) { waitingSend = null; timedNotice("Send cancelled: you typed on.", 3000); return }
             val waited = SystemClock.uptimeMillis() - began
-            if (voiceBusy() && waited < 60_000L) { main.postDelayed(this, 150); return }
+            if (voiceBusy() && waited < SEND_WAIT_MS) { main.postDelayed(this, 150); return }
             waitingSend = null
-            if (waited >= 60_000L) timedNotice("Sent before the clean-up finished (it took over a minute).", 5000)
+            if (waited >= SEND_WAIT_MS) timedNotice("Sent before the clean-up finished (it took over 40 s).", 5000)
             send(); updateAutoCap(); refresh()
         } }
         main.postDelayed(check, 300)
