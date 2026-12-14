@@ -168,6 +168,11 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("coderKeys", false)
         set(v) = sp.edit().putBoolean("coderKeys", v).apply()
     /** Small marks in key corners showing what a hold types (! over 1, ( over 9...). */
+    /** Hold lists open as a compass ring (on) or the older straight list (off). */
+    var holdCompass: Boolean
+        get() = sp.getBoolean("holdCompass", true)
+        set(v) = sp.edit().putBoolean("holdCompass", v).apply()
+
     var holdHints: Boolean
         get() = sp.getBoolean("holdHints", true)
         set(v) = sp.edit().putBoolean("holdHints", v).apply()

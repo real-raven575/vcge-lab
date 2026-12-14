@@ -55,6 +55,9 @@ class HelperBoardIme : InputMethodService() {
     private var frameView: FrameLayout? = null
     private var spaceView: View? = null
     private var altBar: LinearLayout? = null
+    private var compass: CompassView? = null
+    /** Where the finger last touched a key (screen px), so a hold's compass ring opens under it. */
+    private var touchRawX = 0f; private var touchRawY = 0f
     private var trail: InkTrail? = null
     private var altOptions: List<String> = emptyList()
     private var altPicked = 0
@@ -128,7 +131,6 @@ class HelperBoardIme : InputMethodService() {
      */
     private var sendPicking = false
     /** Hold 🎙: the music-while-you-talk choices are showing in the strip. */
-    private var micPicking = false
     private val sendWays by lazy { getSharedPreferences("hold_enter_ways", MODE_PRIVATE) }
     private val SEND_WAYS = listOf("Send action", "Ctrl+⏎", "⏎ key", "Shift+⏎", "Alt+⏎", "⇥ then ⏎")
 
@@ -463,6 +465,10 @@ class HelperBoardIme : InputMethodService() {
         }
         altBar = bar
         frame.addView(bar, FrameLayout.LayoutParams(0, 0))
+        // Hold lists as a compass ring (raven575 picked Creative's option B, 03:05 UTC 12-14).
+        val ring = CompassView(this).apply { visibility = View.GONE; elevation = KeyLook.dp(this@HelperBoardIme, 10).toFloat() }
+        compass = ring
+        frame.addView(ring, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         // The swipe trail sits on top of everything and never takes touches.
         val inkLine = InkTrail(this)
         trail = inkLine
@@ -473,7 +479,7 @@ class HelperBoardIme : InputMethodService() {
     }
 
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
-        if (!restarting) { sendPicking = false; micPicking = false }
+        if (!restarting) { sendPicking = false }
         super.onStartInputView(info, restarting)
         floater.hide()  // the keyboard is back; its own 🎙 key shows the take is still recording
         if (recorder == null && deferBox != null) {
@@ -892,6 +898,29 @@ class HelperBoardIme : InputMethodService() {
         hidePreview(); showAlternates(tv, actions.keys.toList(), p); altActions = actions; buzz(tv)
     }
 
+    /**
+     * Hold 🎙 (raven575 02:28 + 02:32 UTC 12-14): music while you talk, which mic, and ⚙ to the recording settings.
+     * ✓ marks the current choices. Headset and wired mics are offered only while one is connected.
+     */
+    private fun showMicMenu(tv: View, p: com.herdofhelpers.helperboard.core.HerdPalette) {
+        val actions = LinkedHashMap<String, () -> Unit>()
+        fun music(label: String, v: Int) { actions[(if (prefs.recMusic == v) "✓" else "") + label] = {
+            prefs.recMusic = v; timedNotice("🎙 Music: $label from the next recording", 5000) } }
+        fun mic(v: Int) { val l = MicChoice.label(v).substringBefore(' ') + if (v == MicChoice.AUTO) " auto" else " mic"
+            actions[(if (prefs.recMic == v) "✓" else "") + l] = {
+            prefs.recMic = v
+            timedNotice("🎙 ${MicChoice.label(v)} from the next recording" +
+                (if (v == MicChoice.BLUETOOTH_MIC) " (music pauses: a headset mic puts the headset in call mode)" else ""), 6000) } }
+        actions["⚙"] = { startActivity(Intent(this, VaultActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            .putExtra(VaultActivity.EXTRA_OPEN, VaultActivity.TAKE_VAULT)) }
+        music("⏸ pause", 0); music("🔉 lower", 1); music("🎵 keep", 2)
+        mic(MicChoice.PHONE)
+        if (prefs.recMic == MicChoice.BLUETOOTH_MIC || MicChoice.has(this, MicChoice.BLUETOOTH)) mic(MicChoice.BLUETOOTH_MIC)
+        if (prefs.recMic == MicChoice.WIRED_MIC || MicChoice.has(this, MicChoice.WIRED)) mic(MicChoice.WIRED_MIC)
+        mic(MicChoice.AUTO)
+        hidePreview(); showAlternates(tv, actions.keys.toList(), p); altActions = actions; buzz(tv)
+    }
+
     private fun suggestionBar(): View {
         val bar = suggestionBarInner()
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -959,31 +988,6 @@ class HelperBoardIme : InputMethodService() {
                 if (holdLive) chip("▶ Type held words", true) { setHoldLive(false) }
                 else chip("⏸ Pause typing", false) { setHoldLive(true) })
             addSpellChips(row)
-            return
-        }
-        if (micPicking) {
-            val now = prefs.recMusic
-            fun pick(label: String, on: Boolean, set: () -> Unit) = row.addView(chip((if (on) "✓ " else "") + label, on) {
-                set(); micPicking = false; timedNotice("🎙 ${label} from the next recording", 5000); refreshSuggestions()
-            })
-            pick("⏸ Pause music", now == 0, { prefs.recMusic = 0 })
-            pick("🔉 Lower music", now == 1, { prefs.recMusic = 1 })
-            pick("🎵 Keep music playing", now == 2, { prefs.recMusic = 2 })
-            // Which mic: headset and wired choices only show while one is connected.
-            val mic = prefs.recMic
-            fun micPick(choice: Int) = row.addView(chip((if (mic == choice) "✓ " else "") + MicChoice.label(choice), mic == choice) {
-                prefs.recMic = choice; micPicking = false
-                timedNotice("🎙 ${MicChoice.label(choice)} from the next recording" +
-                    (if (choice == MicChoice.BLUETOOTH_MIC) " (music pauses: a headset mic puts the headset in call mode)" else ""), 6000)
-                refreshSuggestions()
-            })
-            micPick(MicChoice.AUTO); micPick(MicChoice.PHONE)
-            if (mic == MicChoice.BLUETOOTH_MIC || MicChoice.has(this, MicChoice.BLUETOOTH)) micPick(MicChoice.BLUETOOTH_MIC)
-            if (mic == MicChoice.WIRED_MIC || MicChoice.has(this, MicChoice.WIRED)) micPick(MicChoice.WIRED_MIC)
-            row.addView(chip("⚙", false) { micPicking = false; refreshSuggestions()
-                startActivity(Intent(this, VaultActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    .putExtra(VaultActivity.EXTRA_OPEN, VaultActivity.TAKE_VAULT)) })
-            row.addView(chip("✕", false) { micPicking = false; refreshSuggestions() })
             return
         }
         if (sendPicking) {
@@ -1516,6 +1520,9 @@ class HelperBoardIme : InputMethodService() {
         val canSwipe = k.kind == KeyKind.CHAR && prefs.swipeTyping && emojiQuery == null && mode == Mode.ABC &&
             !(policy.isPrivate && !prefs.allowPrivateSaving)
         tv.setOnTouchListener { v, e ->
+            if (altOptions.isEmpty() && (e.actionMasked == MotionEvent.ACTION_DOWN || e.actionMasked == MotionEvent.ACTION_MOVE)) {
+                val here = IntArray(2); v.getLocationOnScreen(here); touchRawX = here[0] + e.x; touchRawY = here[1] + e.y
+            }
             // After a hold, the choices bar is open: slide along it, lift to type the one under your finger.
             // A tap on ✦ opened the list: tap a choice in it, or touch any key to close it without typing.
             if (altOptions.isNotEmpty() && altTapMode) {
@@ -1605,8 +1612,8 @@ class HelperBoardIme : InputMethodService() {
                 // Hold ⏎ to press the box's own Send (raven575 01:12 UTC 12-12: no reaching up for the app's send button,
                 // or waiting for a note that covers it). A box with no Send of its own gets a new line, as before (v2.2).
                 KeyKind.ENTER -> { holdEnter(); buzz(tv); true }
-                // Hold 🎙 for recording choices (raven575 12-14). A fanned-out picker is being designed with Creative.
-                KeyKind.MIC -> { micPicking = !micPicking; sendPicking = false; refreshSuggestions(); buzz(tv); true }
+                // Hold 🎙 for recording choices (raven575 12-14): music, which mic, ⚙.
+                KeyKind.MIC -> { showMicMenu(tv, p); true }
                 KeyKind.CHAR, KeyKind.MULTI -> {
                     val upper = shift.state != Shift.OFF
                     val options = if (k.kind == KeyKind.MULTI) k.items ?: prefs.multiKeyItems else Alternates.forKey(k.label, upper, k.hold)
@@ -1816,6 +1823,9 @@ class HelperBoardIme : InputMethodService() {
         val k = IntArray(2); key.getLocationInWindow(k)
         val f = IntArray(2); ((altBar?.parent as? View) ?: key).getLocationInWindow(f)
         val frameW = (altBar?.parent as? View)?.width ?: 0
+        if (prefs.holdCompass && options0.size >= 2 && com.herdofhelpers.helperboard.core.CompassRing.fits(options0.size)) {
+            showCompass(key, options0, p); return
+        }
         val options = if (k[0] - f[0] + key.width / 2 > frameW / 2) com.herdofhelpers.helperboard.core.Alternates.mirrorPairs(options0) else options0
         if (options.size > GRID_FROM) showAlternatesGrid(key, options, p) else showAlternatesRow(key, options, p)
     }
@@ -1919,7 +1929,35 @@ class HelperBoardIme : InputMethodService() {
         highlightAlternate(p)
     }
 
+    /**
+     * Compass ring: the same 8 directions on every key (1st up, 2nd up-right, 3rd up-left, ...). Slide that way and
+     * lift; lifting in the small circle under your thumb cancels. Opened by a tap (✦): tap a slice.
+     */
+    private fun showCompass(key: View, options: List<String>, p: com.herdofhelpers.helperboard.core.HerdPalette) {
+        val ring = compass ?: return
+        val loc = IntArray(2); ring.getLocationOnScreen(loc)
+        val k = IntArray(2); key.getLocationOnScreen(k)
+        // Held: open under the finger. Tapped (✦ sets tap mode just after this): open over the key's centre.
+        val fx = if (touchRawX in k[0].toFloat()..(k[0] + key.width).toFloat()) touchRawX else k[0] + key.width / 2f
+        val fy = if (touchRawY in k[1].toFloat()..(k[1] + key.height).toFloat()) touchRawY else k[1] + key.height / 2f
+        altBar?.visibility = View.GONE
+        altCells = emptyList()
+        altOptions = options
+        altPicked = -1
+        ring.show(options, key.height.toFloat(), fx - loc[0], fy - loc[1], p)
+        ring.onTap = null
+        main.post {
+            if (altTapMode && altOptions === options) ring.onTap = { i -> if (i == null) hideAlternates() else { altPicked = i; commitAlternate() } }
+        }
+    }
+
     private fun pickAlternate(rawX: Float, rawY: Float) {
+        compass?.takeIf { it.visibility == View.VISIBLE }?.let { ring ->
+            val loc = IntArray(2); ring.getLocationOnScreen(loc)
+            val i = ring.pickAt(rawX - loc[0], rawY - loc[1]) ?: -1
+            if (i != altPicked) { altPicked = i; ring.lit = i.takeIf { it >= 0 }; if (i >= 0) buzz(ring) }
+            return
+        }
         if (altOptions.isEmpty() || altCells.isEmpty()) return
         // The choice whose box is nearest the finger, across and up or down (grids have several rows).
         val loc = IntArray(2)
@@ -1961,7 +1999,7 @@ class HelperBoardIme : InputMethodService() {
         main.post { rerenderKeysIfShiftChanged() }
     }
 
-    private fun hideAlternates() { altOptions = emptyList(); altActions = null; altTapMode = false; altBar?.visibility = View.GONE }
+    private fun hideAlternates() { altOptions = emptyList(); altActions = null; altTapMode = false; altBar?.visibility = View.GONE; compass?.hide() }
     /** When the open list is the page menu: what each choice does, instead of typing it. */
     private var altActions: Map<String, () -> Unit>? = null
 
