@@ -508,8 +508,7 @@ class VaultActivity : Activity() {
         toggle("After a swipe, a tapped letter starts a new word (adds a space first)", prefs.swipeSpaceBeforeLetter) { prefs.swipeSpaceBeforeLetter = it }
         toggle("Show the swipe ink line", prefs.swipeTrail) { prefs.swipeTrail = it }
         val taught = prefs.swipeTaught
-        text("Swipe picks the most common word that fits. When you tap a different word, it learns that for next time. Learned: ${taught.size}.")
-        if (taught.isNotEmpty()) button("Forget learned swipe picks") { prefs.swipeTaught = emptyMap(); build() }
+        text("Swipe picks the most common word that fits. When you tap a different word, it learns that for next time. Learned: ${taught.size} (listed in 📖 My words, where you can remove them).")
         if (prefs.swipeOffset != Pt(0f, 0f)) button("Forget where my thumb lands") { prefs.swipeOffset = Pt(0f, 0f); build() }
         text("Next-word guesses learn which word you type after which, on this phone only, never in private boxes.")
         if (prefs.nextWords.isNotEmpty()) button("Forget my next-word guesses") {
@@ -1111,6 +1110,32 @@ class VaultActivity : Activity() {
         }
     }
 
+    /**
+     * A word button that removes after a second tap ("🗑 Remove?"), so one stray tap can't delete. The page redraws
+     * where it was.
+     */
+    private fun removable(label: String, remove: () -> Unit): Button {
+        var armed = false
+        return smallButton(label) {}.also { b ->
+            b.setOnClickListener {
+                if (!armed) { armed = true; b.text = "🗑 Remove \"$label\"?" } else { remove(); rebuildHere() }
+            }
+        }
+    }
+
+    /**
+     * Redraws the page and puts the page, the list and the right side back where they were scrolled
+     * (raven575 12-14: Keep/Skip in My words jumped to the top every time).
+     */
+    private fun rebuildHere() {
+        val at = Triple((root.parent as? ScrollView)?.scrollY ?: 0, listPane?.scrollY ?: 0, detailPane?.scrollY ?: 0)
+        build()
+        root.post {
+            (root.parent as? ScrollView)?.scrollTo(0, at.first)
+            listPane?.scrollTo(0, at.second); detailPane?.scrollTo(0, at.third)
+        }
+    }
+
     private fun dictionarySection() {
         val d = prefs.loadDictionary()
         val taught = com.herdofhelpers.helperboard.core.SpellOnce.parse(prefs.spellOnce).size
@@ -1124,15 +1149,27 @@ class VaultActivity : Activity() {
                 val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
                 row.addView(TextView(this).apply { text = w; textSize = 16f; setTextColor(pal.text) },
                     LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-                row.addView(smallButton("✓ Keep") { d.approve(w); prefs.saveDictionary(d); build() })
-                row.addView(smallButton("✕ Skip") { d.reject(w); prefs.saveDictionary(d); build() })
+                row.addView(smallButton("✓ Keep") { d.approve(w); prefs.saveDictionary(d); rebuildHere() })
+                row.addView(smallButton("✕ Skip") { d.reject(w); prefs.saveDictionary(d); rebuildHere() })
                 page.addView(row)
             }
-            button("✕ Skip all") { d.pending.toList().forEach { d.reject(it) }; prefs.saveDictionary(d); build() }
+            button("✕ Skip all") { d.pending.toList().forEach { d.reject(it) }; prefs.saveDictionary(d); rebuildHere() }
         }
         if (d.words.isNotEmpty()) {
-            text(d.words.joinToString(" · "))
-            button("Clear all my words") { prefs.saveDictionary(com.herdofhelpers.helperboard.core.PersonalDictionary()); build() }
+            text("Saved words (${d.words.size}). Tap a word, then tap again to remove it:")
+            val row = FlowRow(this)
+            for (w in d.words) row.addView(removable(w) { d.remove(w); prefs.saveDictionary(d) })
+            page.addView(row)
+            button("Clear all my words") { prefs.saveDictionary(com.herdofhelpers.helperboard.core.PersonalDictionary()); rebuildHere() }
+        }
+        // Learned swipe picks (raven575 12-14): each one can be removed on its own.
+        val picks = prefs.swipeTaught
+        if (picks.isNotEmpty()) {
+            text("Learned swipe picks (${picks.size}): swipe guessed → you picked. Tap one, then tap again to remove it:")
+            val row = FlowRow(this)
+            for ((guess, picked) in picks) row.addView(removable("$guess → $picked") { prefs.swipeTaught = prefs.swipeTaught - guess })
+            page.addView(row)
+            button("Forget all learned swipe picks") { prefs.swipeTaught = emptyMap(); rebuildHere() }
         }
         spellOnceEditor()
     }
@@ -1156,7 +1193,7 @@ class VaultActivity : Activity() {
                     text = "🗣 $heard  →  ✍ $spelled"; textSize = 16f; setTextColor(pal.text)
                     layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                 })
-                addView(smallButton("🗑") { prefs.spellOnce = so.forget(prefs.spellOnce, heard); build() })
+                addView(smallButton("🗑") { prefs.spellOnce = so.forget(prefs.spellOnce, heard); rebuildHere() })
             })
         }
         fun box(hintText: String, value: String) = android.widget.EditText(this).apply {
