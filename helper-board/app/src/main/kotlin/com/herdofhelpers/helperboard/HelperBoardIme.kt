@@ -346,10 +346,14 @@ class HelperBoardIme : InputMethodService() {
 
     /** A finished take whose words never reached a box (the keyboard was hidden): one tap types it. */
     private var unplacedTake: String? = null
+        set(v) { field = v; unplacedAt = SystemClock.uptimeMillis() }
+    private var unplacedAt = 0L
 
     private fun addTakeChip(row: LinearLayout) {
         val t = unplacedTake ?: return
         if (policy.isPrivate) return
+        // Offered for 5 minutes, and gone once you type anything else (raven575 03:13 UTC 12-14: it kept coming back).
+        if (SystemClock.uptimeMillis() - unplacedAt > 5 * 60_000L) { unplacedTake = null; return }
         row.addView(chip("🎙 " + com.herdofhelpers.helperboard.core.PastePreview.words(t) + " · take", true) {
             unplacedTake = null
             currentInputConnection?.commitText(t.trim() + " ", 1); updateAutoCap(); refresh()
@@ -496,7 +500,7 @@ class HelperBoardIme : InputMethodService() {
         }
         dict = prefs.loadDictionary()
         policy = FieldPolicy.from(info.inputType, info.imeOptions, prefs.allowPrivateSaving)
-        shift.doubleTapMs = 350
+        shift.doubleTapMs = 0 // a tap is one capital; caps lock is a 1.8 s hold (raven575 03:13 UTC 12-14)
         if (!restarting) mode = Mode.ABC
         typed.clear(); lastFix = null; swipeAlternatives = emptyList(); lastSwiped = null
         loadWords()
@@ -530,6 +534,9 @@ class HelperBoardIme : InputMethodService() {
      */
     override fun onUpdateSelection(oldSelStart: Int, oldSelEnd: Int, newSelStart: Int, newSelEnd: Int, candidatesStart: Int, candidatesEnd: Int) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+        // The cursor moved with no key pressed just before: you tapped into the text (raven575 03:13 UTC 12-14).
+        if (recorder == null && newSelStart == newSelEnd && newSelStart != oldSelStart &&
+            SystemClock.uptimeMillis() - lastKeyAt > 500) main.post { cursorMoved() }
         if (recorder == null || wentHidden || oldSelStart <= 0 || newSelStart != 0 || newSelEnd != 0) return
         val ic = currentInputConnection ?: return
         val empty = ic.getTextBeforeCursor(1, 0).isNullOrEmpty() && ic.getTextAfterCursor(1, 0).isNullOrEmpty()
@@ -1000,6 +1007,14 @@ class HelperBoardIme : InputMethodService() {
             row.addView(chip("🔒 Private box: nothing here is learned or saved", false) {}); return
         }
         if (addSpellChips(row)) return
+        cursorWord?.let { (w, _, _) ->
+            val choices = fixMemory[w.lowercase()] ?: emptyList()
+            if (choices.isNotEmpty()) {
+                row.addView(chip("✓ $w", true) { cursorWord = null; refreshSuggestions() })
+                choices.forEach { c -> row.addView(chip(c, false) { swapCursorWord(c) }) }
+                return
+            }
+        }
         lastFix?.let { (original, fixed) ->
             row.addView(chip("↶ $original", true) { undoFix() })
             row.addView(chip("✓ $fixed", false) { lastFix = null; refreshSuggestions() })
@@ -1520,6 +1535,11 @@ class HelperBoardIme : InputMethodService() {
         val canSwipe = k.kind == KeyKind.CHAR && prefs.swipeTyping && emojiQuery == null && mode == Mode.ABC &&
             !(policy.isPrivate && !prefs.allowPrivateSaving)
         tv.setOnTouchListener { v, e ->
+            lastKeyAt = SystemClock.uptimeMillis()
+            if (e.actionMasked == MotionEvent.ACTION_DOWN) {
+                if (unplacedTake != null && k.kind != KeyKind.MIC) unplacedTake = null
+                cursorWord = null
+            }
             if (altOptions.isEmpty() && (e.actionMasked == MotionEvent.ACTION_DOWN || e.actionMasked == MotionEvent.ACTION_MOVE)) {
                 val here = IntArray(2); v.getLocationOnScreen(here); touchRawX = here[0] + e.x; touchRawY = here[1] + e.y
             }
@@ -1537,6 +1557,9 @@ class HelperBoardIme : InputMethodService() {
                 }
                 return@setOnTouchListener true
             }
+            // ⇧: tap = one capital; hold 1.8 s (a ring fills, then a click) = caps lock; a lock only turns off with a press
+            // longer than 0.35 s, so a stray touch can't drop it (raven575 03:13 UTC 12-14).
+            if (k.kind == KeyKind.SHIFT) { shiftTouch(v, e, p); return@setOnTouchListener true }
             // Swipe typing: once the finger travels more than half a key, this press is a swipe, not a tap.
             if (canSwipe) when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> { swipeView = v; swipePath.clear(); swipePath.add(toScreen(v, e.x, e.y)); swiping = false }
@@ -1579,18 +1602,11 @@ class HelperBoardIme : InputMethodService() {
                     }
                     if (k.kind == KeyKind.CHAR && prefs.keyPreview) showPreview(v, labelFor(k), p)
                     if (repeats) startRepeat(k)
-                    // Hold ⇧ for 2 s to lock it (raven575, 12-07); a shorter press is just a tap.
-                    if (k.kind == KeyKind.SHIFT) {
-                        shiftHeld = false
-                        main.removeCallbacksAndMessages(shiftHoldToken)
-                        main.postAtTime({ shiftHeld = true; shift.lock(); buzz(v); refresh() }, shiftHoldToken, SystemClock.uptimeMillis() + 2000)
-                    }
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     v.background = KeyLook.keyBackground(this, keyColors(k, p).first, prefs.bubble, gradient = prefs.keyGradient, edge = p.border)
                     hidePreview()
                     if (repeats) stopRepeat()
-                    if (k.kind == KeyKind.SHIFT) main.removeCallbacksAndMessages(shiftHoldToken)
                 }
             }
             repeats // repeating keys handle the whole press here; the rest go on to click and long-press
@@ -1599,7 +1615,7 @@ class HelperBoardIme : InputMethodService() {
             if (k.kind == KeyKind.MULTI && isStarKey(k)) {
                 val options = k.items ?: prefs.multiKeyItems
                 if (options.isNotEmpty()) { showAlternates(tv, options, p); altTapMode = true; altPicked = -1; highlightAlternate(p) }
-            } else if (k.kind == KeyKind.SHIFT && shiftHeld) shiftHeld = false // the 2 s hold already locked it
+            }
             else onKey(k)
         }
         tv.setOnLongClickListener {
@@ -1641,7 +1657,7 @@ class HelperBoardIme : InputMethodService() {
         setTextColor(if (active) p.onAccent else p.softInk)
         background = KeyLook.keyBackground(this@HelperBoardIme, if (active) p.accent else p.soft, 0, edge = p.border)
         minHeight = KeyLook.dp(this@HelperBoardIme, 30)
-        setOnClickListener { onClick() }
+        setOnClickListener { lastKeyAt = SystemClock.uptimeMillis(); onClick() }
     }
 
     private fun label(text: String) = TextView(this).apply {
@@ -1652,7 +1668,47 @@ class HelperBoardIme : InputMethodService() {
     // ---------- Keys ----------
 
     private val shiftHoldToken = Any()
-    private var shiftHeld = false
+    private val SHIFT_LOCK_MS = 1800L
+    private val SHIFT_UNLOCK_MS = 350L
+    private var shiftActed = false
+    private var shiftRamp: android.animation.ValueAnimator? = null
+
+    private fun shiftTouch(v: View, e: MotionEvent, p: com.herdofhelpers.helperboard.core.HerdPalette) {
+        fun stopRamp() { shiftRamp?.cancel(); shiftRamp = null; v.foreground = null }
+        fun click() {
+            buzz(v)
+            v.performHapticFeedback(if (android.os.Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.LONG_PRESS)
+        }
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                shiftActed = false
+                main.removeCallbacksAndMessages(shiftHoldToken); stopRamp(); buzz(v)
+                val locked = shift.state == Shift.LOCKED
+                val wait = if (locked) SHIFT_UNLOCK_MS else SHIFT_LOCK_MS
+                if (!locked) {
+                    val ring = HoldRamp(p.accent, KeyLook.dp(this, 3).toFloat())
+                    v.foreground = ring
+                    // The ring starts after a short beat, so a plain tap never flashes it.
+                    shiftRamp = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
+                        startDelay = 200; duration = SHIFT_LOCK_MS - 200
+                        addUpdateListener { ring.progress = it.animatedValue as Float }
+                        start()
+                    }
+                }
+                main.postAtTime({
+                    shiftActed = true; stopRamp()
+                    if (locked) shift.tap(SystemClock.uptimeMillis()) else shift.lock()
+                    click(); refresh()
+                }, shiftHoldToken, SystemClock.uptimeMillis() + wait)
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                main.removeCallbacksAndMessages(shiftHoldToken); stopRamp()
+                if (shiftActed || e.actionMasked == MotionEvent.ACTION_CANCEL) return
+                if (shift.state == Shift.LOCKED) timedNotice("⇪ Caps lock is on: hold ⇧ a moment to turn it off", 3000)
+                else { shift.tap(SystemClock.uptimeMillis()); refresh() }
+            }
+        }
+    }
 
     /** Ctrl+Shift+Z: what most apps take as redo. */
     private fun redo() {
@@ -2063,6 +2119,46 @@ class HelperBoardIme : InputMethodService() {
 
     private fun forgetWord() { typed.clear(); lastFix = null; swipeAlternatives = emptyList(); lastSwiped = null }
 
+    /** When a key or chip was last pressed: a cursor move long after that was you tapping into the text. */
+    private var lastKeyAt = 0L
+
+    /**
+     * Words the keyboard changed (autocorrect) or guessed (swipe), with what else it could have been, newest last.
+     * Tap back into one of them and the strip offers those again (raven575 03:13 UTC 12-14). Never in private boxes.
+     */
+    private val fixMemory = LinkedHashMap<String, List<String>>()
+    private fun rememberChoices(shown: String, others: List<String>) {
+        if (policy.isPrivate || shown.isBlank()) return
+        val o = others.filter { it.isNotBlank() && !it.equals(shown, ignoreCase = true) }.distinct().take(5)
+        if (o.isEmpty()) return
+        fixMemory.remove(shown.lowercase()); fixMemory[shown.lowercase()] = o
+        while (fixMemory.size > 60) fixMemory.remove(fixMemory.keys.first())
+    }
+    /** The word the cursor sits in or at the end of, and how many of its letters are before / after the cursor. */
+    private var cursorWord: Triple<String, Int, Int>? = null
+
+    private fun cursorMoved() {
+        // Typing in the middle of a word must not start a new word: no auto space, no swipe or fix carried over.
+        forgetWord(); autoSpace = false; pendingSwipe = null; cursorWord = null
+        val ic = currentInputConnection ?: return
+        val b = ic.getTextBeforeCursor(40, 0)?.toString() ?: ""
+        val a = ic.getTextAfterCursor(40, 0)?.toString() ?: ""
+        val head = b.takeLastWhile { it.isLetterOrDigit() || it == '\'' }
+        val tail = a.takeWhile { it.isLetterOrDigit() || it == '\'' }
+        val w = head + tail
+        if (w.isNotEmpty() && fixMemory.containsKey(w.lowercase())) cursorWord = Triple(w, head.length, tail.length)
+        updateAutoCap(); refreshSuggestions()
+    }
+
+    private fun swapCursorWord(with: String) {
+        val (w, before, after) = cursorWord ?: return
+        val ic = currentInputConnection ?: return
+        ic.beginBatchEdit(); ic.deleteSurroundingText(before, after); ic.commitText(with, 1); ic.endBatchEdit()
+        rememberChoices(with, listOf(w) + (fixMemory[w.lowercase()] ?: emptyList()))
+        cursorWord = null; lastKeyAt = SystemClock.uptimeMillis()
+        refreshSuggestions()
+    }
+
     /** Never in password or private boxes, or web and email addresses (T2, T7). */
     private fun autocorrectAllowed() = !policy.isPrivate && !policy.isWebOrEmail
 
@@ -2082,6 +2178,7 @@ class HelperBoardIme : InputMethodService() {
         ic.deleteSurroundingText(word.length, 0)
         ic.commitText(fix, 1)
         lastFix = word to fix
+        rememberChoices(fix, listOf(word))
     }
 
     /** ⌫ right after a fix puts back exactly what was typed (and drops the space the fix came with). */
@@ -2153,6 +2250,7 @@ class HelperBoardIme : InputMethodService() {
                     swipeLog.swiped(rel, w, h, prefs.layoutStyle.name, found[0], found.drop(1), ms)
                 }
                 swipeAlternatives = found.drop(1).map { style(it) }
+                rememberChoices(word, swipeAlternatives)
                 if (shift.state == com.herdofhelpers.helperboard.core.Shift.ONCE) shift.afterLetter()
                 updateAutoCap(); refresh()
             }
@@ -2188,6 +2286,7 @@ class HelperBoardIme : InputMethodService() {
         val before = ic.getTextBeforeCursor(swiped.length, 0)?.toString()
         if (before == swiped) {
             ic.deleteSurroundingText(swiped.length, 0); ic.commitText(with, 1); if (logSwipes()) swipeLog.picked(with, choice)
+            rememberChoices(with, listOf(swiped) + swipeAlternatives)
             learnSwipe(with)
             // Remember the pick, so the same swipe offers this word first next time (never in private boxes).
             // A pick undoes the opposite one ("not" taught as "bit" and "bit" as "not" kept swapping, 12-07).
