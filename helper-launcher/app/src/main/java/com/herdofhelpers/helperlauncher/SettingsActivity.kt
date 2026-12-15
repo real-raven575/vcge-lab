@@ -14,6 +14,8 @@ import android.widget.LinearLayout
 import com.herdofhelpers.helperlauncher.core.HomeColumns
 import com.herdofhelpers.helperlauncher.core.InputKind
 import com.herdofhelpers.helperlauncher.core.HoldLock
+import com.herdofhelpers.helperlauncher.core.TesterLog
+import android.widget.Toast
 
 /**
  * Settings, locked until the person holds the lock on purpose (Herd settings rule, raven575 12-10). Every look
@@ -28,6 +30,7 @@ class SettingsActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         store = Store(this) // onResume draws the page
+        LogBook.note("screen", "Settings opened")
     }
 
     override fun onResume() { super.onResume(); render() } // re-check the home app after the phone's settings
@@ -143,6 +146,22 @@ class SettingsActivity : Activity() {
             "Default apps, then Home app, and pick the one you used before. The button below opens that page.", 16f))
         page.addView(Ui.button(this, "Open the Home app choice", Ui.TILE_COLOURS[7]) { openHomeSettings() }, Ui.wide(this, 4))
 
+        // Tester log (raven575 12-15): never locked, so a tester can always get it off the phone after a problem.
+        page.addView(section("📋 Tester log"))
+        val problems = LogBook.problemCount(this)
+        page.addView(Ui.text(this, "Helper Launcher keeps a short diary of what it did, plus any crashes or freezes " +
+            "(${LogBook.lineCount(this)} lines, $problems ${if (problems == 1) "problem" else "problems"}). It stays on " +
+            "this phone. Save it as a file or share it to send it to the Herd. No typed text, contacts or app list are in it.", 16f))
+        page.addView(Ui.button(this, "💾 Save log file", Ui.BLUE) { saveLog() }, Ui.wide(this, 4))
+        page.addView(Ui.button(this, "📤 Share log") { shareLog() }, Ui.wide(this, 4))
+        page.addView(Ui.button(this, "🗑 Clear log", Ui.TILE_COLOURS[7]) {
+            if (!lock.open) { render(); return@button }
+            android.app.AlertDialog.Builder(this).setTitle("Clear the tester log?")
+                .setMessage("Are you sure? This deletes the diary and the crash list on this phone. Save it first if you need it.")
+                .setPositiveButton("Yes, clear it") { _, _ -> LogBook.clear(this); render() }
+                .setNegativeButton("Keep it", null).show()
+        }.apply { isEnabled = unlocked; contentDescription = "Clear log (unlock Settings first)" }, Ui.wide(this, 4))
+
         val badge = if (Permissions.offline(this)) "✅ No internet: Helper Launcher cannot go online; your choices stay on this phone."
         else "⚠️ This build can go online."
         page.addView(Ui.text(this, badge, 14f).apply {
@@ -152,6 +171,36 @@ class SettingsActivity : Activity() {
         val sv = Ui.page(this, page); scroller = sv
         setContentView(sv)
         if (keepY > 0) sv.post { sv.scrollTo(0, keepY) }
+    }
+
+    /** Lets the person pick where the file goes (Downloads, Drive, ...). No storage permission needed. */
+    private fun saveLog() {
+        val pick = Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("text/plain")
+            .putExtra(Intent.EXTRA_TITLE, TesterLog.fileName(System.currentTimeMillis()))
+        runCatching { startActivityForResult(pick, SAVE_LOG) }
+            .onFailure { Toast.makeText(this, "This phone has no file picker. Use Share log instead.", Toast.LENGTH_LONG).show() }
+    }
+
+    @Deprecated("Plain Activity, no AndroidX: the classic result call is the simple way here.")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != SAVE_LOG) return
+        val uri = data?.data
+        if (resultCode != RESULT_OK || uri == null) return
+        val ok = runCatching {
+            contentResolver.openOutputStream(uri, "wt")!!.use { it.write(LogBook.report(this).toByteArray()) }
+        }.isSuccess
+        LogBook.note("log", if (ok) "Log file saved by the person" else "Saving the log file failed")
+        Toast.makeText(this, if (ok) "✅ Log file saved." else "⚠️ Could not save the log file.", Toast.LENGTH_LONG).show()
+    }
+
+    /** Hands the log text to an app the person picks (Gmail, Drive, Messages...). The app itself sends nothing. */
+    private fun shareLog() {
+        val send = Intent(Intent.ACTION_SEND).setType("text/plain")
+            .putExtra(Intent.EXTRA_SUBJECT, TesterLog.fileName(System.currentTimeMillis()))
+            .putExtra(Intent.EXTRA_TEXT, LogBook.report(this))
+        LogBook.note("log", "Log shared by the person")
+        runCatching { startActivity(Intent.createChooser(send, "Share the tester log")) }
     }
 
     private fun openHomeSettings() {
@@ -187,4 +236,6 @@ class SettingsActivity : Activity() {
         setPadding(0, Ui.dp(context, 18), 0, Ui.dp(context, 4))
         layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
     }
+
+    private companion object { const val SAVE_LOG = 41 }
 }

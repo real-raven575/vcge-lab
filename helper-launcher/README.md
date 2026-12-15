@@ -18,6 +18,7 @@ Plan: <https://claude.ai/artifact/HkJenbn5ZN5s77dY5YGbDq> · Project tree: <http
 | 🔒 Settings locked until you press and hold the lock (0.25 s, gold ring fills, same as Helper Board's dial; hold again to lock); locks again when you leave; touch or mouse note at the top | ✅ |
 | 🔍 **What this app can see**: every permission in plain words, a ✅ No internet badge, and a button to the phone's own switches (project tree step 1.1) | ✅ |
 | ↩️ **Recent changes** with one-tap **Undo** for style, apps across, Easy buttons and home-screen apps; the log only grows, an undo is a new line (step 1.2) | ✅ |
+| 📋 **Tester log**: a short diary of what the launcher did plus crashes and freezes, kept on the phone; Settings > Tester log > Save log file / Share log (never locked); no typed text, contacts or app list (raven575 12-15) | ✅ |
 | 🚪 **Go back to my old home screen**: a button and plain steps in Settings that never lock (step 1.3) | ✅ |
 | 🚫 No internet permission and no "see all apps" permission (CI fails the build if either appears) | ✅ |
 | 📞 Helper Phone, 🪪 Scan a card, ⌨️ Helper Board link, widgets, folders, gestures, Herd art icon | ⏭ later steps |

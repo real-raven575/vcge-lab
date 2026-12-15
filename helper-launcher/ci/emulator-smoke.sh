@@ -75,11 +75,11 @@ no_crash() {
   fi
 }
 
-step "1 of 8: install"
+step "1 of 9: install"
 adb install -r -g "$APK"
 adb logcat -c; adb logcat -b crash -c || true
 
-step "2 of 8: make Helper Launcher the home app and press Home"
+step "2 of 9: make Helper Launcher the home app and press Home"
 adb shell cmd role add-role-holder android.app.role.HOME "$PKG" 0 || adb shell cmd package set-home-activity "$HOME_ACT"
 sleep 2
 adb shell input keyevent KEYCODE_HOME
@@ -91,14 +91,14 @@ expect "Welcome to Helper Launcher"
 shot 1-welcome
 no_crash
 
-step "3 of 8: choose Full, like a person would"
+step "3 of 9: choose Full, like a person would"
 tap "Full: all my apps"
 sleep 2
 expect "All apps"
 shot 2-full-home
 no_crash
 
-step "4 of 8: open All apps and search"
+step "4 of 9: open All apps and search"
 tap "All apps"
 sleep 2
 expect "Search apps"
@@ -111,20 +111,20 @@ expect "Settings"
 shot 4-search
 no_crash
 
-step "5 of 8: Home closes the drawer"
+step "5 of 9: Home closes the drawer"
 adb shell input keyevent KEYCODE_HOME
 sleep 2
 expect "Good "
 no_crash
 
-step "6 of 8: Easy preview (big buttons)"
+step "6 of 9: Easy preview (big buttons)"
 adb shell am start -W -n "$HOME_ACT" --es previewMode easy
 sleep 2
 expect "Phone"
 shot 5-easy-home
 no_crash
 
-step "7 of 8: Settings open locked"
+step "7 of 9: Settings open locked"
 tap "Settings"
 sleep 2
 expect "Locked: hold here to unlock"
@@ -138,7 +138,7 @@ expect "Settings unlocked"
 shot 6b-settings-unlocked
 no_crash
 
-step "8 of 8: What this app can see (never locked) shows the no-internet badge"
+step "8 of 9: What this app can see (never locked) shows the no-internet badge"
 # Swipe up inside the real screen (this emulator is small; a fixed 1600 px start was off the screen, run 49061779071).
 read -r SW SH <<<"$(adb shell wm size | tr -d '\r' | grep -o '[0-9]*x[0-9]*' | tail -1 | tr x ' ')"
 echo "screen ${SW}x${SH}"
@@ -148,4 +148,11 @@ sleep 2
 expect "No internet: Helper Launcher cannot go online"
 shot 7-permissions
 no_crash
+
+step "9 of 9: tester log is being written on the phone (raven575 12-15)"
+LOG="$(adb shell run-as "$PKG" cat files/tester-log.txt 2>/dev/null | tr -d '\r')"
+echo "$LOG" | tail -15
+grep -q "| start | Helper Launcher started" <<<"$LOG" || { echo "::error::tester log has no start line"; diagnose; exit 1; }
+grep -q "| screen | Showing Full home" <<<"$LOG" || { echo "::error::tester log has no screen line"; diagnose; exit 1; }
+grep -q "| screen | Settings opened" <<<"$LOG" || { echo "::error::tester log has no Settings line"; diagnose; exit 1; }
 echo; echo "Smoke test passed."

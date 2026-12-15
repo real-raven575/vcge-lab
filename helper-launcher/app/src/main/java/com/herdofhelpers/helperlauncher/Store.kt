@@ -52,7 +52,7 @@ class Store(context: Context) {
         val before = raw(key)
         setRaw(key, value)
         val l = log
-        if (l.record(System.currentTimeMillis(), key, label, before, raw(key)) != null) saveLog(l)
+        if (l.record(System.currentTimeMillis(), key, label, before, raw(key)) != null) { saveLog(l); LogBook.note("setting", "Changed: $label") }
     }
 
     /** Puts one logged change back. Returns false when it was already undone. */
@@ -61,6 +61,7 @@ class Store(context: Context) {
         val u = l.undo(id, System.currentTimeMillis()) ?: return false
         setRaw(u.key, u.after)
         saveLog(l)
+        LogBook.note("setting", u.label)
         return true
     }
 
