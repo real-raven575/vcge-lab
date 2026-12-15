@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Helper Launcher, HQ-0512 FINAL Team vCGE: Creative (Crayon), 2026-12-15. Art is a draft for a human artist, not canon. Static: no animation. App icon B. -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@drawable/ic_launcher_background" />
+    <foreground android:drawable="@drawable/ic_launcher_foreground_b" />
+    <monochrome android:drawable="@drawable/ic_launcher_monochrome_b" />
+</adaptive-icon>

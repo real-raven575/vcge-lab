@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Helper Launcher, HQ-0512 FINAL Team vCGE: Creative (Crayon), 2026-12-15. Art is a draft for a human artist, not canon. Static: no animation. Easy button MAPS "Maps", theme Plain, from set plain, line 1.6 dp, light. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path android:pathData="M12 21.4C12 21.4 4.8 14.9 4.8 9.6A7.2 7.2 0 0 1 19.2 9.6C19.2 14.9 12 21.4 12 21.4Z"
+        android:fillColor="#FFFFFF"
+        android:strokeColor="#1E2030" android:strokeWidth="1.6"
+        android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M9.3 9.6A2.7 2.7 0 1 0 14.7 9.6A2.7 2.7 0 1 0 9.3 9.6Z"
+        android:fillColor="#FFFFFF"
+        android:strokeColor="#1E2030" android:strokeWidth="1.6"
+        android:strokeLineCap="round" android:strokeLineJoin="round" />
+</vector>

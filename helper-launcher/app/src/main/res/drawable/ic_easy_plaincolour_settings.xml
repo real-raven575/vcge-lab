@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Helper Launcher, HQ-0512 FINAL Team vCGE: Creative (Crayon), 2026-12-15. Art is a draft for a human artist, not canon. Static: no animation. Easy button SETTINGS "Phone settings", theme Plain colour (Teal + honey), from set plaincolour, line 1.6 dp, light. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path android:pathData="M9.79 5.14Q10.44 4.87 10.56 4.18L10.7 3.36Q10.82 2.67 11.52 2.67L12.48 2.67Q13.18 2.67 13.3 3.36L13.44 4.18Q13.56 4.87 14.21 5.14L15.29 5.58Q15.94 5.85 16.51 5.45L17.19 4.97Q17.76 4.57 18.26 5.07L18.93 5.74Q19.43 6.24 19.03 6.81L18.55 7.49Q18.15 8.06 18.42 8.71L18.86 9.79Q19.13 10.44 19.82 10.56L20.64 10.7Q21.33 10.82 21.33 11.52L21.33 12.48Q21.33 13.18 20.64 13.3L19.82 13.44Q19.13 13.56 18.86 14.21L18.42 15.29Q18.15 15.94 18.55 16.51L19.03 17.19Q19.43 17.76 18.93 18.26L18.26 18.93Q17.76 19.43 17.19 19.03L16.51 18.55Q15.94 18.15 15.29 18.42L14.21 18.86Q13.56 19.13 13.44 19.82L13.3 20.64Q13.18 21.33 12.48 21.33L11.52 21.33Q10.82 21.33 10.7 20.64L10.56 19.82Q10.44 19.13 9.79 18.86L8.71 18.42Q8.06 18.15 7.49 18.55L6.81 19.03Q6.24 19.43 5.74 18.93L5.07 18.26Q4.57 17.76 4.97 17.19L5.45 16.51Q5.85 15.94 5.58 15.29L5.14 14.21Q4.87 13.56 4.18 13.44L3.36 13.3Q2.67 13.18 2.67 12.48L2.67 11.52Q2.67 10.82 3.36 10.7L4.18 10.56Q4.87 10.44 5.14 9.79L5.58 8.71Q5.85 8.06 5.45 7.49L4.97 6.81Q4.57 6.24 5.07 5.74L5.74 5.07Q6.24 4.57 6.81 4.97L7.49 5.45Q8.06 5.85 8.71 5.58Z"
+        android:fillColor="#FFFFFF"
+        android:strokeColor="#2B6E64" android:strokeWidth="1.6"
+        android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M9 12A3 3 0 1 0 15 12A3 3 0 1 0 9 12Z"
+        android:fillColor="#F2B84B"
+        android:strokeColor="#2B6E64" android:strokeWidth="0.96"
+        android:strokeLineCap="round" android:strokeLineJoin="round" />
+</vector>

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Helper Launcher, HQ-0512 FINAL Team vCGE: Creative (Crayon), 2026-12-15. Art is a draft for a human artist, not canon. Static: no animation. Easy button PHONE "Phone", theme Combo of D and E (DEFAULT), from set everyday, line 1.6 dp. Vector = clean shapes; crayon grain only in the PNG. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path android:pathData="M5 12.5Q5.6 10.5 8 10.3H16Q18.4 10.5 19 12.5L20.6 18.6A1.6 1.6 0 0 1 19 20.6H5A1.6 1.6 0 0 1 3.4 18.6Z"
+        android:fillColor="#E0795A"
+        android:strokeColor="#2B4F4A" android:strokeWidth="1.6"
+        android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M3.2 8.4Q3 5.6 6 4.8Q12 3.4 18 4.8Q21 5.6 20.8 8.4L18.6 9.2Q17.8 7.6 16.2 7.4Q12 6.8 7.8 7.4Q6.2 7.6 5.4 9.2Z"
+        android:fillColor="#E0795A"
+        android:strokeColor="#2B4F4A" android:strokeWidth="1.6"
+        android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M8.9 15.4A3.1 3.1 0 1 0 15.1 15.4A3.1 3.1 0 1 0 8.9 15.4Z"
+        android:fillColor="#F2B84B"
+        android:strokeColor="#2B4F4A" android:strokeWidth="1.6"
+        android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M11.1 15.4A0.9 0.9 0 1 0 12.9 15.4A0.9 0.9 0 1 0 11.1 15.4Z"
+        android:fillColor="#2B4F4A" />
+</vector>

@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Helper Launcher, HQ-0512 FINAL Team vCGE: Creative (Crayon), 2026-12-15. Art is a draft for a human artist, not canon. Static: no animation. Easy button CONTACTS "People", theme Plain, from set plain, line 1.6 dp, light. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path android:pathData="M12.6 19.4V17.8A4.4 4.4 0 0 1 21.2 17.8V19.4Z"
+        android:fillColor="#FFFFFF"
+        android:strokeColor="#1E2030" android:strokeWidth="1.6"
+        android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M14.4 8.4A2.5 2.5 0 1 0 19.4 8.4A2.5 2.5 0 1 0 14.4 8.4Z"
+        android:fillColor="#FFFFFF"
+        android:strokeColor="#1E2030" android:strokeWidth="1.6"
+        android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M2.8 20.2V19A6 6 0 0 1 14.8 19V20.2Z"
+        android:fillColor="#FFFFFF"
+        android:strokeColor="#1E2030" android:strokeWidth="1.6"
+        android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M5.5 8.8A3.3 3.3 0 1 0 12.1 8.8A3.3 3.3 0 1 0 5.5 8.8Z"
+        android:fillColor="#FFFFFF"
+        android:strokeColor="#1E2030" android:strokeWidth="1.6"
+        android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M8.8 19.4C7.2 18.3 7.1 16.9 8 16.6C8.4 16.5 8.7 16.7 8.8 17C8.9 16.7 9.2 16.5 9.6 16.6C10.5 16.9 10.4 18.3 8.8 19.4Z"
+        android:fillColor="#1E2030" />
+</vector>

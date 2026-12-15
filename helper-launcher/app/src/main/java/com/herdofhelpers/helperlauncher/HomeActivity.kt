@@ -207,7 +207,7 @@ class HomeActivity : Activity() {
         minimumHeight = Ui.dp(context, 150)
         background = Ui.round(colour, Ui.dp(context, 22).toFloat())
         contentDescription = choice.title
-        addView(Ui.text(context, choice.emoji, 48f).apply { gravity = Gravity.CENTER })
+        addView(Ui.easyIcon(context, store.iconTheme, choice, 76))
         addView(Ui.text(context, choice.title, 26f, bold = true).apply { gravity = Gravity.CENTER })
         setOnClickListener {
             val open = EasyResolver.resolve(context, choice)

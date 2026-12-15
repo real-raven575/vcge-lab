@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Helper Launcher, HQ-0512 FINAL Team vCGE: Creative (Crayon), 2026-12-15. Art is a draft for a human artist, not canon. Static: no animation. Easy button MUSIC "Music", theme Plain colour (Teal + honey), from set plaincolour, line 1.6 dp, light. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path android:pathData="M9.2 17.4V6.2L19.2 4V15.4"
+        android:strokeColor="#2B6E64" android:strokeWidth="1.6"
+        android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M9.2 6.2L19.2 4V7L9.2 9.2Z"
+        android:fillColor="#2B6E64" />
+    <path android:pathData="M4.5 17.4A2.4 2.4 0 1 0 9.3 17.4A2.4 2.4 0 1 0 4.5 17.4Z"
+        android:fillColor="#FFFFFF"
+        android:strokeColor="#2B6E64" android:strokeWidth="1.6"
+        android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M14.5 15.4A2.4 2.4 0 1 0 19.3 15.4A2.4 2.4 0 1 0 14.5 15.4Z"
+        android:fillColor="#FFFFFF"
+        android:strokeColor="#2B6E64" android:strokeWidth="1.6"
+        android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M3.4 6.4Q2.2 8.4 3.4 10.4"
+        android:strokeColor="#F2B84B" android:strokeWidth="1.6"
+        android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M5.4 7.4Q4.6 8.6 5.4 9.8"
+        android:strokeColor="#F2B84B" android:strokeWidth="1.6"
+        android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M21.2 16.2Q22.4 18.2 21.2 20.2"
+        android:strokeColor="#F2B84B" android:strokeWidth="1.6"
+        android:strokeLineCap="round" android:strokeLineJoin="round" />
+</vector>

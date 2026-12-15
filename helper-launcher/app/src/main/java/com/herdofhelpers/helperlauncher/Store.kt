@@ -6,6 +6,7 @@ import com.herdofhelpers.helperlauncher.core.EasyChoice
 import com.herdofhelpers.helperlauncher.core.EasyChoices
 import com.herdofhelpers.helperlauncher.core.HomeColumns
 import com.herdofhelpers.helperlauncher.core.HomeLayout
+import com.herdofhelpers.helperlauncher.core.IconTheme
 
 /** Everything Helper Launcher remembers, kept on the phone only (app-private settings, never backed up). */
 class Store(context: Context) {
@@ -31,6 +32,9 @@ class Store(context: Context) {
     var easy: List<EasyChoice>
         get() = EasyChoices.decode(prefs.getString(KEY_EASY, null))
         set(v) { prefs.edit().putString(KEY_EASY, EasyChoices.encode(v)).apply() }
+
+    /** Which button pictures the Easy home screen shows (Creative's set, raven575's pick 12-15). */
+    val iconTheme: IconTheme get() = IconTheme.decode(prefs.getString(KEY_ICONS, null))
 
     /** Every settings change, so one tap can put it back (project tree step 1.2). On the phone only. */
     val log: ChangeLog get() = ChangeLog.decode(prefs.getString(KEY_LOG, null))
@@ -69,6 +73,7 @@ class Store(context: Context) {
     fun changeColumns(n: Int) = changeTo(KEY_COLUMNS, "Apps across", HomeColumns.clamp(n).toString())
     fun changeEasy(v: List<EasyChoice>) = changeTo(KEY_EASY, "Easy home buttons", EasyChoices.encode(v))
     fun changeHome(v: HomeLayout) = changeTo(KEY_HOME, "Apps on the home screen", v.encode())
+    fun changeIconTheme(t: IconTheme) = changeTo(KEY_ICONS, "Button pictures", t.id)
 
     private fun saveLog(l: ChangeLog) { prefs.edit().putString(KEY_LOG, l.encode()).apply() }
 
@@ -78,5 +83,6 @@ class Store(context: Context) {
         const val KEY_COLUMNS = "columns"
         const val KEY_HOME = "home"
         const val KEY_EASY = "easy"
+        const val KEY_ICONS = "icon_theme"
     }
 }

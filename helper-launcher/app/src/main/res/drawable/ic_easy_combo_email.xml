@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Helper Launcher, HQ-0512 FINAL Team vCGE: Creative (Crayon), 2026-12-15. Art is a draft for a human artist, not canon. Static: no animation. Easy button EMAIL "Email", theme Combo of D and E (DEFAULT), from set everyday, line 1.6 dp. Vector = clean shapes; crayon grain only in the PNG. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path android:pathData="M4.8 6H19.2A2 2 0 0 1 21.2 8V17A2 2 0 0 1 19.2 19H4.8A2 2 0 0 1 2.8 17V8A2 2 0 0 1 4.8 6Z"
+        android:fillColor="#8EC9F0"
+        android:strokeColor="#2B4F4A" android:strokeWidth="1.6"
+        android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M3.6 7.2L12 13.4L20.4 7.2"
+        android:strokeColor="#2B4F4A" android:strokeWidth="1.6"
+        android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M12 16.4C9.2 14.5 9 12.2 10.5 11.7C11.3 11.4 11.8 11.9 12 12.4C12.2 11.9 12.7 11.4 13.5 11.7C15 12.2 14.8 14.5 12 16.4Z"
+        android:fillColor="#E57F96"
+        android:strokeColor="#2B4F4A" android:strokeWidth="1.6"
+        android:strokeLineCap="round" android:strokeLineJoin="round" />
+</vector>

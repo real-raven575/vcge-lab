@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Helper Launcher, HQ-0512 FINAL Team vCGE: Creative (Crayon), 2026-12-15. Art is a draft for a human artist, not canon. Static: no animation. Easy button SETTINGS "Phone settings", theme Crayon everyday things (D), from set everyday, line 1.6 dp. Vector = clean shapes; crayon grain only in the PNG. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path android:pathData="M8.17 5.55Q8.8 5.25 8.9 4.56L8.96 4.16Q9.06 3.47 9.76 3.47L10.24 3.47Q10.94 3.47 11.04 4.16L11.1 4.56Q11.2 5.25 11.83 5.55L12.34 5.8Q12.97 6.1 13.57 5.75L13.91 5.54Q14.52 5.19 14.95 5.74L15.26 6.12Q15.7 6.67 15.22 7.17L14.94 7.46Q14.46 7.97 14.62 8.66L14.74 9.21Q14.9 9.89 15.55 10.14L15.92 10.28Q16.58 10.53 16.42 11.22L16.31 11.69Q16.16 12.37 15.46 12.32L15.06 12.28Q14.37 12.22 13.93 12.77L13.58 13.21Q13.14 13.76 13.35 14.43L13.47 14.81Q13.69 15.48 13.05 15.78L12.61 15.99Q11.98 16.3 11.59 15.71L11.37 15.38Q10.98 14.8 10.28 14.8L9.72 14.8Q9.02 14.8 8.63 15.38L8.41 15.71Q8.02 16.3 7.39 15.99L6.95 15.78Q6.31 15.48 6.53 14.81L6.65 14.43Q6.86 13.76 6.42 13.21L6.07 12.77Q5.63 12.22 4.94 12.28L4.54 12.32Q3.84 12.37 3.69 11.69L3.58 11.22Q3.42 10.53 4.08 10.28L4.45 10.14Q5.1 9.89 5.26 9.21L5.38 8.66Q5.54 7.97 5.06 7.46L4.78 7.17Q4.3 6.67 4.74 6.12L5.05 5.74Q5.48 5.19 6.09 5.54L6.43 5.75Q7.03 6.1 7.66 5.8Z"
+        android:fillColor="#7CC9BE"
+        android:strokeColor="#2B4F4A" android:strokeWidth="1.6"
+        android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M8 10A2 2 0 1 0 12 10A2 2 0 1 0 8 10Z"
+        android:fillColor="#FFF4DF"
+        android:strokeColor="#2B4F4A" android:strokeWidth="1.6"
+        android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M13.3 15.2L15.2 13.3L21 19.1A1.35 1.35 0 0 1 19.1 21Z"
+        android:fillColor="#F2B84B"
+        android:strokeColor="#2B4F4A" android:strokeWidth="1.6"
+        android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M12.6 12.6L14.2 14.2"
+        android:strokeColor="#2B4F4A" android:strokeWidth="1.92"
+        android:strokeLineCap="round" android:strokeLineJoin="round" />
+</vector>

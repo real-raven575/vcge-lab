@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Helper Launcher, HQ-0512 FINAL Team vCGE: Creative (Crayon), 2026-12-15. Art is a draft for a human artist, not canon. Static: no animation. Easy button PHOTOS "Photos", theme Combo of D and E (DEFAULT), from set everyday, line 1.6 dp. Vector = clean shapes; crayon grain only in the PNG. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path android:pathData="M10.2 2.4L14.6 2L14.8 4.2L10.4 4.6Z"
+        android:fillColor="#F2B84B"
+        android:strokeColor="#2B4F4A" android:strokeWidth="1.6"
+        android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M4.91 5.79Q4.8 4.6 5.99 4.48L17.41 3.32Q18.6 3.2 18.71 4.39L19.89 16.61Q20 17.8 18.81 17.92L7.39 19.08Q6.2 19.2 6.09 18.01Z"
+        android:fillColor="#FFFFFF"
+        android:strokeColor="#2B4F4A" android:strokeWidth="1.6"
+        android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M6.46 6.8Q6.4 6.2 7 6.14L16.6 5.16Q17.2 5.1 17.26 5.7L18.04 13.3Q18.1 13.9 17.5 13.96L7.9 14.94Q7.3 15 7.24 14.4Z"
+        android:fillColor="#8EC9F0"
+        android:strokeColor="#2B4F4A" android:strokeWidth="1.6"
+        android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M7.2 14.9L10.6 11L13.2 13.3L15.4 11.4L18 13.8Z"
+        android:fillColor="#9ACD6E"
+        android:strokeColor="#2B4F4A" android:strokeWidth="1.6"
+        android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M8.4 8.6A1.4 1.4 0 1 0 11.2 8.6A1.4 1.4 0 1 0 8.4 8.6Z"
+        android:fillColor="#F2B84B"
+        android:strokeColor="#2B4F4A" android:strokeWidth="1.6"
+        android:strokeLineCap="round" android:strokeLineJoin="round" />
+</vector>
