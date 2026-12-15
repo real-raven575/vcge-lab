@@ -2107,10 +2107,11 @@ class HelperBoardIme : InputMethodService() {
         val capital = options.indexOfFirst { it.length == 1 && it[0].isUpperCase() && it.equals(label, ignoreCase = true) }
         openCompassWindow { loc, fitH ->
             if (altOptions !== options) return@openCompassWindow
-            val pushes = mutableMapOf(0 to KeyLook.dp(this, 30).toFloat())
-            if (capital > 0) pushes[capital] = KeyLook.dp(this, 25).toFloat()
-            // Choices a few points bigger than the keys' letters (keys use 20 sp).
-            val textPx = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, 24f, resources.displayMetrics)
+            val pushes = mutableMapOf(0 to KeyLook.dp(this, prefs.fanDefaultPushDp).toFloat())
+            if (capital > 0) pushes[capital] = KeyLook.dp(this, prefs.fanCapitalPushDp).toFloat()
+            // Choices a few points bigger than the keys' letters (keys use 20 sp). All adjustable in Settings > 🪭 Fan.
+            val textPx = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, prefs.fanTextSp.toFloat(), resources.displayMetrics)
+            ring.look = CompassView.Look(prefs.fanDim / 100f, prefs.fanGrowMs.toLong(), prefs.fanTraceMs.toLong(), prefs.fanRestPct / 100f, prefs.fanGlow)
             ring.show(options, key.height.toFloat(), fx - loc[0], fy - loc[1], p, pushes, textPx, fitH)
             if (altTapMode) {
                 compassPop?.let { it.isTouchable = true; it.update() }

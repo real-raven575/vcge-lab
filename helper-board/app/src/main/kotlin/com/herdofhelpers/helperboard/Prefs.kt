@@ -169,6 +169,25 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putBoolean("coderKeys", v).apply()
     /** Small marks in key corners showing what a hold types (! over 1, ( over 9...). */
     /** Hold lists open as a compass ring (on) or the older straight list (off). */
+    // 🪭 Fan settings (raven575 23:07 UTC 12-15: its own Settings category, every value adjustable).
+    private fun int(k: String, d: Int) = sp.getInt(k, d)
+    private fun put(k: String, v: Int) = sp.edit().putInt(k, v).apply()
+    /** Background darkness, % black. */
+    var fanDim: Int get() = int("fanDim", 42); set(v) = put("fanDim", v)
+    /** How long the background takes to grow out from the thumb, ms. */
+    var fanGrowMs: Int get() = int("fanGrowMs", 850); set(v) = put("fanGrowMs", v)
+    /** Choice text size, sp (keys are 20). */
+    var fanTextSp: Int get() = int("fanTextSp", 24); set(v) = put("fanTextSp", v)
+    /** How far the default (first) choice sits out from the thumb, dp. */
+    var fanDefaultPushDp: Int get() = int("fanDefaultPushDp", 30); set(v) = put("fanDefaultPushDp", v)
+    /** How far the capital sits out from the thumb, dp. */
+    var fanCapitalPushDp: Int get() = int("fanCapitalPushDp", 25); set(v) = put("fanCapitalPushDp", v)
+    /** How long each light line takes to draw, ms. */
+    var fanTraceMs: Int get() = int("fanTraceMs", 560); set(v) = put("fanTraceMs", v)
+    /** Line brightness once drawn, %. */
+    var fanRestPct: Int get() = int("fanRestPct", 28); set(v) = put("fanRestPct", v)
+    /** Highlight colour: 0 = amber (dark) / theme (light), 1 cyan, 2 pink, 3 theme accent. */
+    var fanGlow: Int get() = int("fanGlow", 0); set(v) = put("fanGlow", v)
     var holdCompass: Boolean
         get() = sp.getBoolean("holdCompass", true)
         set(v) = sp.edit().putBoolean("holdCompass", v).apply()

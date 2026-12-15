@@ -46,6 +46,9 @@ class CompassView(context: Context) : View(context) {
     private var textPx = 0f
     private var shownAt = 0L; private var litAt = 0L
     private var glow = Color.WHITE
+    /** The adjustable look (Settings > 🪭 Fan). */
+    data class Look(val dim: Float = 0.42f, val growMs: Long = 850, val traceMs: Long = 560, val rest: Float = 0.28f, val glow: Int = 0)
+    var look = Look()
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeJoin = Paint.Join.ROUND; strokeCap = Paint.Cap.ROUND }
@@ -62,7 +65,7 @@ class CompassView(context: Context) : View(context) {
         // The first (primary) choice is picked from the start: lift without sliding types it (raven575 12-15).
         lit = 0
         // Highlight = a light complement of the keyboard: warm amber on dark keyboards (Creative's default).
-        glow = if (p.dark) 0xFFFFC85A.toInt() else p.accent
+        glow = when (look.glow) { 1 -> 0xFF5FE8FF.toInt(); 2 -> 0xFFFF6AD5.toInt(); 3 -> p.accent; else -> if (p.dark) 0xFFFFC85A.toInt() else p.accent }
         val extra = (pushes.values.maxOrNull() ?: 0f) / unit
         scale = CompassRing.scaleToFit(options.size, width / unit - extra, fitH / unit - extra)
         val (x, y) = CompassRing.centre(anchorX / unit, anchorY / unit, CompassRing.outer(options.size) * scale + extra + 0.08f, width / unit, fitH / unit)
@@ -96,14 +99,14 @@ class CompassView(context: Context) : View(context) {
         var busy = lit != null  // the picked slot breathes for as long as it is picked
         val stroke = unit * 0.035f
         // The dark background grows out from the thumb in a little under a second (raven575 12-15: 42% black).
-        val grow = ((now - shownAt) / GROW_MS.toFloat()).coerceIn(0f, 1f)
+        val grow = ((now - shownAt) / look.growMs.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
         if (grow < 1f) busy = true
         val reach = slots.maxOf { it.r1 } + kotlin.math.hypot(anchorX - cx, anchorY - cy)
         clip.reset(); clip.addCircle(anchorX, anchorY, reach * (1f - (1f - grow) * (1f - grow)), Path.Direction.CW)
         for (s in slots) {
             wedge(s, frame)
             c.save(); c.clipPath(clip)
-            fill.color = Color.BLACK; fill.alpha = (255 * 0.42f).toInt(); c.drawPath(frame, fill)
+            fill.color = Color.BLACK; fill.alpha = (255 * look.dim).toInt(); c.drawPath(frame, fill)
             c.restore()
         }
         // Farthest lines first, so nearer slots are drawn over them.
@@ -111,10 +114,10 @@ class CompassView(context: Context) : View(context) {
             val on = s.index == lit
             // Biggest (first) choice first, ~40 ms apart, each line ~560 ms; then ~450 ms fade to a dim rest.
             val begin = shownAt + s.index * STAGGER
-            val t = ((now - begin) / DRAW_MS.toFloat()).coerceIn(0f, 1f)
-            val rest = ((now - begin - DRAW_MS) / FADE_MS.toFloat()).coerceIn(0f, 1f)
+            val t = ((now - begin) / look.traceMs.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
+            val rest = ((now - begin - look.traceMs) / FADE_MS.toFloat()).coerceIn(0f, 1f)
             if (t < 1f || rest < 1f) busy = true
-            val bright = if (t < 1f) 1f else 1f - (1f - REST) * rest
+            val bright = if (t < 1f) 1f else 1f - (1f - look.rest) * rest
             // Glass: 10% fill as the frame is drawn; the picked slot rises to ~28% over 260 ms.
             val litT = if (on) ((now - litAt) / 260f).coerceIn(0f, 1f) else 0f
             wedge(s, frame)

@@ -236,6 +236,7 @@ class VaultActivity : Activity() {
         keyboardSection()
         typingSection()
         dictionarySection()
+        fanSection()
         themeSection()
         soundSection()
         recordingLookSection()
@@ -487,7 +488,6 @@ class VaultActivity : Activity() {
         choice("Number pad", com.herdofhelpers.helperboard.core.PadLayout.values().map { it.label to it }, prefs.padLayout) { prefs.padLayout = it }
         multiKeyEditor()
         toggle("Show hold hints (! over 1, ( over 9)", prefs.holdHints) { prefs.holdHints = it }
-        toggle("Hold lists open as a compass ring (slide toward a choice; off = straight list)", prefs.holdCompass) { prefs.holdCompass = it }
         toggle("Show the letter above my thumb", prefs.keyPreview) { prefs.keyPreview = it }
         toggle("Coder keys row ( ` ~ \\ | { } [ ] < > _ = )", prefs.coderKeys) { prefs.coderKeys = it }
         toggle("Show 🌐 switch and ⌄ hide keys (for phones without them)", prefs.showSystemKeys) { prefs.showSystemKeys = it }
@@ -498,6 +498,60 @@ class VaultActivity : Activity() {
         labLayoutEditor()
         text("Tips: double-tap ⇧ for caps lock. Hold ⌫ to keep deleting (it speeds up to whole words). " +
             "Tap ⚙ on the keyboard, or hold 123, to come straight here. Hold the space bar to switch keyboards.")
+    }
+
+    /** 🪭 Fan: the hold-for-more fan, its own category with every value adjustable (raven575 23:07 UTC 12-15). */
+    private fun fanSection() {
+        section("🪭 Fan (hold a key for more)", if (prefs.holdCompass) "On · ${prefs.fanDim}% dark · ${prefs.fanTextSp} sp" else "Off (straight list)")
+        toggle("Hold lists open as a fan (slide toward a choice; off = straight list)", prefs.holdCompass) { prefs.holdCompass = it }
+        text("The first choice is picked from the start: lift without sliding to type it. It opens toward the middle of the keyboard, never under your thumb.")
+        fanPreviewBox()
+        stepper("Background darkness", 0, 90, prefs.fanDim, "%", 2) { replayFan { prefs.fanDim = it } }
+        stepper("Background grows out over", 0, 2000, prefs.fanGrowMs, "ms", 50) { replayFan { prefs.fanGrowMs = it } }
+        stepper("Choice text size (keys are 20)", 14, 40, prefs.fanTextSp, "sp", 1) { replayFan { prefs.fanTextSp = it } }
+        stepper("First choice: distance from the thumb", 0, 80, prefs.fanDefaultPushDp, "dp", 1) { replayFan { prefs.fanDefaultPushDp = it } }
+        stepper("Capital: distance from the thumb", 0, 80, prefs.fanCapitalPushDp, "dp", 1) { replayFan { prefs.fanCapitalPushDp = it } }
+        stepper("Light line draw time", 100, 2000, prefs.fanTraceMs, "ms", 20) { replayFan { prefs.fanTraceMs = it } }
+        stepper("Line brightness once drawn", 0, 100, prefs.fanRestPct, "%", 2) { replayFan { prefs.fanRestPct = it } }
+        choice("Highlight colour", listOf("Amber" to 0, "Cyan" to 1, "Pink" to 2, "My theme" to 3), prefs.fanGlow) { replayFan { prefs.fanGlow = it } }
+        button("↺ Reset the fan to Creative's defaults") {
+            prefs.fanDim = 42; prefs.fanGrowMs = 850; prefs.fanTextSp = 24; prefs.fanDefaultPushDp = 30
+            prefs.fanCapitalPushDp = 25; prefs.fanTraceMs = 560; prefs.fanRestPct = 28; prefs.fanGlow = 0; rebuildHere()
+        }
+    }
+
+    /** Live fan preview (raven575 23:07 UTC 12-15: show the changes on screen): a sample keyboard with the fan
+     * opening over "s" exactly as the keyboard draws it; it replays after every change and on a tap. */
+    private var fanPreview: CompassView? = null
+    private var fanKeys: LinearLayout? = null
+
+    private fun fanPreviewBox() {
+        page.addView(TextView(this).apply { text = "Live preview (tap it to replay):"; textSize = 14f; setTextColor(pal.muted); setPadding(0, dp(6), 0, dp(2)) })
+        val frame = android.widget.FrameLayout(this)
+        val keys = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(4), dp(6), dp(4), dp(6)) }
+        paintPreview(keys)
+        // Room above the keys, as on the phone, where the fan reaches up over the app.
+        frame.addView(keys, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM)
+            .apply { topMargin = dp(130) })
+        val ring = CompassView(this)
+        frame.addView(ring, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        frame.setOnClickListener { replayFan() }
+        page.addView(frame, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        fanPreview = ring; fanKeys = keys
+        ring.post { replayFan() }
+    }
+
+    private fun replayFan(change: () -> Unit = {}) {
+        change()
+        val ring = fanPreview ?: return; val keys = fanKeys ?: return
+        if (!ring.isAttachedToWindow || keys.height == 0) return
+        val unit = keys.height / keys.childCount.coerceAtLeast(1).toFloat()
+        // Over "s" (second letter row, near the left): a left-thumb fan, as when holding s.
+        val kx = keys.left + keys.width * 0.15f; val ky = keys.top + unit * 2.5f
+        ring.look = CompassView.Look(prefs.fanDim / 100f, prefs.fanGrowMs.toLong(), prefs.fanTraceMs.toLong(), prefs.fanRestPct / 100f, prefs.fanGlow)
+        val textPx = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, prefs.fanTextSp.toFloat(), resources.displayMetrics)
+        ring.show(listOf("ß", "S", "ś", "š", "ş"), unit, kx, ky, KeyLook.palette(this, prefs),
+            mapOf(0 to dp(prefs.fanDefaultPushDp).toFloat(), 1 to dp(prefs.fanCapitalPushDp).toFloat()), textPx)
     }
 
     private fun typingSection() {
