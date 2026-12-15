@@ -58,6 +58,16 @@ tap() {
   echo "tap \"$1\" at $(((X1+X2)/2)),$(((Y1+Y2)/2))"
   adb shell input tap $(((X1+X2)/2)) $(((Y1+Y2)/2))
 }
+# Press and hold (ms) on the first element whose text or description contains $1.
+hold() {
+  wait_focus
+  local b; b=$(screen_xml | tr '>' '\n' | grep -E "(text|content-desc)=\"[^\"]*$1" | head -1 \
+    | grep -o 'bounds="\[[0-9]*,[0-9]*\]\[[0-9]*,[0-9]*\]"' | tr -c '0-9\n' ' ' || true)
+  read -r X1 Y1 X2 Y2 <<<"$b"
+  [[ -n "${Y2:-}" ]] || { echo "::error::Nothing to hold for: $1"; diagnose; exit 1; }
+  echo "hold \"$1\" at $(((X1+X2)/2)),$(((Y1+Y2)/2)) for $2 ms"
+  adb shell input swipe $(((X1+X2)/2)) $(((Y1+Y2)/2)) $(((X1+X2)/2)) $(((Y1+Y2)/2)) "$2"
+}
 no_crash() {
   local crashes; crashes=$(adb logcat -d -b crash || true)
   if grep -q "$PKG" <<<"$crashes"; then
@@ -65,11 +75,11 @@ no_crash() {
   fi
 }
 
-step "1 of 8: install"
+step "1 of 9: install"
 adb install -r -g "$APK"
 adb logcat -c; adb logcat -b crash -c || true
 
-step "2 of 8: make Helper Launcher the home app and press Home"
+step "2 of 9: make Helper Launcher the home app and press Home"
 adb shell cmd role add-role-holder android.app.role.HOME "$PKG" 0 || adb shell cmd package set-home-activity "$HOME_ACT"
 sleep 2
 adb shell input keyevent KEYCODE_HOME
@@ -81,14 +91,14 @@ expect "Welcome to Helper Launcher"
 shot 1-welcome
 no_crash
 
-step "3 of 8: choose Full, like a person would"
+step "3 of 9: choose Full, like a person would"
 tap "Full: all my apps"
 sleep 2
 expect "All apps"
 shot 2-full-home
 no_crash
 
-step "4 of 8: open All apps and search"
+step "4 of 9: open All apps and search"
 tap "All apps"
 sleep 2
 expect "Search apps"
@@ -101,36 +111,53 @@ expect "Settings"
 shot 4-search
 no_crash
 
-step "5 of 8: Home closes the drawer"
+step "5 of 9: Home closes the drawer"
 adb shell input keyevent KEYCODE_HOME
 sleep 2
 expect "Good "
 no_crash
 
-step "6 of 8: Easy preview (big buttons)"
+step "6 of 9: Easy preview (big buttons)"
 adb shell am start -W -n "$HOME_ACT" --es previewMode easy
 sleep 2
 expect "Phone"
 shot 5-easy-home
 no_crash
 
-step "7 of 8: Settings open locked"
+step "7 of 9: Settings open locked"
 tap "Settings"
 sleep 2
 expect "Locked: hold here to unlock"
 # raven575's phone showed the mouse note on a touch screen (12-12); a touch screen must get the touch note.
 expect "Touch: tap a setting"
 shot 6-settings-locked
+# Hold the lock like a finger (0.6 s, no movement): the dial-style lock opens at 0.25 s, while the finger is down.
+hold "Locked: hold here to unlock" 600
+sleep 1
+expect "Settings unlocked"
+shot 6b-settings-unlocked
 no_crash
 
-step "8 of 8: What this app can see (never locked) shows the no-internet badge"
+step "8 of 9: What this app can see (never locked) shows the no-internet badge"
 # Swipe up inside the real screen (this emulator is small; a fixed 1600 px start was off the screen, run 49061779071).
 read -r SW SH <<<"$(adb shell wm size | tr -d '\r' | grep -o '[0-9]*x[0-9]*' | tail -1 | tr x ' ')"
 echo "screen ${SW}x${SH}"
-for _ in 1 2 3 4; do adb shell input swipe $((SW/2)) $((SH*8/10)) $((SW/2)) $((SH*2/10)) 300; sleep 1; done
+# Small swipes until the button is on screen: a fixed count overshot once the Tester log section made the page
+# longer (run 49432185192 scrolled the button off the top).
+for _ in $(seq 1 12); do
+  if screen_xml | tr '>' '\n' | grep -q 'text="[^"]*What this app can see'; then break; fi
+  adb shell input swipe $((SW/2)) $((SH*6/10)) $((SW/2)) $((SH*4/10)) 300; sleep 1
+done
 tap "What this app can see"
 sleep 2
 expect "No internet: Helper Launcher cannot go online"
 shot 7-permissions
 no_crash
+
+step "9 of 9: tester log is being written on the phone (raven575 12-15)"
+LOG="$(adb shell run-as "$PKG" cat files/tester-log.txt 2>/dev/null | tr -d '\r')"
+echo "$LOG" | tail -15
+grep -q "| start | Helper Launcher started" <<<"$LOG" || { echo "::error::tester log has no start line"; diagnose; exit 1; }
+grep -q "| screen | Showing Full home" <<<"$LOG" || { echo "::error::tester log has no screen line"; diagnose; exit 1; }
+grep -q "| screen | Settings opened" <<<"$LOG" || { echo "::error::tester log has no Settings line"; diagnose; exit 1; }
 echo; echo "Smoke test passed."

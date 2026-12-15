@@ -124,9 +124,18 @@ class HomeActivity : Activity() {
 
     // ---------------------------------------------------------------- views
 
+    private var lastScreen = ""
+
     private fun render() {
         Log.i(TAG, "render firstRun=${store.firstRun} mode=$mode drawer=$drawerOpen")
         refillDrawer = null // set again below only if the drawer is built
+        val screen = when {
+            previewMode == null && store.firstRun -> "welcome"
+            mode == Store.Mode.EASY -> "Easy home"
+            drawerOpen -> "All apps"
+            else -> "Full home"
+        }
+        if (screen != lastScreen) { lastScreen = screen; LogBook.note("screen", "Showing $screen") }
         val body = when {
             previewMode == null && store.firstRun -> welcomeView()
             mode == Store.Mode.EASY -> easyView()
@@ -171,7 +180,7 @@ class HomeActivity : Activity() {
         addView(Ui.text(context, "🏠 To use Helper Launcher every time you press Home, choose it as your home app:", 16f).apply {
             setPadding(0, Ui.dp(context, 24), 0, Ui.dp(context, 6))
         })
-        addView(Ui.button(context, "Choose my home app", Ui.NAVY) { openHomeSettings() }, Ui.wide(context, 10))
+        addView(Ui.button(context, "Choose my home app", Ui.BLUE) { openHomeSettings() }, Ui.wide(context, 10))
         addView(Ui.text(context, "🔒 Helper Launcher has no internet access. Your apps and choices stay on this phone.", 15f).apply {
             setPadding(0, Ui.dp(context, 20), 0, 0)
         })
@@ -202,8 +211,9 @@ class HomeActivity : Activity() {
         addView(Ui.text(context, choice.title, 26f, bold = true).apply { gravity = Gravity.CENTER })
         setOnClickListener {
             val open = EasyResolver.resolve(context, choice)
-            if (open == null) toast("There is no ${choice.title} app on this phone yet.")
-            else runCatching { startActivity(open) }.onFailure { toast("${choice.title} could not open.") }
+            if (open == null) { LogBook.note("tap", "Easy button ${choice.title}: no app for it"); toast("There is no ${choice.title} app on this phone yet.") }
+            else runCatching { startActivity(open); LogBook.note("tap", "Easy button ${choice.title}: opened") }
+                .onFailure { LogBook.note("tap", "Easy button ${choice.title}: could not open (${it.javaClass.simpleName})"); toast("${choice.title} could not open.") }
         }
     }
 
@@ -295,7 +305,7 @@ class HomeActivity : Activity() {
             maxLines = 2; gravity = Gravity.CENTER; ellipsize = android.text.TextUtils.TruncateAt.END
             setShadowLayer(4f, 0f, 1f, Color.BLACK)
         })
-        setOnClickListener { catalog.launch(app, it) }
+        setOnClickListener { LogBook.note("tap", if (onHome) "Opened an app from the home screen" else "Opened an app from All apps"); catalog.launch(app, it) }
         setOnLongClickListener { showMenu(it, app, onHome); true }
     }
 
