@@ -482,6 +482,7 @@ class VaultActivity : Activity() {
         }
         stepper("Key height", 34, 72, prefs.keyHeightDp, "dp", 2) { prefs.keyHeightDp = it }
         stepper("Space between rows", 0, 16, prefs.rowGapDp, "dp", 1) { prefs.rowGapDp = it }
+        stepper("Hold ⇧ this long for caps lock (or double-tap ⇧)", 300, 3000, prefs.shiftLockMs, "ms", 100) { prefs.shiftLockMs = it }
         numberChoice()
         choice("Number pad", com.herdofhelpers.helperboard.core.PadLayout.values().map { it.label to it }, prefs.padLayout) { prefs.padLayout = it }
         multiKeyEditor()

@@ -558,7 +558,7 @@ class HelperBoardIme : InputMethodService() {
         }
         dict = prefs.loadDictionary()
         policy = FieldPolicy.from(info.inputType, info.imeOptions, prefs.allowPrivateSaving)
-        shift.doubleTapMs = 0 // a tap is one capital; caps lock is a 1.8 s hold (raven575 03:13 UTC 12-14)
+        shift.doubleTapMs = 400 // double-tap locks again; so does a hold, its time set in Settings (raven575 12-15)
         if (!restarting) mode = Mode.ABC
         typed.clear(); lastFix = null; swipeAlternatives = emptyList(); lastSwiped = null
         loadWords()
@@ -566,7 +566,11 @@ class HelperBoardIme : InputMethodService() {
         // app froze the keyboard 3 s+ right here (raven575's freeze log, 05:26 UTC 12-12).
         startBefore = if (android.os.Build.VERSION.SDK_INT >= 30) info.getInitialTextBeforeCursor(120, 0)?.toString() ?: "" else null
         if (startBefore != null) shift.setAutoCap(info.initialCapsMode != 0) else updateAutoCap()
-        render()
+        // Some apps restart the box when it empties (⌫ on the only word). Rebuilding every key then dropped the next
+        // swipe or two (raven575 12-15), so the same box keeps its keys and only relabels them.
+        val sig = listOf(info.inputType, info.imeOptions, info.packageName, mode, policy).hashCode()
+        if (restarting && sig == lastStartSig && keyViews.isNotEmpty() && emojiQuery == null) refresh() else render()
+        lastStartSig = sig
         startBefore = null
         if (testing) startTypingTest()
         android.util.Log.i("HBTEST", "keyboard: started in a box; test box: $testing")
@@ -1728,7 +1732,8 @@ class HelperBoardIme : InputMethodService() {
     // ---------- Keys ----------
 
     private val shiftHoldToken = Any()
-    private val SHIFT_LOCK_MS = 1800L
+    private var lastStartSig = 0
+    private val SHIFT_LOCK_MS get() = prefs.shiftLockMs.toLong()
     private val SHIFT_UNLOCK_MS = 350L
     private var shiftActed = false
     private var shiftRamp: android.animation.ValueAnimator? = null
@@ -1750,7 +1755,7 @@ class HelperBoardIme : InputMethodService() {
                     v.foreground = ring
                     // The ring starts after a short beat, so a plain tap never flashes it.
                     shiftRamp = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
-                        startDelay = 200; duration = SHIFT_LOCK_MS - 200
+                        startDelay = 200; duration = (SHIFT_LOCK_MS - 200).coerceAtLeast(100)
                         addUpdateListener { ring.progress = it.animatedValue as Float }
                         start()
                     }

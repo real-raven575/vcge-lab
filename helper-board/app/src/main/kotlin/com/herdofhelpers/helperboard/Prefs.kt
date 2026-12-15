@@ -197,6 +197,10 @@ class Prefs(context: Context) {
 
     /** Live voice: words appear while you talk (offline), instead of after you stop. */
     /** Keyboard hidden mid-take: keep typing words into the same box as you talk (true), or hold them until you stop. */
+    /** How long to hold ⇧ for caps lock, in ms (raven575 12-15: 1.8 s was too long; adjustable). */
+    var shiftLockMs: Int
+        get() = sp.getInt("shiftLockMs", 1000)
+        set(v) = sp.edit().putInt("shiftLockMs", v.coerceIn(300, 3000)).apply()
     /** Offer an emoji in the strip when its name is typed, swiped or spoken (raven575 22:37 UTC 12-14). */
     var emojiSuggest: Boolean
         get() = sp.getBoolean("emojiSuggest", true)
