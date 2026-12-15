@@ -7,19 +7,24 @@ import kotlin.math.max
 
 /**
  * Lays dials out in equal columns that fill the width (raven575 20:43 UTC 12-12: on the cover screen one dial sat
- * alone with empty space beside it). Two across on a phone, more on wider screens (one more per [TARGET_DP] dp).
+ * alone with empty space beside it). As many across as the smallest dial allows.
  * Each cell gets the column's full width, and the dial inside it is sized to fit, so it grows to use the room.
- * Only one column when two would make a dial smaller than its smallest drawing (120 dp).
+ * As many columns as fit the smallest dial (v4.4).
  */
 class DialGrid(context: Context) : ViewGroup(context) {
     private val d = resources.displayMetrics.density
     private val gap = (6 * d).toInt()
 
+    /** v4.4: simple dials need 100 dp, advanced ones 160 dp, so 3 simple or 2 advanced fit across a 360 dp phone. */
+    private fun minDial(): Float {
+        for (i in 0 until childCount) { val g = getChildAt(i) as? ViewGroup ?: continue
+            for (j in 0 until g.childCount) if ((g.getChildAt(j) as? DialView)?.simple == false) return 160f }
+        return 100f
+    }
+
     private fun cols(w: Int): Int {
-        val wDp = w / d
-        val n = max(2, (wDp / TARGET_DP).toInt())
-        // a cell needs the smallest dial drawing (120 dp) plus its padding and margins
-        return if ((wDp - gap / d * (n - 1)) / n < MIN_CELL_DP) 1 else n
+        val wDp = w / d; val gDp = gap / d
+        return max(1, ((wDp + gDp) / (minDial() + CELL_PAD_DP + gDp)).toInt())
     }
 
     override fun onMeasure(widthSpec: Int, heightSpec: Int) {
@@ -54,13 +59,12 @@ class DialGrid(context: Context) : ViewGroup(context) {
         val g = cell as? ViewGroup ?: return
         val inner = (cw - g.paddingLeft - g.paddingRight) / d
         for (i in 0 until g.childCount) (g.getChildAt(i) as? DialView)?.let { dv ->
-            val s = inner.coerceIn(120f, 272f)
+            val s = inner.coerceIn(if (dv.simple) 100f else 160f, 272f)
             if (kotlin.math.abs(dv.sizeDp - s) > 0.5f) dv.sizeDp = s
         }
     }
 
     companion object {
-        const val TARGET_DP = 200f
-        const val MIN_CELL_DP = 124f
+        const val CELL_PAD_DP = 4f
     }
 }

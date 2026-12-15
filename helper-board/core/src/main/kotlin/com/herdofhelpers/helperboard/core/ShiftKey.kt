@@ -13,12 +13,14 @@ class ShiftKey(var doubleTapMs: Long = 350) {
 
     fun tap(nowMs: Long): Shift {
         val quick = lastTapMs != Long.MIN_VALUE && nowMs - lastTapMs <= doubleTapMs
+        // A quick second tap locks from either state: an automatic capital (ONCE) used to turn off on the first tap,
+        // so the second only turned it back on and double-tap never locked (raven575 12-15).
         state = when (state) {
-            Shift.OFF -> Shift.ONCE
+            Shift.OFF -> if (quick) Shift.LOCKED else Shift.ONCE
             Shift.ONCE -> if (quick) Shift.LOCKED else Shift.OFF
             Shift.LOCKED -> Shift.OFF
         }
-        lastTapMs = nowMs
+        lastTapMs = if (state == Shift.LOCKED) Long.MIN_VALUE else nowMs
         return state
     }
 

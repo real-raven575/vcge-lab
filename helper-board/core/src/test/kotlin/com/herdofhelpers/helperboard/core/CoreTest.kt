@@ -113,6 +113,11 @@ class ShiftKeyTest {
         assertEquals(Shift.OFF, s.tap(5000))
     }
 
+    @Test fun doubleTapLocksFromAnAutomaticCapital() {
+        val s = ShiftKey(); s.setAutoCap(true)
+        s.tap(0); assertEquals(Shift.LOCKED, s.tap(200))
+    }
+
     @Test fun slowSecondTapTurnsOff() {
         val s = ShiftKey()
         s.tap(0); assertEquals(Shift.OFF, s.tap(1000))

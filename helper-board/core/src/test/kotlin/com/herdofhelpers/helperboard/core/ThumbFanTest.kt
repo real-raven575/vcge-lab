@@ -54,4 +54,14 @@ class ThumbFanTest {
         assertTrue(small.last().r1 < fan.last().r1)
         assertTrue(ThumbFan.stripWidth(260f) < ThumbFan.STRIP_WIDTH)
     }
+
+    @Test fun turnMovesTheFanAndKeepsEveryLetter() {
+        val up = ThumbFan.keys(turnDeg = 15f); val down = ThumbFan.keys(turnDeg = -15f)
+        assertTrue(up.minOf { it.p0 } >= 14.9f)
+        assertTrue(down.minOf { it.p0 } < 0f)
+        // Never below the board's bottom edge, never above its top.
+        for (k in down) assertTrue(k.r1 * Math.sin(Math.toRadians(k.p0.toDouble())) > -ThumbFan.PIVOT_BOTTOM)
+        for (k in up) assertTrue(k.p1 <= 88.01f)
+        assertTrue(up.mapNotNull { it.key?.label }.containsAll(fan.mapNotNull { it.key?.label }))
+    }
 }

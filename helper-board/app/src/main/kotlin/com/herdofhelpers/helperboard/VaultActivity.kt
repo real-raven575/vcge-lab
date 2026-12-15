@@ -130,6 +130,7 @@ class VaultActivity : Activity() {
         watchTakes()
         takes.applyRetention(prefs)
         if (intent.hasExtra(EXTRA_OPEN)) savedScroll = null  // a link to a part wins over the old spot
+        touchedCard = null  // coming back: the saved spot below, not a tapped part
         build()
         // Back from sharing or saving a file: the page, the list and the right side return to exactly where you were
         // (raven575 12-12: it came back at the top of the part every time you exported).
@@ -235,6 +236,7 @@ class VaultActivity : Activity() {
         keyboardSection()
         typingSection()
         dictionarySection()
+        fanSection()
         themeSection()
         soundSection()
         recordingLookSection()
@@ -261,7 +263,7 @@ class VaultActivity : Activity() {
                 while (v != null && v !== root) { y += v.top; v = v.parent as? View }
                 sv.scrollTo(0, y)
             }
-        }
+        } else touchedCard?.let { scrollToCard(it) }
     }
 
     /**
@@ -474,13 +476,20 @@ class VaultActivity : Activity() {
         layoutChoice(true)
         text("One thumb: turn the phone sideways. Hold ⇆ on the board to switch hands, hold ⌨ for the normal board. It never switches by itself.")
         stepper("One-thumb aim (moves each touch outward, thumbs land short)", 0, 24, prefs.fanReachDp, "dp", 2) { prefs.fanReachDp = it }
-        button("↺ Reset the one-thumb board (right hand, aim 10 dp)") {
-            prefs.fanReachDp = 10
+        // Sideways angle (raven575 23:09 UTC 12-15), with a live picture that moves as the numbers change.
+        page.addView(TextView(this).apply { text = "Sideways angle, live preview:"; textSize = 14f; setTextColor(pal.muted); setPadding(0, dp(8), 0, dp(2)) })
+        val angle = SidewaysAnglePreview(this).apply { pal = this@VaultActivity.pal; splitTilt = prefs.splitTiltDeg.toFloat(); thumbTurn = prefs.thumbTurnDeg.toFloat() }
+        page.addView(angle, LinearLayout.LayoutParams(dp(300).coerceAtMost(resources.displayMetrics.widthPixels - dp(40)), ViewGroup.LayoutParams.WRAP_CONTENT))
+        stepper("Split: tilt of each half (inner ends lower; below 0 = higher)", -10, 20, prefs.splitTiltDeg, "°", 1) { prefs.splitTiltDeg = it; angle.splitTilt = it.toFloat() }
+        stepper("One thumb: turn the fan (up lifts the lowest keys, down lowers them)", -20, 20, prefs.thumbTurnDeg, "°", 1) { prefs.thumbTurnDeg = it; angle.thumbTurn = it.toFloat() }
+        button("↺ Reset the sideways boards (right hand, aim 10 dp, Split 8°, turn 0°)") {
+            prefs.fanReachDp = 10; prefs.splitTiltDeg = 8; prefs.thumbTurnDeg = 0
             if (prefs.layoutFor(true).isThumb) prefs.setLayoutFor(true, com.herdofhelpers.helperboard.core.LayoutStyle.THUMB_RIGHT)
             build()
         }
         stepper("Key height", 34, 72, prefs.keyHeightDp, "dp", 2) { prefs.keyHeightDp = it }
         stepper("Space between rows", 0, 16, prefs.rowGapDp, "dp", 1) { prefs.rowGapDp = it }
+        stepper("Hold ⇧ this long for caps lock (or double-tap ⇧)", 300, 3000, prefs.shiftLockMs, "ms", 100) { prefs.shiftLockMs = it }
         numberChoice()
         choice("Number pad", com.herdofhelpers.helperboard.core.PadLayout.values().map { it.label to it }, prefs.padLayout) { prefs.padLayout = it }
         multiKeyEditor()
@@ -497,17 +506,71 @@ class VaultActivity : Activity() {
             "Tap ⚙ on the keyboard, or hold 123, to come straight here. Hold the space bar to switch keyboards.")
     }
 
+    /** 🪭 Fan: the hold-for-more fan, its own category with every value adjustable (raven575 23:07 UTC 12-15). */
+    private fun fanSection() {
+        section("🪭 Fan (hold a key for more)", if (prefs.holdCompass) "On · ${prefs.fanDim}% dark · ${prefs.fanTextSp} sp" else "Off (straight list)")
+        toggle("Hold lists open as a fan (slide toward a choice; off = straight list)", prefs.holdCompass) { prefs.holdCompass = it }
+        text("The first choice is picked from the start: lift without sliding to type it. It opens toward the middle of the keyboard, never under your thumb.")
+        fanPreviewBox()
+        stepper("Background darkness", 0, 90, prefs.fanDim, "%", 2) { replayFan { prefs.fanDim = it } }
+        stepper("Background grows out over", 0, 2000, prefs.fanGrowMs, "ms", 50) { replayFan { prefs.fanGrowMs = it } }
+        stepper("Choice text size (keys are 20)", 14, 40, prefs.fanTextSp, "sp", 1) { replayFan { prefs.fanTextSp = it } }
+        stepper("First choice: distance from the thumb", 0, 80, prefs.fanDefaultPushDp, "dp", 1) { replayFan { prefs.fanDefaultPushDp = it } }
+        stepper("Capital: distance from the thumb", 0, 80, prefs.fanCapitalPushDp, "dp", 1) { replayFan { prefs.fanCapitalPushDp = it } }
+        stepper("Light line draw time", 100, 2000, prefs.fanTraceMs, "ms", 20) { replayFan { prefs.fanTraceMs = it } }
+        stepper("Line brightness once drawn", 0, 100, prefs.fanRestPct, "%", 2) { replayFan { prefs.fanRestPct = it } }
+        choice("Highlight colour", listOf("Amber" to 0, "Cyan" to 1, "Pink" to 2, "My theme" to 3), prefs.fanGlow) { replayFan { prefs.fanGlow = it } }
+        button("↺ Reset the fan to Creative's defaults") {
+            prefs.fanDim = 42; prefs.fanGrowMs = 850; prefs.fanTextSp = 24; prefs.fanDefaultPushDp = 30
+            prefs.fanCapitalPushDp = 25; prefs.fanTraceMs = 560; prefs.fanRestPct = 28; prefs.fanGlow = 0; rebuildHere()
+        }
+    }
+
+    /** Live fan preview (raven575 23:07 UTC 12-15: show the changes on screen): a sample keyboard with the fan
+     * opening over "s" exactly as the keyboard draws it; it replays after every change and on a tap. */
+    private var fanPreview: CompassView? = null
+    private var fanKeys: LinearLayout? = null
+
+    private fun fanPreviewBox() {
+        page.addView(TextView(this).apply { text = "Live preview (tap it to replay):"; textSize = 14f; setTextColor(pal.muted); setPadding(0, dp(6), 0, dp(2)) })
+        val frame = android.widget.FrameLayout(this)
+        val keys = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(4), dp(6), dp(4), dp(6)) }
+        paintPreview(keys)
+        // Room above the keys, as on the phone, where the fan reaches up over the app.
+        frame.addView(keys, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM)
+            .apply { topMargin = dp(130) })
+        val ring = CompassView(this)
+        frame.addView(ring, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        frame.setOnClickListener { replayFan() }
+        page.addView(frame, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        fanPreview = ring; fanKeys = keys
+        ring.post { replayFan() }
+    }
+
+    private fun replayFan(change: () -> Unit = {}) {
+        change()
+        val ring = fanPreview ?: return; val keys = fanKeys ?: return
+        if (!ring.isAttachedToWindow || keys.height == 0) return
+        val unit = keys.height / keys.childCount.coerceAtLeast(1).toFloat()
+        // Over "s" (second letter row, near the left): a left-thumb fan, as when holding s.
+        val kx = keys.left + keys.width * 0.15f; val ky = keys.top + unit * 2.5f
+        ring.look = CompassView.Look(prefs.fanDim / 100f, prefs.fanGrowMs.toLong(), prefs.fanTraceMs.toLong(), prefs.fanRestPct / 100f, prefs.fanGlow)
+        val textPx = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, prefs.fanTextSp.toFloat(), resources.displayMetrics)
+        ring.show(listOf("ß", "S", "ś", "š", "ş"), unit, kx, ky, KeyLook.palette(this, prefs),
+            mapOf(0 to dp(prefs.fanDefaultPushDp).toFloat(), 1 to dp(prefs.fanCapitalPushDp).toFloat()), textPx)
+    }
+
     private fun typingSection() {
         section("✍ Typing help", "Autocorrect ${onOff(prefs.autocorrect)} · swipe ${onOff(prefs.swipeTyping)}")
         toggle("Autocorrect: fix clear slips when I press space (⌫ undoes it)", prefs.autocorrect) { prefs.autocorrect = it }
+        toggle("Emoji ideas: typing, swiping or saying an emoji's name (\"thumbs up\", \"happy\") offers it in the strip; tap it to swap the words for the emoji", prefs.emojiSuggest) { prefs.emojiSuggest = it }
         toggle("Offer a missed space (\"fora\" → \"for a\")", prefs.offerMissedSpace) { prefs.offerMissedSpace = it }
         toggle("Swipe typing (slide across the letters)", prefs.swipeTyping) { prefs.swipeTyping = it }
         toggle("⌫ after a swipe deletes the whole word (off = one letter)", prefs.swipeBackspaceWord) { prefs.swipeBackspaceWord = it }
         toggle("After a swipe, a tapped letter starts a new word (adds a space first)", prefs.swipeSpaceBeforeLetter) { prefs.swipeSpaceBeforeLetter = it }
         toggle("Show the swipe ink line", prefs.swipeTrail) { prefs.swipeTrail = it }
         val taught = prefs.swipeTaught
-        text("Swipe picks the most common word that fits. When you tap a different word, it learns that for next time. Learned: ${taught.size}.")
-        if (taught.isNotEmpty()) button("Forget learned swipe picks") { prefs.swipeTaught = emptyMap(); build() }
+        text("Swipe picks the most common word that fits. When you tap a different word, it learns that for next time. Learned: ${taught.size} (listed in 📖 My words, where you can remove them).")
         if (prefs.swipeOffset != Pt(0f, 0f)) button("Forget where my thumb lands") { prefs.swipeOffset = Pt(0f, 0f); build() }
         text("Next-word guesses learn which word you type after which, on this phone only, never in private boxes.")
         if (prefs.nextWords.isNotEmpty()) button("Forget my next-word guesses") {
@@ -547,6 +610,7 @@ class VaultActivity : Activity() {
             fin.addView(smallButton((if (st.finish == k) "✓ " else "") + name, st.finish == k) { saveAnd(st.copy(finish = k)) })
         page.addView(fin)
         toggle("Dials follow my keyboard colours (off = Herd colours)", st.followTheme) { saveAnd(st.copy(followTheme = it)) }
+        toggle("Colour-blind ring (open = white ring, locked = grey)", st.cbRing) { saveAnd(st.copy(cbRing = it)) }
     }
 
     // ---------- 🎙 Recording key look (HQ-0478 v7, raven575 card "Clean, with Advanced" 21:45 UTC 12-10) ----------
@@ -672,6 +736,7 @@ class VaultActivity : Activity() {
         choice("When the keyboard hides", names.mapIndexed { i, n -> n to i }, prefs.floatingRecorder) { prefs.floatingRecorder = it }
         toggle("Show the voice wave beside Buddy while recording", prefs.recWave) { prefs.recWave = it }
         toggle("Keep typing my words into the box while the keyboard is hidden", prefs.hiddenTypeLive) { prefs.hiddenTypeLive = it }
+        toggle("⏎ waits for my words to finish before sending (stops the recording, cleans up, then sends)", prefs.finishVoiceBeforeSend) { prefs.finishVoiceBeforeSend = it }
         if (prefs.floatingRecorder > 0) {
             text((if (float) "✅" else "⬜") + " Floating key: " + (if (float) "allowed" else "needs \"Display over other apps\""))
             if (!float) button("Allow the floating key") {
@@ -724,12 +789,13 @@ class VaultActivity : Activity() {
         }
         cell.addView(TextView(this).apply { text = s; textSize = 12f; setTextColor(pal.text); gravity = Gravity.CENTER; maxLines = 2
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO })
-        val num = TextView(this).apply { textSize = 15f; setTypeface(typeface, Typeface.BOLD); setTextColor(pal.text); gravity = Gravity.CENTER
+        // v4.4: the number lives under the dial in big type (22 dp compact, 30 dp large); tap ✎ to type one
+        val num = TextView(this).apply { textSize = if (max - min > 0 && (max - min) / step <= 100.5f) 22f else 26f; setTypeface(typeface, Typeface.BOLD); setTextColor(pal.text); gravity = Gravity.CENTER
             minHeight = dp(40); minWidth = dp(72); contentDescription = "Type a number for $s" }
-        val dial = DialView(this, min, max, step, value.coerceIn(min, max), unit, pal, value) { v -> num.text = fmt(v); set(v) }
+        val dial = DialView(this, min, max, step, value.coerceIn(min, max), unit, pal, value) { v -> num.text = fmt(v) + " ✎"; set(v) }
         dial.contentDescription = s
         dial.onLock = { o -> dialOpened(dial, o) }
-        num.text = fmt(dial.value)
+        num.text = fmt(dial.value) + " ✎"
         num.setOnClickListener {
             val box = EditText(this).apply {
                 setText(if (step >= 1f) Math.round(dial.value).toString() else "%.2f".format(dial.value)); setSelectAllOnFocus(true)
@@ -805,7 +871,7 @@ class VaultActivity : Activity() {
         val mouse = im?.inputDeviceIds?.any { id -> im.getInputDevice(id)?.let { !it.isVirtual && it.supportsSource(android.view.InputDevice.SOURCE_MOUSE) } == true } == true
         val touch = packageManager.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)
         val lines = ArrayList<String>()
-        if (touch || !mouse) lines += "✋ Touch: press and HOLD a dial's middle 🔒 until the gold ring fills to unlock it. Turn the outer ring for big moves, the inner ring for fine ones. Open, hold on the scale to jump there."
+        if (touch || !mouse) lines += "✋ Touch: press and HOLD a dial's middle 🔒 until the gold ring fills to unlock it. Most dials have one knob: one turn covers everything. Fine-tuning dials add an inner ring for small moves. Open, hold on the scale to jump there."
         if (mouse) lines += "🖱 Mouse: hold the middle to unlock. Drag round the outer ring = big moves, inner ring = fine. Wheel = 1 step (Shift = 10)."
         lines += "Tap a dial's number to type one. Hold the middle 🔓 again to lock it."
         page.addView(TextView(this).apply {
@@ -1106,6 +1172,45 @@ class VaultActivity : Activity() {
         }
     }
 
+    /**
+     * A word button that removes after a second tap ("🗑 Remove?"), so one stray tap can't delete. The page redraws
+     * where it was.
+     */
+    private fun removable(label: String, remove: () -> Unit): Button {
+        var armed = false
+        return smallButton(label) {}.also { b ->
+            b.setOnClickListener {
+                if (!armed) { armed = true; b.text = "🗑 Remove \"$label\"?" } else { remove(); rebuildHere() }
+            }
+        }
+    }
+
+    /** Any redraw after a tap reloads at the top of the part (card) that was tapped in (raven575 22:42 UTC 12-14). */
+    private fun rebuildHere() = build()
+
+    /** The part (card) the last touch landed in; a redraw after that tap opens at its top. Cleared on return to the page. */
+    private var touchedCard: String? = null
+
+    override fun dispatchTouchEvent(e: android.view.MotionEvent): Boolean {
+        if (e.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
+            val r = android.graphics.Rect()
+            touchedCard = cards.lastOrNull { c -> c.view.isShown && c.view.getGlobalVisibleRect(r) && r.contains(e.rawX.toInt(), e.rawY.toInt()) }?.key
+        }
+        return super.dispatchTouchEvent(e)
+    }
+
+    /** After a redraw: the tapped part's top, on the right side (wide screen) or on the page (phone). */
+    private fun scrollToCard(key: String) {
+        val card = cards.firstOrNull { it.key == key }?.view ?: return
+        root.post {
+            val pane = detailPane
+            val sv = root.parent as? ScrollView
+            fun top(inside: View): Int { var y = 0; var v: View? = card; while (v != null && v !== inside) { y += v.top; v = v.parent as? View }; return y }
+            if (pane != null) { pane.scrollTo(0, top(pane)); split?.let { sv?.scrollTo(0, it.top) } }
+            else if (sv != null) sv.scrollTo(0, top(root))
+        }
+    }
+
     private fun dictionarySection() {
         val d = prefs.loadDictionary()
         val taught = com.herdofhelpers.helperboard.core.SpellOnce.parse(prefs.spellOnce).size
@@ -1119,15 +1224,27 @@ class VaultActivity : Activity() {
                 val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
                 row.addView(TextView(this).apply { text = w; textSize = 16f; setTextColor(pal.text) },
                     LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-                row.addView(smallButton("✓ Keep") { d.approve(w); prefs.saveDictionary(d); build() })
-                row.addView(smallButton("✕ Skip") { d.reject(w); prefs.saveDictionary(d); build() })
+                row.addView(smallButton("✓ Keep") { d.approve(w); prefs.saveDictionary(d); rebuildHere() })
+                row.addView(smallButton("✕ Skip") { d.reject(w); prefs.saveDictionary(d); rebuildHere() })
                 page.addView(row)
             }
-            button("✕ Skip all") { d.pending.toList().forEach { d.reject(it) }; prefs.saveDictionary(d); build() }
+            button("✕ Skip all") { d.pending.toList().forEach { d.reject(it) }; prefs.saveDictionary(d); rebuildHere() }
         }
         if (d.words.isNotEmpty()) {
-            text(d.words.joinToString(" · "))
-            button("Clear all my words") { prefs.saveDictionary(com.herdofhelpers.helperboard.core.PersonalDictionary()); build() }
+            text("Saved words (${d.words.size}). Tap a word, then tap again to remove it:")
+            val row = FlowRow(this)
+            for (w in d.words) row.addView(removable(w) { d.remove(w); prefs.saveDictionary(d) })
+            page.addView(row)
+            button("Clear all my words") { prefs.saveDictionary(com.herdofhelpers.helperboard.core.PersonalDictionary()); rebuildHere() }
+        }
+        // Learned swipe picks (raven575 12-14): each one can be removed on its own.
+        val picks = prefs.swipeTaught
+        if (picks.isNotEmpty()) {
+            text("Learned swipe picks (${picks.size}): swipe guessed → you picked. Tap one, then tap again to remove it:")
+            val row = FlowRow(this)
+            for ((guess, picked) in picks) row.addView(removable("$guess → $picked") { prefs.swipeTaught = prefs.swipeTaught - guess })
+            page.addView(row)
+            button("Forget all learned swipe picks") { prefs.swipeTaught = emptyMap(); rebuildHere() }
         }
         spellOnceEditor()
     }
@@ -1151,7 +1268,7 @@ class VaultActivity : Activity() {
                     text = "🗣 $heard  →  ✍ $spelled"; textSize = 16f; setTextColor(pal.text)
                     layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                 })
-                addView(smallButton("🗑") { prefs.spellOnce = so.forget(prefs.spellOnce, heard); build() })
+                addView(smallButton("🗑") { prefs.spellOnce = so.forget(prefs.spellOnce, heard); rebuildHere() })
             })
         }
         fun box(hintText: String, value: String) = android.widget.EditText(this).apply {

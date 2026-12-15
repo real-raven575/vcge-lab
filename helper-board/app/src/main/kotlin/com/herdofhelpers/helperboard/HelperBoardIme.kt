@@ -55,6 +55,9 @@ class HelperBoardIme : InputMethodService() {
     private var frameView: FrameLayout? = null
     private var spaceView: View? = null
     private var altBar: LinearLayout? = null
+    private var compass: CompassView? = null
+    /** Where the finger last touched a key (screen px), so a hold's compass ring opens under it. */
+    private var touchRawX = 0f; private var touchRawY = 0f
     private var trail: InkTrail? = null
     private var altOptions: List<String> = emptyList()
     private var altPicked = 0
@@ -93,7 +96,7 @@ class HelperBoardIme : InputMethodService() {
     private var noticeTap: (() -> Unit)? = null
 
     /** Short notes; the newest leads the suggestion strip and leaves on its own after a few seconds (raven575 12-09, 12-12). */
-    private class Toast(val text: String, val tap: (() -> Unit)?) { var view: View? = null; var folded = false; var played = false; var art: android.graphics.drawable.Drawable? = null }
+    private class Toast(val text: String, val tap: (() -> Unit)?) { var view: View? = null; var folded = false; var played = false; var art: android.graphics.drawable.Drawable? = null; var animEnd = 0L }
     private val toasts = ArrayList<Toast>()
     private var toastBox: LinearLayout? = null
 
@@ -105,6 +108,7 @@ class HelperBoardIme : InputMethodService() {
      */
     private fun holdEnter() {
         val ic = currentInputConnection ?: return
+        if (sendAfterVoice { holdEnter() }) return
         val action = (currentInputEditorInfo?.imeOptions ?: 0) and EditorInfo.IME_MASK_ACTION
         val custom = currentInputEditorInfo?.actionId ?: 0
         val sends = action in listOf(EditorInfo.IME_ACTION_SEND, EditorInfo.IME_ACTION_GO, EditorInfo.IME_ACTION_DONE,
@@ -115,7 +119,15 @@ class HelperBoardIme : InputMethodService() {
             else -> {
                 ic.finishComposingText()
                 val way = sendWays.getInt(currentInputEditorInfo?.packageName ?: "", -1)
-                if (way in SEND_WAYS.indices) trySend(way, learn = false) else { sendPicking = true; refreshSuggestions() }
+                when {
+                    way in SEND_WAYS.indices -> trySend(way, learn = false)
+                    // Every way was tried here and none sent (raven575 card 05:43 UTC 12-14: remember it, stop asking).
+                    way == NO_SEND && SendHelper.isOn -> trySend(HELPER_WAY, learn = false)
+                    way == NO_SEND -> timedNotice("This app ignores keyboard sends: tap its own Send button. (Tap here to try the ways again.)", 5000) {
+                        sendWays.edit().remove(currentInputEditorInfo?.packageName ?: "").remove("failed." + (currentInputEditorInfo?.packageName ?: "")).apply()
+                    }
+                    else -> { sendPicking = true; refreshSuggestions() }
+                }
             }
         }
         updateAutoCap(); refresh()
@@ -128,9 +140,23 @@ class HelperBoardIme : InputMethodService() {
      */
     private var sendPicking = false
     /** Hold 🎙: the music-while-you-talk choices are showing in the strip. */
-    private var micPicking = false
     private val sendWays by lazy { getSharedPreferences("hold_enter_ways", MODE_PRIVATE) }
-    private val SEND_WAYS = listOf("Send action", "Ctrl+⏎", "⏎ key", "Shift+⏎", "Alt+⏎", "⇥ then ⏎")
+    private val NO_SEND = -2
+    /** A way failed while picking; once all have failed, the app is marked [NO_SEND]. */
+    private fun sendWayFailed(pkg: String, way: Int) {
+        val failed = (sendWays.getStringSet("failed.$pkg", emptySet()) ?: emptySet()) + way.toString()
+        val e = sendWays.edit().putStringSet("failed.$pkg", failed)
+        if ((0 until HELPER_WAY).all { it.toString() in failed }) {
+            e.putInt(pkg, NO_SEND)
+            e.apply()
+            timedNotice("None of the ways send in this app. Holding ⏎ here will just remind you to tap its Send button.", 6000)
+            return
+        }
+        e.apply()
+    }
+    private val SEND_WAYS = listOf("Send action", "Ctrl+⏎", "⏎ key", "Shift+⏎", "Alt+⏎", "⇥ then ⏎", "🖐 Tap Send (helper)")
+    /** The optional Accessibility helper (SendHelper) taps the app's own Send button. raven575 05:44 UTC 12-14. */
+    private val HELPER_WAY = 6
 
     private fun trySend(way: Int, learn: Boolean) {
         val ic = currentInputConnection ?: return
@@ -151,6 +177,17 @@ class HelperBoardIme : InputMethodService() {
             3 -> key(KeyEvent.KEYCODE_ENTER, KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON)
             4 -> key(KeyEvent.KEYCODE_ENTER, KeyEvent.META_ALT_ON or KeyEvent.META_ALT_LEFT_ON)
             5 -> { key(KeyEvent.KEYCODE_TAB); Handler(mainLooper).postDelayed({ key(KeyEvent.KEYCODE_ENTER) }, 150) }
+            HELPER_WAY -> if (!SendHelper.isOn) {
+                // Off: open Android's Accessibility page so it can be turned on there (it is never turned on for you).
+                timedNotice("🖐 Turn on \"Helper Board: hold ⏎ to Send\" in Accessibility, then hold ⏎ again.", 8000)
+                runCatching { startActivity(android.content.Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                return
+            } else if (!SendHelper.tapSend(pkg)) {
+                if (!learn) sendWays.edit().remove(pkg).apply()
+                timedNotice("🖐 The helper found no Send button here.", 5000)
+                return
+            }
         }
         Handler(mainLooper).postDelayed({
             val same = currentInputConnection === ic
@@ -161,13 +198,15 @@ class HelperBoardIme : InputMethodService() {
                     ic.deleteSurroundingText(1, 0)
                     if (!learn) sendWays.edit().remove(pkg).apply()
                     timedNotice("$name made a new line here, not a send. Hold ⏎ to try another way.")
+                    if (learn) sendWayFailed(pkg, way)
                 }
                 !same || after != before -> {
-                    if (learn) { sendWays.edit().putInt(pkg, way).apply(); timedNotice("✓ $name sent it. Holding ⏎ in this app will use it from now on.") }
+                    if (learn) { sendWays.edit().putInt(pkg, way).remove("failed.$pkg").apply(); timedNotice("✓ $name sent it. Holding ⏎ in this app will use it from now on.") }
                 }
                 else -> {
                     if (!learn) sendWays.edit().remove(pkg).apply()
                     timedNotice("$name did nothing here. Hold ⏎ to try another way.")
+                    if (learn) sendWayFailed(pkg, way)
                 }
             }
             updateAutoCap(); refreshSuggestions()
@@ -210,6 +249,21 @@ class HelperBoardIme : InputMethodService() {
     }
 
     private val FOLD_MS = 4000L
+
+    /**
+     * The crayon check after a Whisper re-read. While talking, re-reads come every few seconds and the check kept
+     * restarting (raven575 03:19 UTC 12-14), so: never while one is still showing, and at most once per [CHECK_GAP_MS]
+     * for as-you-go re-reads. The last re-read after stopping always gets one unless a check is already up.
+     */
+    private var lastCheckAt = 0L
+    private val CHECK_GAP_MS = 10_000L
+    private fun checkNotice(secs: String, ms: Long, final: Boolean) {
+        val now = SystemClock.uptimeMillis()
+        if (toasts.any { it.text.startsWith("✅") }) return
+        if (!final && now - lastCheckAt < CHECK_GAP_MS) return
+        lastCheckAt = now
+        timedNotice("✅ ${secs}s", ms)
+    }
 
     /** How long a note's animation runs (frame animations only), 0 if it has none. */
     private fun artLength(t: Toast): Long {
@@ -268,7 +322,13 @@ class HelperBoardIme : InputMethodService() {
         if (d != null) {
             c.setCompoundDrawablesRelativeWithIntrinsicBounds(d, null, null, null)
             c.compoundDrawablePadding = if (shown.isEmpty()) 0 else KeyLook.dp(this, 4)
-            if (d is android.graphics.drawable.Animatable && !t.played) { t.played = true; c.post { d.start() } }
+            if (d is android.graphics.drawable.Animatable && !t.played) {
+                t.played = true; t.animEnd = SystemClock.uptimeMillis() + artLength(t); c.post { d.start() }
+            } else if (d is android.graphics.drawable.Animatable && SystemClock.uptimeMillis() < t.animEnd) {
+                // The strip was redrawn mid-play: the old chip let go of the picture and froze it on a frame
+                // (raven575 03:19 UTC 12-14). Hide and show it once the new chip is up, so it carries on from there.
+                c.post { d.setVisible(false, false); d.setVisible(true, false) }
+            }
         }
         t.view = c
         row.addView(c)
@@ -344,10 +404,14 @@ class HelperBoardIme : InputMethodService() {
 
     /** A finished take whose words never reached a box (the keyboard was hidden): one tap types it. */
     private var unplacedTake: String? = null
+        set(v) { field = v; unplacedAt = SystemClock.uptimeMillis() }
+    private var unplacedAt = 0L
 
     private fun addTakeChip(row: LinearLayout) {
         val t = unplacedTake ?: return
         if (policy.isPrivate) return
+        // Offered for 5 minutes, and gone once you type anything else (raven575 03:13 UTC 12-14: it kept coming back).
+        if (SystemClock.uptimeMillis() - unplacedAt > 5 * 60_000L) { unplacedTake = null; return }
         row.addView(chip("🎙 " + com.herdofhelpers.helperboard.core.PastePreview.words(t) + " · take", true) {
             unplacedTake = null
             currentInputConnection?.commitText(t.trim() + " ", 1); updateAutoCap(); refresh()
@@ -463,6 +527,10 @@ class HelperBoardIme : InputMethodService() {
         }
         altBar = bar
         frame.addView(bar, FrameLayout.LayoutParams(0, 0))
+        // Hold lists as a compass ring (raven575 picked Creative's option B, 03:05 UTC 12-14).
+        // It lives in its own pop-up window over the app and the keys (raven575 12-15: "draw on top"), only while open.
+        compassPop?.dismiss(); compassPop = null
+        compass = CompassView(this).apply { visibility = View.INVISIBLE }
         // The swipe trail sits on top of everything and never takes touches.
         val inkLine = InkTrail(this)
         trail = inkLine
@@ -473,7 +541,7 @@ class HelperBoardIme : InputMethodService() {
     }
 
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
-        if (!restarting) { sendPicking = false; micPicking = false }
+        if (!restarting) { sendPicking = false }
         super.onStartInputView(info, restarting)
         floater.hide()  // the keyboard is back; its own 🎙 key shows the take is still recording
         if (recorder == null && deferBox != null) {
@@ -490,7 +558,7 @@ class HelperBoardIme : InputMethodService() {
         }
         dict = prefs.loadDictionary()
         policy = FieldPolicy.from(info.inputType, info.imeOptions, prefs.allowPrivateSaving)
-        shift.doubleTapMs = 350
+        shift.doubleTapMs = 400 // double-tap locks again; so does a hold, its time set in Settings (raven575 12-15)
         if (!restarting) mode = Mode.ABC
         typed.clear(); lastFix = null; swipeAlternatives = emptyList(); lastSwiped = null
         loadWords()
@@ -498,7 +566,11 @@ class HelperBoardIme : InputMethodService() {
         // app froze the keyboard 3 s+ right here (raven575's freeze log, 05:26 UTC 12-12).
         startBefore = if (android.os.Build.VERSION.SDK_INT >= 30) info.getInitialTextBeforeCursor(120, 0)?.toString() ?: "" else null
         if (startBefore != null) shift.setAutoCap(info.initialCapsMode != 0) else updateAutoCap()
-        render()
+        // Some apps restart the box when it empties (⌫ on the only word). Rebuilding every key then dropped the next
+        // swipe or two (raven575 12-15), so the same box keeps its keys and only relabels them.
+        val sig = listOf(info.inputType, info.imeOptions, info.packageName, mode, policy).hashCode()
+        if (restarting && sig == lastStartSig && keyViews.isNotEmpty() && emojiQuery == null) refresh() else render()
+        lastStartSig = sig
         startBefore = null
         if (testing) startTypingTest()
         android.util.Log.i("HBTEST", "keyboard: started in a box; test box: $testing")
@@ -524,6 +596,9 @@ class HelperBoardIme : InputMethodService() {
      */
     override fun onUpdateSelection(oldSelStart: Int, oldSelEnd: Int, newSelStart: Int, newSelEnd: Int, candidatesStart: Int, candidatesEnd: Int) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+        // The cursor moved with no key pressed just before: you tapped into the text (raven575 03:13 UTC 12-14).
+        if (recorder == null && newSelStart == newSelEnd && newSelStart != oldSelStart &&
+            SystemClock.uptimeMillis() - lastKeyAt > 500) main.post { cursorMoved() }
         if (recorder == null || wentHidden || oldSelStart <= 0 || newSelStart != 0 || newSelEnd != 0) return
         val ic = currentInputConnection ?: return
         val empty = ic.getTextBeforeCursor(1, 0).isNullOrEmpty() && ic.getTextAfterCursor(1, 0).isNullOrEmpty()
@@ -537,6 +612,7 @@ class HelperBoardIme : InputMethodService() {
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
+        if (compassPop?.isShowing == true) hideAlternates()
         if (recorder != null) {
             if (prefs.floatingRecorder > 0) {
                 // Keep talking: the take goes on, its words now go to the Take Vault only (the box may be gone), and
@@ -629,7 +705,7 @@ class HelperBoardIme : InputMethodService() {
         val style = prefs.layoutStyle
         val letters = emojiQuery == null && (mode == Mode.ABC || mode == Mode.TAKES)
         if (letters && style == com.herdofhelpers.helperboard.core.LayoutStyle.SPLIT && prefs.wideScreen) {
-            r.addView(splitBoard(Layouts.split(prefs.numberStyle, prefs.multiKeyItems, prefs.language.startsWith("es")))); refreshSuggestions(); return
+            r.addView(splitBoard(Layouts.split(prefs.numberStyle, prefs.multiKeyItems, prefs.language.startsWith("es")), prefs.splitTiltDeg.toFloat())); refreshSuggestions(); return
         }
         arcing = letters && style == com.herdofhelpers.helperboard.core.LayoutStyle.ARC
         var i = 0
@@ -689,7 +765,7 @@ class HelperBoardIme : InputMethodService() {
         val width = (root?.width?.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels) - KeyLook.dp(this, 8)
         // With the 10-key pad: halves 36% each and the pad 24% in the middle, its rows lined up with the bottom rows.
         val halfW = (width * (if (pad != null) 0.36f else 0.42f)).toInt()
-        val drop = (halfW * Math.sin(Math.toRadians(tilt.toDouble()))).toInt()
+        val drop = (halfW * Math.abs(Math.sin(Math.toRadians(tilt.toDouble())))).toInt()
         val box = FrameLayout(this).apply { setPadding(0, 0, 0, drop) }
         fun half(rows: List<List<Key>>, gravity: Int, angle: Float, pivotAtRight: Boolean) {
             val h = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -744,7 +820,7 @@ class HelperBoardIme : InputMethodService() {
         val p = KeyLook.palette(this, prefs)
         val hDp = (resources.configuration.screenHeightDp - 6).coerceIn(220, 480).toFloat()
         val s = com.herdofhelpers.helperboard.core.ThumbFan.scale(hDp)
-        val keys = com.herdofhelpers.helperboard.core.ThumbFan.keys(hDp, left, prefs.language.startsWith("es"), prefs.multiKeyItems)
+        val keys = com.herdofhelpers.helperboard.core.ThumbFan.keys(hDp, left, prefs.language.startsWith("es"), prefs.multiKeyItems, prefs.thumbTurnDeg.toFloat())
         val wPx = resources.displayMetrics.widthPixels
         val hPx = (hDp * d).toInt()
         val stripW = (com.herdofhelpers.helperboard.core.ThumbFan.stripWidth(hDp) * d).toInt().coerceAtMost(wPx)
@@ -892,6 +968,29 @@ class HelperBoardIme : InputMethodService() {
         hidePreview(); showAlternates(tv, actions.keys.toList(), p); altActions = actions; buzz(tv)
     }
 
+    /**
+     * Hold 🎙 (raven575 02:28 + 02:32 UTC 12-14): music while you talk, which mic, and ⚙ to the recording settings.
+     * ✓ marks the current choices. Headset and wired mics are offered only while one is connected.
+     */
+    private fun showMicMenu(tv: View, p: com.herdofhelpers.helperboard.core.HerdPalette) {
+        val actions = LinkedHashMap<String, () -> Unit>()
+        fun music(label: String, v: Int) { actions[(if (prefs.recMusic == v) "✓" else "") + label] = {
+            prefs.recMusic = v; timedNotice("🎙 Music: $label from the next recording", 5000) } }
+        fun mic(v: Int) { val l = MicChoice.label(v).substringBefore(' ') + if (v == MicChoice.AUTO) " auto" else " mic"
+            actions[(if (prefs.recMic == v) "✓" else "") + l] = {
+            prefs.recMic = v
+            timedNotice("🎙 ${MicChoice.label(v)} from the next recording" +
+                (if (v == MicChoice.BLUETOOTH_MIC) " (music pauses: a headset mic puts the headset in call mode)" else ""), 6000) } }
+        actions["⚙"] = { startActivity(Intent(this, VaultActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            .putExtra(VaultActivity.EXTRA_OPEN, VaultActivity.TAKE_VAULT)) }
+        music("⏸ pause", 0); music("🔉 lower", 1); music("🎵 keep", 2)
+        mic(MicChoice.PHONE)
+        if (prefs.recMic == MicChoice.BLUETOOTH_MIC || MicChoice.has(this, MicChoice.BLUETOOTH)) mic(MicChoice.BLUETOOTH_MIC)
+        if (prefs.recMic == MicChoice.WIRED_MIC || MicChoice.has(this, MicChoice.WIRED)) mic(MicChoice.WIRED_MIC)
+        mic(MicChoice.AUTO)
+        hidePreview(); showAlternates(tv, actions.keys.toList(), p); altActions = actions; buzz(tv)
+    }
+
     private fun suggestionBar(): View {
         val bar = suggestionBarInner()
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -961,31 +1060,6 @@ class HelperBoardIme : InputMethodService() {
             addSpellChips(row)
             return
         }
-        if (micPicking) {
-            val now = prefs.recMusic
-            fun pick(label: String, on: Boolean, set: () -> Unit) = row.addView(chip((if (on) "✓ " else "") + label, on) {
-                set(); micPicking = false; timedNotice("🎙 ${label} from the next recording", 5000); refreshSuggestions()
-            })
-            pick("⏸ Pause music", now == 0, { prefs.recMusic = 0 })
-            pick("🔉 Lower music", now == 1, { prefs.recMusic = 1 })
-            pick("🎵 Keep music playing", now == 2, { prefs.recMusic = 2 })
-            // Which mic: headset and wired choices only show while one is connected.
-            val mic = prefs.recMic
-            fun micPick(choice: Int) = row.addView(chip((if (mic == choice) "✓ " else "") + MicChoice.label(choice), mic == choice) {
-                prefs.recMic = choice; micPicking = false
-                timedNotice("🎙 ${MicChoice.label(choice)} from the next recording" +
-                    (if (choice == MicChoice.BLUETOOTH_MIC) " (music pauses: a headset mic puts the headset in call mode)" else ""), 6000)
-                refreshSuggestions()
-            })
-            micPick(MicChoice.AUTO); micPick(MicChoice.PHONE)
-            if (mic == MicChoice.BLUETOOTH_MIC || MicChoice.has(this, MicChoice.BLUETOOTH)) micPick(MicChoice.BLUETOOTH_MIC)
-            if (mic == MicChoice.WIRED_MIC || MicChoice.has(this, MicChoice.WIRED)) micPick(MicChoice.WIRED_MIC)
-            row.addView(chip("⚙", false) { micPicking = false; refreshSuggestions()
-                startActivity(Intent(this, VaultActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    .putExtra(VaultActivity.EXTRA_OPEN, VaultActivity.TAKE_VAULT)) })
-            row.addView(chip("✕", false) { micPicking = false; refreshSuggestions() })
-            return
-        }
         if (sendPicking) {
             row.addView(chip("Send with:", true) {})
             SEND_WAYS.forEachIndexed { i, w -> row.addView(chip(w, false) { sendPicking = false; trySend(i, learn = true) }) }
@@ -996,6 +1070,14 @@ class HelperBoardIme : InputMethodService() {
             row.addView(chip("🔒 Private box: nothing here is learned or saved", false) {}); return
         }
         if (addSpellChips(row)) return
+        cursorWord?.let { (w, _, _) ->
+            val choices = fixMemory[w.lowercase()] ?: emptyList()
+            if (choices.isNotEmpty()) {
+                row.addView(chip("✓ $w", true) { cursorWord = null; refreshSuggestions() })
+                choices.forEach { c -> row.addView(chip(c, false) { swapCursorWord(c) }) }
+                return
+            }
+        }
         lastFix?.let { (original, fixed) ->
             row.addView(chip("↶ $original", true) { undoFix() })
             row.addView(chip("✓ $fixed", false) { lastFix = null; refreshSuggestions() })
@@ -1005,7 +1087,7 @@ class HelperBoardIme : InputMethodService() {
             // The typed best guess comes first (lit), then the other choices; tapping one swaps it in.
             if (swipeAlternatives.isNotEmpty()) row.addView(chip("✓ $swiped", true) { if (logSwipes()) swipeLog.tappedGuess(); lastSwiped = null; swipeAlternatives = emptyList(); refreshSuggestions() })
             swipeAlternatives.forEachIndexed { i, alt -> row.addView(chip(alt, false) { replaceSwiped(swiped, alt, i + 1) }) }
-            if (swipeAlternatives.isNotEmpty()) return
+            if (swipeAlternatives.isNotEmpty()) { addEmojiChips(row, textBefore(120)); return }
         }
         val before = textBefore(120)
         val word = PersonalDictionary.currentWord(before)
@@ -1014,6 +1096,7 @@ class HelperBoardIme : InputMethodService() {
             learnPair(before)
             addTakeChip(row)
             addPasteChip(row)
+            addEmojiChips(row, before)
             // Likely next words before you type (raven575 12-09): yours first, then everyday ones.
             if (!policy.isPrivate && wordsLang == "en" && (before.isEmpty() || before.last().isWhitespace()))
                 for (g in nextWords.guess(prevWord, max = 4)) {
@@ -1049,6 +1132,7 @@ class HelperBoardIme : InputMethodService() {
                 val (fix, picks, unknown) = found
                 if (wantFix) fixReady = word to fix
                 fix?.let { row.addView(chip("→ $it", true) { replaceCurrentWord(word, it) }) }
+                addEmojiChips(row, before)
                 for (s in picks) row.addView(chip(s, false) { replaceCurrentWord(word, s) })
                 if (unknown) row.addView(chip("＋ save \"$word\"", false) {
                     dict.approve(word); prefs.saveDictionary(dict); refreshSuggestions()
@@ -1516,6 +1600,14 @@ class HelperBoardIme : InputMethodService() {
         val canSwipe = k.kind == KeyKind.CHAR && prefs.swipeTyping && emojiQuery == null && mode == Mode.ABC &&
             !(policy.isPrivate && !prefs.allowPrivateSaving)
         tv.setOnTouchListener { v, e ->
+            lastKeyAt = SystemClock.uptimeMillis()
+            if (e.actionMasked == MotionEvent.ACTION_DOWN) {
+                if (unplacedTake != null && k.kind != KeyKind.MIC) unplacedTake = null
+                cursorWord = null
+            }
+            if (altOptions.isEmpty() && (e.actionMasked == MotionEvent.ACTION_DOWN || e.actionMasked == MotionEvent.ACTION_MOVE)) {
+                val here = IntArray(2); v.getLocationOnScreen(here); touchRawX = here[0] + e.x; touchRawY = here[1] + e.y
+            }
             // After a hold, the choices bar is open: slide along it, lift to type the one under your finger.
             // A tap on ✦ opened the list: tap a choice in it, or touch any key to close it without typing.
             if (altOptions.isNotEmpty() && altTapMode) {
@@ -1530,6 +1622,9 @@ class HelperBoardIme : InputMethodService() {
                 }
                 return@setOnTouchListener true
             }
+            // ⇧: tap = one capital; hold 1.8 s (a ring fills, then a click) = caps lock; a lock only turns off with a press
+            // longer than 0.35 s, so a stray touch can't drop it (raven575 03:13 UTC 12-14).
+            if (k.kind == KeyKind.SHIFT) { shiftTouch(v, e, p); return@setOnTouchListener true }
             // Swipe typing: once the finger travels more than half a key, this press is a swipe, not a tap.
             if (canSwipe) when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> { swipeView = v; swipePath.clear(); swipePath.add(toScreen(v, e.x, e.y)); swiping = false }
@@ -1572,18 +1667,11 @@ class HelperBoardIme : InputMethodService() {
                     }
                     if (k.kind == KeyKind.CHAR && prefs.keyPreview) showPreview(v, labelFor(k), p)
                     if (repeats) startRepeat(k)
-                    // Hold ⇧ for 2 s to lock it (raven575, 12-07); a shorter press is just a tap.
-                    if (k.kind == KeyKind.SHIFT) {
-                        shiftHeld = false
-                        main.removeCallbacksAndMessages(shiftHoldToken)
-                        main.postAtTime({ shiftHeld = true; shift.lock(); buzz(v); refresh() }, shiftHoldToken, SystemClock.uptimeMillis() + 2000)
-                    }
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     v.background = KeyLook.keyBackground(this, keyColors(k, p).first, prefs.bubble, gradient = prefs.keyGradient, edge = p.border)
                     hidePreview()
                     if (repeats) stopRepeat()
-                    if (k.kind == KeyKind.SHIFT) main.removeCallbacksAndMessages(shiftHoldToken)
                 }
             }
             repeats // repeating keys handle the whole press here; the rest go on to click and long-press
@@ -1592,7 +1680,7 @@ class HelperBoardIme : InputMethodService() {
             if (k.kind == KeyKind.MULTI && isStarKey(k)) {
                 val options = k.items ?: prefs.multiKeyItems
                 if (options.isNotEmpty()) { showAlternates(tv, options, p); altTapMode = true; altPicked = -1; highlightAlternate(p) }
-            } else if (k.kind == KeyKind.SHIFT && shiftHeld) shiftHeld = false // the 2 s hold already locked it
+            }
             else onKey(k)
         }
         tv.setOnLongClickListener {
@@ -1605,8 +1693,8 @@ class HelperBoardIme : InputMethodService() {
                 // Hold ⏎ to press the box's own Send (raven575 01:12 UTC 12-12: no reaching up for the app's send button,
                 // or waiting for a note that covers it). A box with no Send of its own gets a new line, as before (v2.2).
                 KeyKind.ENTER -> { holdEnter(); buzz(tv); true }
-                // Hold 🎙 for recording choices (raven575 12-14). A fanned-out picker is being designed with Creative.
-                KeyKind.MIC -> { micPicking = !micPicking; sendPicking = false; refreshSuggestions(); buzz(tv); true }
+                // Hold 🎙 for recording choices (raven575 12-14): music, which mic, ⚙.
+                KeyKind.MIC -> { showMicMenu(tv, p); true }
                 KeyKind.CHAR, KeyKind.MULTI -> {
                     val upper = shift.state != Shift.OFF
                     val options = if (k.kind == KeyKind.MULTI) k.items ?: prefs.multiKeyItems else Alternates.forKey(k.label, upper, k.hold)
@@ -1634,7 +1722,7 @@ class HelperBoardIme : InputMethodService() {
         setTextColor(if (active) p.onAccent else p.softInk)
         background = KeyLook.keyBackground(this@HelperBoardIme, if (active) p.accent else p.soft, 0, edge = p.border)
         minHeight = KeyLook.dp(this@HelperBoardIme, 30)
-        setOnClickListener { onClick() }
+        setOnClickListener { lastKeyAt = SystemClock.uptimeMillis(); onClick() }
     }
 
     private fun label(text: String) = TextView(this).apply {
@@ -1645,7 +1733,48 @@ class HelperBoardIme : InputMethodService() {
     // ---------- Keys ----------
 
     private val shiftHoldToken = Any()
-    private var shiftHeld = false
+    private var lastStartSig = 0
+    private val SHIFT_LOCK_MS get() = prefs.shiftLockMs.toLong()
+    private val SHIFT_UNLOCK_MS = 350L
+    private var shiftActed = false
+    private var shiftRamp: android.animation.ValueAnimator? = null
+
+    private fun shiftTouch(v: View, e: MotionEvent, p: com.herdofhelpers.helperboard.core.HerdPalette) {
+        fun stopRamp() { shiftRamp?.cancel(); shiftRamp = null; v.foreground = null }
+        fun click() {
+            buzz(v)
+            v.performHapticFeedback(if (android.os.Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.LONG_PRESS)
+        }
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                shiftActed = false
+                main.removeCallbacksAndMessages(shiftHoldToken); stopRamp(); buzz(v)
+                val locked = shift.state == Shift.LOCKED
+                val wait = if (locked) SHIFT_UNLOCK_MS else SHIFT_LOCK_MS
+                if (!locked) {
+                    val ring = HoldRamp(p.accent, KeyLook.dp(this, 3).toFloat())
+                    v.foreground = ring
+                    // The ring starts after a short beat, so a plain tap never flashes it.
+                    shiftRamp = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
+                        startDelay = 200; duration = (SHIFT_LOCK_MS - 200).coerceAtLeast(100)
+                        addUpdateListener { ring.progress = it.animatedValue as Float }
+                        start()
+                    }
+                }
+                main.postAtTime({
+                    shiftActed = true; stopRamp()
+                    if (locked) shift.tap(SystemClock.uptimeMillis()) else shift.lock()
+                    click(); refresh()
+                }, shiftHoldToken, SystemClock.uptimeMillis() + wait)
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                main.removeCallbacksAndMessages(shiftHoldToken); stopRamp()
+                if (shiftActed || e.actionMasked == MotionEvent.ACTION_CANCEL) return
+                if (shift.state == Shift.LOCKED) timedNotice("⇪ Caps lock is on: hold ⇧ a moment to turn it off", 3000)
+                else { shift.tap(SystemClock.uptimeMillis()); refresh() }
+            }
+        }
+    }
 
     /** Ctrl+Shift+Z: what most apps take as redo. */
     private fun redo() {
@@ -1709,7 +1838,8 @@ class HelperBoardIme : InputMethodService() {
                 val action = currentInputEditorInfo?.imeOptions?.and(EditorInfo.IME_MASK_ACTION) ?: EditorInfo.IME_ACTION_NONE
                 val multiLine = ((currentInputEditorInfo?.inputType ?: 0) and EditorInfo.TYPE_TEXT_FLAG_MULTI_LINE) != 0
                 if (!multiLine && action != EditorInfo.IME_ACTION_NONE && action != EditorInfo.IME_ACTION_UNSPECIFIED) {
-                    ic.performEditorAction(action)
+                    if (!sendAfterVoice { currentInputConnection?.finishComposingText(); currentInputConnection?.performEditorAction(action) })
+                        ic.performEditorAction(action)
                 } else sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER)
                 updateAutoCap(); refresh()
             }
@@ -1816,6 +1946,9 @@ class HelperBoardIme : InputMethodService() {
         val k = IntArray(2); key.getLocationInWindow(k)
         val f = IntArray(2); ((altBar?.parent as? View) ?: key).getLocationInWindow(f)
         val frameW = (altBar?.parent as? View)?.width ?: 0
+        if (prefs.holdCompass && options0.size >= 2 && com.herdofhelpers.helperboard.core.CompassRing.fits(options0.size)) {
+            showCompass(key, options0, p); return
+        }
         val options = if (k[0] - f[0] + key.width / 2 > frameW / 2) com.herdofhelpers.helperboard.core.Alternates.mirrorPairs(options0) else options0
         if (options.size > GRID_FROM) showAlternatesGrid(key, options, p) else showAlternatesRow(key, options, p)
     }
@@ -1919,7 +2052,82 @@ class HelperBoardIme : InputMethodService() {
         highlightAlternate(p)
     }
 
+    /**
+     * Compass ring: the same 8 directions on every key (1st up, 2nd up-right, 3rd up-left, ...). Slide that way and
+     * lift; lifting in the small circle under your thumb cancels. Opened by a tap (✦): tap a slice.
+     */
+    private var compassPop: android.widget.PopupWindow? = null
+
+    /**
+     * Opens the ring's pop-up window: as wide as the keyboard, from the top of the screen down to the keyboard's
+     * bottom, so a ring opened on a low key reaches up over the app instead of shrinking into the keys. It is the
+     * keyboard's own window (no draw-over-other-apps needed) and goes away when the finger lifts. Touches pass
+     * through it while a key is held; a tapped (✦) list takes taps.
+     */
+    private fun openCompassWindow(then: (IntArray, Float) -> Unit) {
+        val ring = compass ?: return
+        val frame = frameView ?: return
+        if (!frame.isAttachedToWindow || frame.windowToken == null) return
+        val f = IntArray(2); frame.getLocationOnScreen(f)
+        val w = frame.width; val h = f[1] + frame.height
+        val pop = compassPop ?: android.widget.PopupWindow(ring, w, h, false).apply {
+            isClippingEnabled = false; setBackgroundDrawable(null); isTouchable = false
+            inputMethodMode = android.widget.PopupWindow.INPUT_METHOD_NOT_NEEDED
+        }.also { compassPop = it }
+        pop.isTouchable = false
+        if (pop.isShowing) pop.update(f[0], 0, w, h) else pop.showAtLocation(frame, Gravity.NO_GRAVITY, f[0], 0)
+        // Where the window really landed decides the ring's place; nudge it once if Android placed it elsewhere.
+        // The ring only uses the part that is on screen (down to the keyboard's bottom), wherever the window landed.
+        fun fit(at: IntArray) = then(at, (h - at[1]).coerceAtMost(ring.height).toFloat())
+        ring.post {
+            val at = IntArray(2); ring.getLocationOnScreen(at)
+            if ((at[1] != 0 || at[0] != f[0]) && pop.isShowing) {
+                pop.update(f[0] - (at[0] - f[0]), -at[1], w, h)
+                ring.post { val again = IntArray(2); ring.getLocationOnScreen(again); fit(again) }
+            } else fit(at)
+        }
+    }
+
+    private fun closeCompassWindow() { runCatching { compassPop?.dismiss() } }
+
+    private fun showCompass(key: View, options: List<String>, p: com.herdofhelpers.helperboard.core.HerdPalette) {
+        val ring = compass ?: return
+        val k = IntArray(2); key.getLocationOnScreen(k)
+        // Held: open under the finger. Tapped (✦ sets tap mode just after this): open over the key's centre.
+        val fx = if (touchRawX in k[0].toFloat()..(k[0] + key.width).toFloat()) touchRawX else k[0] + key.width / 2f
+        val fy = if (touchRawY in k[1].toFloat()..(k[1] + key.height).toFloat()) touchRawY else k[1] + key.height / 2f
+        altBar?.visibility = View.GONE
+        altCells = emptyList()
+        altOptions = options
+        altPicked = 0  // the primary choice is picked from the start (raven575 12-15)
+        ring.onTap = null
+        // The capital's slot sits 25 dp further out, so the thumb doesn't hide it (Creative v4.2); the primary
+        // (first) choice 30 dp (raven575 12-15: a little further from the thumb).
+        val label = (key as? TextView)?.text?.toString().orEmpty()
+        val capital = options.indexOfFirst { it.length == 1 && it[0].isUpperCase() && it.equals(label, ignoreCase = true) }
+        openCompassWindow { loc, fitH ->
+            if (altOptions !== options) return@openCompassWindow
+            val pushes = mutableMapOf(0 to KeyLook.dp(this, prefs.fanDefaultPushDp).toFloat())
+            if (capital > 0) pushes[capital] = KeyLook.dp(this, prefs.fanCapitalPushDp).toFloat()
+            // Choices a few points bigger than the keys' letters (keys use 20 sp). All adjustable in Settings > 🪭 Fan.
+            val textPx = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, prefs.fanTextSp.toFloat(), resources.displayMetrics)
+            ring.look = CompassView.Look(prefs.fanDim / 100f, prefs.fanGrowMs.toLong(), prefs.fanTraceMs.toLong(), prefs.fanRestPct / 100f, prefs.fanGlow)
+            ring.show(options, key.height.toFloat(), fx - loc[0], fy - loc[1], p, pushes, textPx, fitH)
+            if (altTapMode) {
+                compassPop?.let { it.isTouchable = true; it.update() }
+                ring.onTap = { i -> if (i == null) hideAlternates() else { altPicked = i; commitAlternate() } }
+            }
+        }
+    }
+
     private fun pickAlternate(rawX: Float, rawY: Float) {
+        compass?.takeIf { it.visibility == View.VISIBLE }?.let { ring ->
+            val loc = IntArray(2); ring.getLocationOnScreen(loc)
+            // Still on the press point = the primary choice stays picked; an empty direction picks nothing.
+            val i = if (ring.inDeadZone(rawX - loc[0], rawY - loc[1])) 0 else ring.pickAt(rawX - loc[0], rawY - loc[1]) ?: -1
+            if (i != altPicked) { altPicked = i; ring.lit = i.takeIf { it >= 0 }; if (i >= 0) buzz(ring) }
+            return
+        }
         if (altOptions.isEmpty() || altCells.isEmpty()) return
         // The choice whose box is nearest the finger, across and up or down (grids have several rows).
         val loc = IntArray(2)
@@ -1961,7 +2169,7 @@ class HelperBoardIme : InputMethodService() {
         main.post { rerenderKeysIfShiftChanged() }
     }
 
-    private fun hideAlternates() { altOptions = emptyList(); altActions = null; altTapMode = false; altBar?.visibility = View.GONE }
+    private fun hideAlternates() { altOptions = emptyList(); altActions = null; altTapMode = false; altBar?.visibility = View.GONE; compass?.hide(); closeCompassWindow() }
     /** When the open list is the page menu: what each choice does, instead of typing it. */
     private var altActions: Map<String, () -> Unit>? = null
 
@@ -2025,6 +2233,74 @@ class HelperBoardIme : InputMethodService() {
 
     private fun forgetWord() { typed.clear(); lastFix = null; swipeAlternatives = emptyList(); lastSwiped = null }
 
+    /** When a key or chip was last pressed: a cursor move long after that was you tapping into the text. */
+    private var lastKeyAt = 0L
+
+    /**
+     * raven575 16:19 UTC 12-14: a send while you talk sent the phone's rough words. When ⏎ would send and voice is still
+     * recording or being cleaned up, this stops the recording, waits for the clean-up (Whisper) to finish, then runs
+     * [send]. Typing another key, leaving the box, or 40 s passing ends the wait (40 s sends anyway; raven575 16:41 UTC 12-14: longest seen ~28 s). False = no
+     * wait needed, send now. Setting: "⏎ waits for my words to finish before sending" (on by default).
+     */
+    private val SEND_WAIT_MS = 40_000L
+    private var waitingSend: (() -> Unit)? = null
+    private fun voiceBusy() = recorder != null || rolling || notice == FINISHING || notice == WHISPER_READING || pendingFixes.isNotEmpty()
+    private fun sendAfterVoice(send: () -> Unit): Boolean {
+        if (!prefs.finishVoiceBeforeSend || waitingSend != null || !voiceBusy()) return false
+        val ic = currentInputConnection; val keyAt = lastKeyAt; val began = SystemClock.uptimeMillis()
+        waitingSend = send
+        if (recorder != null) stopRecording(insert = true)
+        timedNotice("✍ Finishing your words, then sending…", 4000)
+        val check = object : Runnable { override fun run() {
+            if (waitingSend !== send) return
+            if (currentInputConnection !== ic || lastKeyAt != keyAt) { waitingSend = null; timedNotice("Send cancelled: you typed on.", 3000); return }
+            val waited = SystemClock.uptimeMillis() - began
+            if (voiceBusy() && waited < SEND_WAIT_MS) { main.postDelayed(this, 150); return }
+            waitingSend = null
+            if (waited >= SEND_WAIT_MS) timedNotice("Sent before the clean-up finished (it took over 40 s).", 5000)
+            send(); updateAutoCap(); refresh()
+        } }
+        main.postDelayed(check, 300)
+        return true
+    }
+
+    /**
+     * Words the keyboard changed (autocorrect) or guessed (swipe), with what else it could have been, newest last.
+     * Tap back into one of them and the strip offers those again (raven575 03:13 UTC 12-14). Never in private boxes.
+     */
+    private val fixMemory = LinkedHashMap<String, List<String>>()
+    private fun rememberChoices(shown: String, others: List<String>) {
+        if (policy.isPrivate || shown.isBlank()) return
+        val o = others.filter { it.isNotBlank() && !it.equals(shown, ignoreCase = true) }.distinct().take(5)
+        if (o.isEmpty()) return
+        fixMemory.remove(shown.lowercase()); fixMemory[shown.lowercase()] = o
+        while (fixMemory.size > 60) fixMemory.remove(fixMemory.keys.first())
+    }
+    /** The word the cursor sits in or at the end of, and how many of its letters are before / after the cursor. */
+    private var cursorWord: Triple<String, Int, Int>? = null
+
+    private fun cursorMoved() {
+        // Typing in the middle of a word must not start a new word: no auto space, no swipe or fix carried over.
+        forgetWord(); autoSpace = false; pendingSwipe = null; cursorWord = null
+        val ic = currentInputConnection ?: return
+        val b = ic.getTextBeforeCursor(40, 0)?.toString() ?: ""
+        val a = ic.getTextAfterCursor(40, 0)?.toString() ?: ""
+        val head = b.takeLastWhile { it.isLetterOrDigit() || it == '\'' }
+        val tail = a.takeWhile { it.isLetterOrDigit() || it == '\'' }
+        val w = head + tail
+        if (w.isNotEmpty() && fixMemory.containsKey(w.lowercase())) cursorWord = Triple(w, head.length, tail.length)
+        updateAutoCap(); refreshSuggestions()
+    }
+
+    private fun swapCursorWord(with: String) {
+        val (w, before, after) = cursorWord ?: return
+        val ic = currentInputConnection ?: return
+        ic.beginBatchEdit(); ic.deleteSurroundingText(before, after); ic.commitText(with, 1); ic.endBatchEdit()
+        rememberChoices(with, listOf(w) + (fixMemory[w.lowercase()] ?: emptyList()))
+        cursorWord = null; lastKeyAt = SystemClock.uptimeMillis()
+        refreshSuggestions()
+    }
+
     /** Never in password or private boxes, or web and email addresses (T2, T7). */
     private fun autocorrectAllowed() = !policy.isPrivate && !policy.isWebOrEmail
 
@@ -2044,6 +2320,7 @@ class HelperBoardIme : InputMethodService() {
         ic.deleteSurroundingText(word.length, 0)
         ic.commitText(fix, 1)
         lastFix = word to fix
+        rememberChoices(fix, listOf(word))
     }
 
     /** ⌫ right after a fix puts back exactly what was typed (and drops the space the fix came with). */
@@ -2115,6 +2392,7 @@ class HelperBoardIme : InputMethodService() {
                     swipeLog.swiped(rel, w, h, prefs.layoutStyle.name, found[0], found.drop(1), ms)
                 }
                 swipeAlternatives = found.drop(1).map { style(it) }
+                rememberChoices(word, swipeAlternatives)
                 if (shift.state == com.herdofhelpers.helperboard.core.Shift.ONCE) shift.afterLetter()
                 updateAutoCap(); refresh()
             }
@@ -2150,6 +2428,7 @@ class HelperBoardIme : InputMethodService() {
         val before = ic.getTextBeforeCursor(swiped.length, 0)?.toString()
         if (before == swiped) {
             ic.deleteSurroundingText(swiped.length, 0); ic.commitText(with, 1); if (logSwipes()) swipeLog.picked(with, choice)
+            rememberChoices(with, listOf(swiped) + swipeAlternatives)
             learnSwipe(with)
             // Remember the pick, so the same swipe offers this word first next time (never in private boxes).
             // A pick undoes the opposite one ("not" taught as "bit" and "bit" as "not" kept swapping, 12-07).
@@ -2176,6 +2455,23 @@ class HelperBoardIme : InputMethodService() {
         ic.beginBatchEdit(); ic.deleteSurroundingText(1, 0); ic.commitText("$out ", 1); ic.endBatchEdit()
         forgetWord()
         return true   // the space after it is the keyboard's too, so "?!" still joins up
+    }
+
+    /**
+     * Emoji whose name was just typed, swiped or spoken (raven575 12-14): a tap swaps those words for the emoji.
+     * English names only, never in private boxes.
+     */
+    private fun addEmojiChips(row: LinearLayout, before: String) {
+        if (!prefs.emojiSuggest || wordsLang != "en" || policy.isPrivate) return
+        for (h in EmojiBook.forText(before)) row.addView(chip(h.emoji, false) {
+            val ic = currentInputConnection ?: return@chip
+            // Only if the text is still what the chip was made for.
+            if (ic.getTextBeforeCursor(before.length, 0)?.toString() != before) { refreshSuggestions(); return@chip }
+            ic.beginBatchEdit(); ic.deleteSurroundingText(h.replaceLen, 0); ic.commitText(h.emoji + " ", 1); ic.endBatchEdit()
+            prefs.recentEmoji = Layouts.rememberEmoji(prefs.recentEmoji, h.emoji, EmojiBook.MAX_RECENT)
+            lastSwiped = null; swipeAlternatives = emptyList(); typed.setLength(0); autoSpace = true
+            updateAutoCap(); refresh(); refreshSuggestions()
+        })
     }
 
     private fun replaceCurrentWord(word: String, with: String) {
@@ -2448,7 +2744,7 @@ class HelperBoardIme : InputMethodService() {
                 liveStartBefore = liveStartBefore?.let { moved(it) }
                 for (p in pendingFixes) { p.start = moved(p.start); p.end = moved(p.end) }
                 forgetWord()
-                timedNotice("✅ ${secs}s", 2500)
+                checkNotice(secs, 2500, final = true)
                 updateAutoCap(); refresh()
             }
         }, "helper-board-whisper-fix").start()
@@ -2501,7 +2797,7 @@ class HelperBoardIme : InputMethodService() {
                     if (currentInputConnection?.getTextBeforeCursor(WHOLE, 0)?.toString() == fix.end) heldMark = null
                     rollWords.append(if (rollWords.isEmpty()) "" else " ").append(text)
                     rollFromByte = to; roll.start = fix.end   // the next re-read starts after these words
-                    timedNotice("✅ ${secs}s", 2000)
+                    checkNotice(secs, 2000, final = false)
                 } else if (rollFix === roll) stopRolling()  // the words changed under it: leave them, and stop re-reading
                 afterRoll?.let { afterRoll = null; it() }
             }

@@ -37,7 +37,11 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
- * The Settings dial, v3.3 (Creative CRTV-0131 spec, raven575's decisions 12-12). It starts LOCKED.
+ * The Settings dial, v4.4 (Creative CRTV-0135, raven575's go 05:50 UTC 12-14; v3.3 CRTV-0131 still stands where
+ * v4.4 is silent). Settings with up to 100 steps get the SIMPLE dial (one knob, one turn = whole range); finer ones
+ * get the ADVANCED dial (outer + inner knob). The value is shown under the dial (by the page), the cap holds only
+ * the padlock, and the outer ring lights red (locked) / gold (holding) / green (open), or white/grey for colour-blind.
+ * It starts LOCKED.
  *  - Press and HOLD the centre 0.25 s to unlock, and again to lock (a gold ring fills; the finger may wobble 14 dp).
  *  - Turn the OUTER ring for big moves, the INNER ring for fine ones (10× finer). Turning is read as an angle round
  *    the centre, so a circle moves the value smoothly (v1 read it as a straight line, which felt like a slider).
@@ -57,6 +61,8 @@ class DialView(
     var onLock: ((Boolean) -> Unit)? = null
     /** The drawn size in dp (272 = Creative's reference). The touch box can be bigger (spec section 2). */
     var sizeDp = 120f; set(v) { field = v; requestLayout(); invalidate() }
+    /** One knob, one turn covers the range (v4.4 section 1). Up to 100 steps; finer settings get the inner knob. */
+    val simple = (max - min) / step <= 100.5f
 
     private val d = resources.displayMetrics.density
     private val span = max - min
@@ -70,17 +76,27 @@ class DialView(
 
     // ---------- geometry (dp, from the centre) ----------
     private val k get() = sizeDp / 272f
-    private val lockR get() = max((44 + 4) * k, 24f)
-    private val fineR get() = max((64 + 12) * k, lockR + 22)
-    private val coarseR get() = max((124 + 12) * k, fineR + 22)
-    private val jumpR get() = max((90 + 12) * k, fineR + 0.35f * (coarseR - fineR))
+    /** Cap radius in 272-units: never smaller than 22 dp on screen (v4.4 section 2). */
+    private val capU get() = max(44f, 22f / k)
+    private val lockR get() = max((capU + 4) * k, 24f)
+    private val fineR get() = if (simple) lockR else max((64 + 12) * k, lockR + 22)
+    private val coarseR get() = if (simple) max((124 + 12) * k, lockR + 26) else max((124 + 12) * k, fineR + 22)
+    private val jumpR get() = max((90 + 12) * k, fineR + (if (simple) 0.45f else 0.35f) * (coarseR - fineR))
     private val boxDp get() = max(sizeDp, 2 * coarseR)
 
     // A narrow cell can trim the touch box (never the drawing): the box stays square and inside the cell, so it
     // never reaches a neighbour (spec 2).
     override fun onMeasure(w: Int, h: Int) { val s = resolveSize((boxDp * d).roundToInt(), w); setMeasuredDimension(s, resolveSize(s, h)) }
 
-    fun setOpen(o: Boolean) { if (o == open) return; open = o; lockAnimStart = SystemClock.uptimeMillis(); onLock?.invoke(o); announce(); invalidate() }
+    fun setOpen(o: Boolean) {
+        if (o == open) return
+        val now = SystemClock.uptimeMillis()
+        if (!fromHold) ringFrom = ringNow(now)
+        // a hold leaves its last pose in lockFrom; a key or screen reader toggle starts from the resting pose
+        if (!fromHold) lockFrom = if (open) LockPose(LIFT, ROT, 0f, OPEN_GREEN) else LockPose(0f, 0f, 0f, LOCKED_RED)
+        fromHold = false
+        open = o; lockAnimStart = SystemClock.uptimeMillis(); onLock?.invoke(o); announce(); invalidate()
+    }
     fun setValueFromOutside(v: Float) { raw = v.coerceIn(min, max); put(raw, feel = false) }
 
     private val A0 = (0.75 * PI).toFloat()
@@ -122,8 +138,10 @@ class DialView(
         p.alpha = 255
         // engraved ticks: a dark cut with a light lip just under it; big at each number, mid at halves
         p.strokeCap = Paint.Cap.ROUND
-        for (i in 0..60) {
-            val a = A0 + SW * i / 60f; val big = i % 10 == 0; val mid = i % 5 == 0
+        val nt = if (simple) minOf(60, ((max - min) / step).roundToInt().coerceAtLeast(1)) else 60
+        val mj = if (simple) (if (nt <= 12) 1 else (nt / 6f).roundToInt()) else 10
+        for (i in 0..nt) {
+            val a = A0 + SW * i / nt; val big = i % mj == 0 || i == nt; val mid = !simple && i % 5 == 0
             val r0 = 108 * u; val r1 = (108 + if (big) 10 else if (mid) 7 else 4) * u
             p.strokeWidth = (if (big) 2.2f else 1.2f) * u
             p.color = Color.argb(89, 255, 255, 255)
@@ -163,42 +181,48 @@ class DialView(
         p.style = Paint.Style.STROKE; p.strokeCap = Paint.Cap.ROUND; p.strokeWidth = (if (open) 7 else 5) * u; p.color = acc
         c.drawLine(cx + 81 * u * cos(av), cy + 81 * u * sin(av), cx + 100 * u * cos(av), cy + 100 * u * sin(av), p)
         // inner knob (fine): smaller, finer knurl, turns 10× faster, marker dot in the complementary colour
-        val ai = A0 + SW * frac(value) * 10f
-        shadow(c, cx, cy, 75 * u, 2 * u, 77)
-        p.style = Paint.Style.FILL; p.shader = face(cx, cy, 74 * u, m1, m2, m3); c.drawCircle(cx, cy, 74 * u, p); p.shader = null
-        knurl(c, cx, cy, 67 * u, 74 * u, 60, ai, m1, m3, u)
-        rim(c, cx, cy, 74 * u, 1.5f * u)
-        val fr = (if (open) 6.5f else 5f) * u; val fx = cx + 61 * u * cos(ai); val fy = cy + 61 * u * sin(ai)
-        p.style = Paint.Style.FILL; p.color = fineC; c.drawCircle(fx, fy, fr, p)
-        p.style = Paint.Style.STROKE; p.strokeWidth = 1.5f * u; p.color = m1; c.drawCircle(fx, fy, fr, p)
-        // centre cap: shadow, domed cap, ring in the accent colour while open
-        shadow(c, cx, cy, 45 * u, 2 * u, 77)
-        p.style = Paint.Style.FILL; p.shader = capShader(cx, cy, 44 * u, m1, col(colours.cap), m3); c.drawCircle(cx, cy, 44 * u, p); p.shader = null
-        p.style = Paint.Style.STROKE; p.strokeWidth = (if (open) 3f else 1.5f) * u; p.color = if (open) colours.pointer else m3; c.drawCircle(cx, cy, 44 * u, p)
-        p.strokeCap = Paint.Cap.BUTT
         val now = SystemClock.uptimeMillis()
+        if (!simple) {
+            val fa = fadeStep(now)
+            val ai = A0 + SW * frac(value) * 10f
+            shadow(c, cx, cy, 75 * u, 2 * u, 77)
+            p.style = Paint.Style.FILL; p.shader = face(cx, cy, 74 * u, m1, m2, m3); c.drawCircle(cx, cy, 74 * u, p); p.shader = null
+            if (fa > 0.01f) {
+                // The inner knob turns 10x faster, so while the big knob spins its grip and dot fade out (v4.4 section 6).
+                c.saveLayerAlpha(cx - 75 * u, cy - 75 * u, cx + 75 * u, cy + 75 * u, (255 * fa).toInt())
+                knurl(c, cx, cy, 67 * u, 74 * u, 60, ai, m1, m3, u)
+                // pressed-in dot: fine colour mixed 28% toward #3A3D40, shaded edge, rim dark on top and light below
+                val fr = (if (open) 6.5f else 5f) * u; val fx = cx + 61 * u * cos(ai); val fy = cy + 61 * u * sin(ai)
+                p.style = Paint.Style.FILL; p.color = mix(fineC, DIMPLE, 0.28f); c.drawCircle(fx, fy, fr, p)
+                p.shader = RadialGradient(fx, fy - 0.12f * fr * 2, fr * 1.24f, intArrayOf(Color.argb(26, 255, 255, 255), Color.argb(46, 0, 0, 0), Color.argb(153, 0, 0, 0)),
+                    floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP); c.drawCircle(fx, fy, fr, p); p.shader = null
+                p.style = Paint.Style.STROKE; p.strokeWidth = 1.8f * u
+                p.shader = LinearGradient(fx, fy - fr, fx, fy + fr, intArrayOf(Color.argb(191, 0, 0, 0), Color.argb(26, 0, 0, 0), Color.argb(217, 255, 255, 255)),
+                    floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP); c.drawCircle(fx, fy, fr - 0.4f * u, p); p.shader = null
+                c.restore()
+            }
+            rim(c, cx, cy, 74 * u, 1.5f * u)
+        }
+        // centre cap: shadow, domed cap, ring in the accent colour while open; it holds only the padlock
+        val cr = capU * u; val sc = max(1f, 0.6f / k)
+        shadow(c, cx, cy, cr + u, 2 * u, 77)
+        p.style = Paint.Style.FILL; p.shader = capShader(cx, cy, cr, m1, col(colours.cap), m3); c.drawCircle(cx, cy, cr, p); p.shader = null
+        p.style = Paint.Style.STROKE; p.strokeWidth = (if (open) 3f else 1.5f) * sc * u; p.color = if (open) colours.pointer else m3; c.drawCircle(cx, cy, cr, p)
+        p.strokeCap = Paint.Cap.ROUND
         if (holdStart > 0) {   // gold ring fills while holding
             val t = ((now - holdStart) / HOLD_MS.toFloat()).coerceIn(0f, 1f)
-            p.color = GOLD; p.strokeWidth = max(3f, 4 * u); oval.set(cx - 48 * u, cy - 48 * u, cx + 48 * u, cy + 48 * u)
+            p.color = GOLD; p.strokeWidth = 5 * sc * u; val rr = cr + 5 * u; oval.set(cx - rr, cy - rr, cx + rr, cy + rr)
             c.drawArc(oval, -90f, 360f * t, false, p); postInvalidateOnAnimation()
         }
+        p.strokeCap = Paint.Cap.BUTT
+        ringLight(c, cx, cy, u, now)
         if (jumpStart > 0) {
             val t = ((now - jumpStart) / JUMP_MS.toFloat()).coerceIn(0f, 1f)
             val ja = angOf(jumpTo); p.color = GOLD; p.style = Paint.Style.STROKE; p.strokeWidth = 3 * u
             c.drawCircle(cx + 112 * u * cos(ja), cy + 112 * u * sin(ja), 8 * u * t, p); postInvalidateOnAnimation()
         }
-        p.style = Paint.Style.FILL; p.color = colours.capInk; p.textAlign = Paint.Align.CENTER; p.typeface = Typeface.DEFAULT_BOLD
-        p.textSize = minOf(30f, 22 * max(1f, 0.7f / k)) * u
-        c.drawText(fmtShort(value), cx, cy + (if (sizeDp < 160) 20 else 16) * u, p)
-        p.typeface = Typeface.DEFAULT
-        if (sizeDp >= 160 && unit.isNotEmpty()) { p.textSize = 9.5f * u; p.alpha = 204; c.drawText(unitWord(), cx, cy + 29 * u, p); p.alpha = 255 }
-        padlock(c, cx, cy - 18 * u * max(1f, 0.75f / k), u * max(1f, 0.75f / k), now)
-        // unlock flash
-        val la = now - lockAnimStart
-        if (open && la < 400 && !reduced()) {
-            p.style = Paint.Style.STROKE; p.strokeWidth = 3 * u; p.color = colours.pointer; p.alpha = (255 * (1 - la / 400f)).toInt()
-            c.drawCircle(cx, cy, (44 + 60 * la / 400f) * u, p); p.alpha = 255; postInvalidateOnAnimation()
-        }
+        // the padlock fills the cap and stays inside it, open or shut (26.8 = half the open lock's diagonal)
+        padlock(c, cx, cy, u * (if (simple) 0.82f else 0.95f) * capU / 26.8f, now)
         // tip
         if (tip != null && now < tipUntil) {
             p.style = Paint.Style.FILL; p.textSize = 11 * d; p.textAlign = Paint.Align.CENTER
@@ -238,40 +262,127 @@ class DialView(
         p.alpha = 255
     }
 
-    /** The padlock (spec section 6): J-shaped shackle behind a body; open = swung round the long leg, slid 5 dp right. */
-    private fun padlock(c: Canvas, x: Float, y: Float, u: Float, now: Long) {
-        val dur = if (reduced()) 0L else if (open) 600L else 450L
-        val t = if (dur == 0L) 1f else ((now - lockAnimStart) / dur.toFloat()).coerceIn(0f, 1f)
-        if (t < 1f) postInvalidateOnAnimation()
-        val o = if (open) t else 1f - t                 // 0 = locked shape, 1 = open shape
-        val holding = holdStart > 0
-        val press = if (holding) 2 * u * ((SystemClock.uptimeMillis() - holdStart) / HOLD_MS.toFloat()).coerceIn(0f, 1f) else 0f
-        val lift = 7 * u * minOf(1f, o * 2f)
-        val scaleX = if (o < 0.5f) 1f - 0.92f * (o * 2f) else 0.08f - 0.88f * ((o - 0.5f) * 2f)
-        val slide = 5 * u * o
-        val bw = 18 * u; val bh = 13 * u; val bx = x + slide; val by = y
-        // shackle (behind)
-        p.style = Paint.Style.STROKE; p.strokeWidth = 2.6f * u; p.strokeCap = Paint.Cap.ROUND
-        p.color = Color.rgb(0xCF, 0xD3, 0xD6)
-        val hingeX = bx - bw * 0.3f; val w = bw * 0.6f * scaleX; val top = by - bh * 0.15f - 9 * u - lift + press
-        oval.set(minOf(hingeX, hingeX + w), top, max(hingeX, hingeX + w), top + 2 * 4.5f * u)
-        c.drawArc(oval, 180f, 180f, false, p)
-        c.drawLine(hingeX, top + 4.5f * u, hingeX, by, p)                                 // long leg (hinge)
-        val shortEnd = if (o > 0.02f) top + 4.5f * u + 2 * u else by
-        c.drawLine(hingeX + w, top + 4.5f * u, hingeX + w, shortEnd, p)                  // short leg
-        // body
-        val body = when {
-            holding && !open -> HOLD_UNLOCK
-            holding && open -> HOLD_LOCK
-            open -> if (t < 0.4f) Color.rgb(0xA9, 0xD6, 0xB2) else OPEN_GREEN
-            else -> if (t < 0.3f) Color.rgb(0xE8, 0x46, 0x3B) else if (t < 0.6f) Color.rgb(0xC2, 0x3A, 0x31) else LOCKED_RED
+    // ---------- v4.4 padlock (style A "key and full swing", Creative lockSVG/makeLock) ----------
+    // Drawn from geometry every frame in Creative's 40 x 44 box: the loop turns in 3D round its long leg, so line
+    // widths never squash; the keyhole never turns; a notch on the short leg shows only once the loop lifts.
+    private class LockPose(var lift: Float, var rot: Float, var jolt: Float, var body: Int)
+    private val lockPose = LockPose(0f, 0f, 0f, LOCKED_RED)
+    private var lockFrom = LockPose(0f, 0f, 0f, LOCKED_RED)
+    private val lockPath = android.graphics.Path()
+
+    private fun poseNow(now: Long): LockPose {
+        val q = lockPose
+        if (holdStart > 0) {
+            val t = ((now - holdStart) / HOLD_MS.toFloat()).coerceIn(0f, 1f)
+            if (!open) { q.lift = 0f; q.rot = 0f; q.jolt = 0f; q.body = mix(LOCKED_RED, HOLD_UNLOCK, t) }
+            else { q.lift = LIFT; q.rot = ROT * (1 - inout(t)); q.jolt = 0f; q.body = mix(OPEN_GREEN, HOLD_LOCK, t) }
+            lockFrom = LockPose(q.lift, q.rot, q.jolt, q.body)
+            return q
         }
-        p.style = Paint.Style.FILL; p.color = Color.argb(70, 0, 0, 0)
-        c.drawRoundRect(bx - bw / 2 + u, by + u + press, bx + bw / 2 + u, by + bh + u + press, 2.5f * u, 2.5f * u, p)
-        p.color = body; c.drawRoundRect(bx - bw / 2, by + press, bx + bw / 2, by + bh + press, 2.5f * u, 2.5f * u, p)
-        p.style = Paint.Style.STROKE; p.strokeWidth = u; p.color = Color.argb(150, 255, 255, 255)
-        c.drawRoundRect(bx - bw / 2, by + press, bx + bw / 2, by + bh + press, 2.5f * u, 2.5f * u, p)
+        val t = if (reduced()) 1e9f else (now - lockAnimStart).toFloat()
+        val f = lockFrom
+        if (open) {
+            val total = 600f; val pop = 220f
+            q.lift = LIFT * soft((t / pop).coerceIn(0f, 1f))
+            q.rot = ROT * sine(((t - pop * 0.7f) / (total - pop * 0.7f)).coerceIn(0f, 1f)); q.jolt = 0f
+            q.body = if (t < pop) mix(f.body, TINT, t / pop) else mix(TINT, OPEN_GREEN, ((t - pop) / (total - pop)).coerceIn(0f, 1f))
+            if (t < total) postInvalidateOnAnimation() else { q.lift = LIFT; q.rot = ROT; q.body = OPEN_GREEN }
+        } else {
+            val total = 580f; val push = 240f
+            q.rot = 0f
+            q.lift = if (t < push) f.lift + (0f - f.lift) * cube(t / push) else 0f
+            q.jolt = when { t < push -> 0f; t < push + 60 -> 1.5f * (t - push) / 60f; t < push + 160 -> 1.5f * (1 - (t - push - 60) / 100f); else -> 0f }
+            q.body = when { t < push -> mix(f.body, RED, t / push); t < push + 120 -> mix(RED, RED2, (t - push) / 120f)
+                else -> mix(RED2, LOCKED_RED, ((t - push - 120) / 160f).coerceIn(0f, 1f)) }
+            if (t < total) postInvalidateOnAnimation() else { q.lift = 0f; q.jolt = 0f; q.body = LOCKED_RED }
+        }
+        return q
     }
+
+    /** [s] = px per padlock unit; the 40 x 44 box (viewBox 1 -3) is centred on (cx, cy). */
+    private fun padlock(c: Canvas, cx: Float, cy: Float, s: Float, now: Long) {
+        if (holdStart > 0) postInvalidateOnAnimation()
+        val st = poseNow(now)
+        val th = Math.toRadians(st.rot.toDouble()); val ct = cos(th).toFloat(); val sn = sin(th).toFloat()
+        val L = st.lift; val T = 0.12f; val yl = LB - LSH + LR
+        val sl = ((1 - ct) / 2 * 5)
+        fun X(x: Float) = cx + (x - 21f + sl) * s
+        fun Y(y: Float) = cy + (y - 19f + st.jolt) * s
+        lockPath.reset(); lockPath.moveTo(X(14f), Y(LB + 10 - L)); lockPath.lineTo(X(14f), Y(yl - L))
+        for (i in 0..20) {
+            val a = (PI * i / 20).toFloat(); val h = LR - LR * cos(a)
+            lockPath.lineTo(X(14 + h * ct), Y(yl - LR * sin(a) - L + h * sn * T))
+        }
+        val w2 = 2 * LR; val xs = 14 + w2 * ct; val ye = LB + 4.5f - L + w2 * sn * T
+        lockPath.lineTo(X(xs), Y(ye))
+        p.style = Paint.Style.STROKE; p.strokeCap = Paint.Cap.ROUND; p.strokeJoin = Paint.Join.ROUND
+        p.color = Color.argb(140, 0x1E, 0x23, 0x26); p.strokeWidth = 5.4f * s; c.drawPath(lockPath, p)
+        p.color = Color.rgb(0xC9, 0xCF, 0xD3); p.strokeWidth = 3.4f * s; c.drawPath(lockPath, p)
+        p.color = Color.WHITE; p.alpha = (255 * (0.25f + 0.55f * max(0f, ct))).toInt(); p.strokeWidth = s
+        c.drawLine(X(13.2f), Y(LB + 8 - L), X(13.2f), Y(yl - L), p); p.alpha = 255
+        p.style = Paint.Style.FILL; p.color = Color.argb(204, 0x1E, 0x23, 0x26)
+        c.drawCircle(X(xs - 1.25f * ct), Y(ye - 2.6f), 1.15f * s, p)
+        // body (soft drop shadow), light inner edge, keyhole
+        p.color = Color.argb(70, 0, 0, 0); c.drawRoundRect(X(9f) + 0.6f * s, Y(LB) + 1.2f * s, X(33f) + 0.6f * s, Y(LB + LBH) + 1.2f * s, 4.4f * s, 4.4f * s, p)
+        p.color = st.body; c.drawRoundRect(X(9f), Y(LB), X(33f), Y(LB + LBH), 4.4f * s, 4.4f * s, p)
+        p.style = Paint.Style.STROKE; p.strokeWidth = 1.1f * s; p.color = Color.WHITE; p.alpha = 153
+        c.drawRoundRect(X(9.6f), Y(LB + 0.6f), X(32.4f), Y(LB + LBH - 0.6f), 3.9f * s, 3.9f * s, p); p.alpha = 255
+        val by = LB + LBH / 2
+        p.style = Paint.Style.FILL; p.color = Color.argb(217, 0x1E, 0x23, 0x26)
+        c.drawCircle(X(21f), Y(by - 1.4f), 2.4f * s, p)
+        lockPath.reset(); lockPath.moveTo(X(19.9f), Y(by - 1f)); lockPath.lineTo(X(22.1f), Y(by - 1f)); lockPath.lineTo(X(22.7f), Y(by + 4.6f))
+        lockPath.quadTo(X(21f), Y(by + 5.4f), X(19.3f), Y(by + 4.6f)); lockPath.close(); c.drawPath(lockPath, p)
+        p.strokeJoin = Paint.Join.MITER; p.strokeCap = Paint.Cap.BUTT
+    }
+
+    // ---------- v4.4 outer ring light (Creative makeRing) ----------
+    private var ringFrom = 0f
+    /** 0 locked .. 0.5 gold .. 1 open, plus the bounce. */
+    private fun ringNow(now: Long): Float {
+        if (holdStart > 0) { val t = out(((now - holdStart) / HOLD_MS.toFloat()).coerceIn(0f, 1f)); return if (!open) 0.5f * t else 1 - 0.5f * t }
+        val total = if (open) 480f else 600f
+        val t = if (reduced()) total else (now - lockAnimStart).toFloat()
+        return ringFrom + ((if (open) 1f else 0f) - ringFrom) * sine((t / total).coerceIn(0f, 1f))
+    }
+
+    private fun ringLight(c: Canvas, cx: Float, cy: Float, u: Float, now: Long) {
+        val cb = style.cbRing
+        val rc = ringNow(now)
+        val total = if (open) 480f else 600f; val t = (now - lockAnimStart).toFloat()
+        val b = if (holdStart > 0 || reduced() || t >= total) 0f else sin(PI.toFloat() * (t / (total * 0.75f)).coerceIn(0f, 1f)) * (1 - t / total) * 1.4f
+        if (holdStart == 0L && t < total && !reduced()) postInvalidateOnAnimation()
+        val sc = max(1f, 0.6f / k)
+        val w = (if (cb) 6 + 4 * rc else 3.5f + 1.5f * rc) * (1 + 0.45f * b) * sc * u
+        val col = if (cb) mix(CB_OFF, CB_ON, rc) else if (rc < 0.5f) mix(RING_LOCKED, RING_GOLD, rc * 2) else mix(RING_GOLD, RING_GREEN, (rc - 0.5f) * 2)
+        val r = 131.5f * u
+        p.style = Paint.Style.STROKE
+        if (!cb) { p.color = col; p.alpha = (255 * (0.25f + 0.45f * rc + 0.3f * b).coerceIn(0f, 1f) * 0.45f).toInt(); p.strokeWidth = w * 1.9f; c.drawCircle(cx, cy, r, p) }
+        p.color = col; p.alpha = 255; p.strokeWidth = w; c.drawCircle(cx, cy, r, p)
+        if (cb) { p.color = mix(CB_OFF_EDGE, CB_ON_EDGE, rc); p.strokeWidth = 1.1f * sc * u; c.drawCircle(cx, cy, r + w / 2, p); c.drawCircle(cx, cy, r - w / 2, p) }
+    }
+
+    // ---------- v4.4 fade of the inner knob while the big knob spins fast ----------
+    private var fade = 1f; private var fadeTarget = 1f; private var fastAt = 0L; private var fadeFrame = 0L; private var fingerDown = false
+    private fun fadeStep(now: Long): Float {
+        if (reduced()) { fade = 1f; return 1f }
+        if (fadeTarget < 1f && now - fastAt > 110) fadeTarget = 1f
+        val dt = (if (fadeFrame == 0L) 16L else now - fadeFrame).coerceIn(0L, 64L).toFloat(); fadeFrame = now
+        val stepF = dt / (if (fadeTarget < fade) 140f else if (fingerDown) 420f else 260f)
+        fade = if (abs(fadeTarget - fade) <= stepF) fadeTarget else fade + Math.signum(fadeTarget - fade) * stepF
+        if (fade != fadeTarget || (fingerDown && fadeTarget < 1f)) postInvalidateOnAnimation() else fadeFrame = 0L
+        return fade
+    }
+
+    private fun mix(a: Int, b: Int, t: Float): Int {
+        val x = t.coerceIn(0f, 1f)
+        return Color.rgb((Color.red(a) + (Color.red(b) - Color.red(a)) * x).roundToInt(), (Color.green(a) + (Color.green(b) - Color.green(a)) * x).roundToInt(),
+            (Color.blue(a) + (Color.blue(b) - Color.blue(a)) * x).roundToInt())
+    }
+    private fun out(t: Float) = 1 - (1 - t) * (1 - t) * (1 - t)
+    private fun cube(t: Float) = t * t * t
+    private fun inout(t: Float) = if (t < .5f) 4 * t * t * t else 1 - Math.pow((-2.0 * t + 2), 3.0).toFloat() / 2
+    private fun sine(t: Float) = ((1 - cos(PI * t)) / 2).toFloat()
+    private fun soft(t: Float): Float { val c = 1.1f; val x = t - 1; return 1 + (c + 1) * x * x * x + c * x * x }
 
     private fun unitWord() = when (unit) { "s" -> "seconds"; "°" -> "degrees"; "%" -> "percent"; else -> unit }
     private fun fmtShort(v: Float) = if (step >= 1f) Math.round(v).toString() else "%.2f".format(v).trimEnd('0').trimEnd('.')
@@ -347,8 +458,11 @@ class DialView(
     private var lastAng = 0f
     private var turning = false
     private var zone = 0               // 1 lock, 2 fine, 3 coarse
+    private var lastMoveAt = 0L
+    private var fromHold = false
     private val holdRun = Runnable {
-        holdStart = 0; setOpen(!open); jumpStart = 0
+        poseNow(SystemClock.uptimeMillis()); ringFrom = ringNow(SystemClock.uptimeMillis())
+        holdStart = 0; fromHold = true; setOpen(!open); jumpStart = 0
     }
     private val jumpRun = Runnable {
         if (!open) return@Runnable
@@ -372,7 +486,8 @@ class DialView(
                 parent?.requestDisallowInterceptTouchEvent(true)      // own the touch at once (locked or open)
                 downX = e.x; downY = e.y; turning = false
                 lastAng = atan2(e.y - cy, e.x - cx)
-                zone = when { dist <= lockR -> 1; dist <= fineR -> 2; else -> 3 }
+                zone = when { dist <= lockR -> 1; !simple && dist <= fineR -> 2; else -> 3 }
+                fingerDown = true; lastMoveAt = SystemClock.uptimeMillis()
                 innerTouch = zone == 2
                 if (zone == 1) { holdStart = SystemClock.uptimeMillis(); buzz(Feel.HOLD); postDelayed(holdRun, HOLD_MS); invalidate() }
                 else if (zone == 3 && open && dist >= jumpR) {
@@ -395,6 +510,10 @@ class DialView(
                             if (da > PI) da -= (2 * PI).toFloat(); if (da < -PI) da += (2 * PI).toFloat()
                             lastAng = a
                             val gear = if (zone == 2) 0.1f else 1f
+                            if (!simple && zone == 3) {
+                                val tNow = SystemClock.uptimeMillis(); val sp = abs(da) / max(8L, tNow - lastMoveAt).toFloat(); lastMoveAt = tNow
+                                if (sp > 0.0025f) { fastAt = tNow; fadeTarget = 0f; invalidate() }
+                            }
                             raw = (raw + da / SW * span * gear).coerceIn(min, max)
                             put(raw)
                         }
@@ -404,10 +523,10 @@ class DialView(
             MotionEvent.ACTION_UP -> {
                 if (zone == 1 && holdStart > 0) { cancelHold(); showTip("Keep holding until the gold ring fills") }
                 else if (zone != 1 && !turning && !open && jumpStart == 0L) showTip("Press and hold the middle to unlock")
-                cancelJump()
+                cancelJump(); fingerDown = false; if (fade < 1f) { fadeTarget = 1f; invalidate() }
                 parent?.requestDisallowInterceptTouchEvent(false); performClick()
             }
-            MotionEvent.ACTION_CANCEL -> { cancelHold(); cancelJump(); parent?.requestDisallowInterceptTouchEvent(false) }
+            MotionEvent.ACTION_CANCEL -> { cancelHold(); cancelJump(); fingerDown = false; fadeTarget = 1f; invalidate(); parent?.requestDisallowInterceptTouchEvent(false) }
         }
         return true
     }
@@ -464,20 +583,34 @@ class DialView(
         val HOLD_UNLOCK = Color.rgb(0x6E, 0x8A, 0x62)
         val HOLD_LOCK = Color.rgb(0xB8, 0x44, 0x3B)
         val OPEN_GREEN = Color.rgb(0x3E, 0x9A, 0x5A)
+        val TINT = Color.rgb(0xA9, 0xD6, 0xB2)
+        val RED = Color.rgb(0xE8, 0x46, 0x3B)
+        val RED2 = Color.rgb(0xC2, 0x3A, 0x31)
+        val DIMPLE = Color.rgb(0x3A, 0x3D, 0x40)
+        val RING_LOCKED = Color.rgb(0x8E, 0x35, 0x30)
+        val RING_GOLD = Color.rgb(0xE9, 0xB4, 0x40)
+        val RING_GREEN = Color.rgb(0x3F, 0xBF, 0x6A)
+        val CB_OFF = Color.rgb(0x4A, 0x4C, 0x4F); val CB_OFF_EDGE = Color.rgb(0xD6, 0xD8, 0xDA)
+        val CB_ON = Color.WHITE; val CB_ON_EDGE = Color.rgb(0x11, 0x11, 0x11)
+        // padlock geometry in Creative's 40 x 44 box (v4.2+): body top, body height, loop height, open lift, arc radius
+        const val LB = 20f; const val LBH = 20.4f; const val LSH = 11.25f; const val LIFT = 9f; const val LR = 7f
+        const val ROT = 150f
     }
 }
 
 /** The user's dial choices (spec sections 5 and 7). Defaults: Herd enamel, follow theme, Soft tock, Few, both marks on. */
-data class DialStyle(val finish: String, val followTheme: Boolean, val sound: Int, val clickWhen: Int, val markDefault: Boolean, val markEnds: Boolean) {
+data class DialStyle(val finish: String, val followTheme: Boolean, val sound: Int, val clickWhen: Int, val markDefault: Boolean, val markEnds: Boolean,
+                     /** Colour-blind ring (v4.4 section 5): open = thick white ring, locked = dark grey; no glow. */
+                     val cbRing: Boolean = false) {
     companion object {
         private fun sp(c: Context) = c.applicationContext.getSharedPreferences("helper_board", Context.MODE_PRIVATE)
         fun load(c: Context) = sp(c).let {
             DialStyle(it.getString("dialFinish", "ENAMEL")!!, it.getBoolean("dialFollowTheme", true), it.getInt("dialSound", 1),
-                it.getInt("dialClickWhen", 3), it.getBoolean("dialMarkDefault", true), it.getBoolean("dialMarkEnds", true))
+                it.getInt("dialClickWhen", 3), it.getBoolean("dialMarkDefault", true), it.getBoolean("dialMarkEnds", true), it.getBoolean("dialCbRing", false))
         }
         fun save(c: Context, s: DialStyle) = sp(c).edit().putString("dialFinish", s.finish).putBoolean("dialFollowTheme", s.followTheme)
             .putInt("dialSound", s.sound).putInt("dialClickWhen", s.clickWhen).putBoolean("dialMarkDefault", s.markDefault)
-            .putBoolean("dialMarkEnds", s.markEnds).apply()
+            .putBoolean("dialMarkEnds", s.markEnds).putBoolean("dialCbRing", s.cbRing).apply()
     }
 }
 

@@ -84,6 +84,13 @@ class Prefs(context: Context) {
     var fanReachDp: Int
         get() = sp.getInt("fanReachDp", 10)
         set(v) = sp.edit().putInt("fanReachDp", v).apply()
+    /** Sideways boards' angle (raven575 23:09 UTC 12-15): Split halves' tilt, and the one-thumb fan's turn round the thumb. */
+    var splitTiltDeg: Int
+        get() = sp.getInt("splitTiltDeg", 8)
+        set(v) = sp.edit().putInt("splitTiltDeg", v).apply()
+    var thumbTurnDeg: Int
+        get() = sp.getInt("thumbTurnDeg", 0)
+        set(v) = sp.edit().putInt("thumbTurnDeg", v).apply()
 
     /**
      * Swipe picks you taught (raven575 12-05: "assume the most common word, unless taught otherwise"): first guess
@@ -168,6 +175,30 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("coderKeys", false)
         set(v) = sp.edit().putBoolean("coderKeys", v).apply()
     /** Small marks in key corners showing what a hold types (! over 1, ( over 9...). */
+    /** Hold lists open as a compass ring (on) or the older straight list (off). */
+    // 🪭 Fan settings (raven575 23:07 UTC 12-15: its own Settings category, every value adjustable).
+    private fun int(k: String, d: Int) = sp.getInt(k, d)
+    private fun put(k: String, v: Int) = sp.edit().putInt(k, v).apply()
+    /** Background darkness, % black. */
+    var fanDim: Int get() = int("fanDim", 42); set(v) = put("fanDim", v)
+    /** How long the background takes to grow out from the thumb, ms. */
+    var fanGrowMs: Int get() = int("fanGrowMs", 850); set(v) = put("fanGrowMs", v)
+    /** Choice text size, sp (keys are 20). */
+    var fanTextSp: Int get() = int("fanTextSp", 24); set(v) = put("fanTextSp", v)
+    /** How far the default (first) choice sits out from the thumb, dp. */
+    var fanDefaultPushDp: Int get() = int("fanDefaultPushDp", 30); set(v) = put("fanDefaultPushDp", v)
+    /** How far the capital sits out from the thumb, dp. */
+    var fanCapitalPushDp: Int get() = int("fanCapitalPushDp", 25); set(v) = put("fanCapitalPushDp", v)
+    /** How long each light line takes to draw, ms. */
+    var fanTraceMs: Int get() = int("fanTraceMs", 560); set(v) = put("fanTraceMs", v)
+    /** Line brightness once drawn, %. */
+    var fanRestPct: Int get() = int("fanRestPct", 28); set(v) = put("fanRestPct", v)
+    /** Highlight colour: 0 = amber (dark) / theme (light), 1 cyan, 2 pink, 3 theme accent. */
+    var fanGlow: Int get() = int("fanGlow", 0); set(v) = put("fanGlow", v)
+    var holdCompass: Boolean
+        get() = sp.getBoolean("holdCompass", true)
+        set(v) = sp.edit().putBoolean("holdCompass", v).apply()
+
     var holdHints: Boolean
         get() = sp.getBoolean("holdHints", true)
         set(v) = sp.edit().putBoolean("holdHints", v).apply()
@@ -192,6 +223,19 @@ class Prefs(context: Context) {
 
     /** Live voice: words appear while you talk (offline), instead of after you stop. */
     /** Keyboard hidden mid-take: keep typing words into the same box as you talk (true), or hold them until you stop. */
+    /** How long to hold ⇧ for caps lock, in ms (raven575 12-15: 1.8 s was too long; adjustable). */
+    var shiftLockMs: Int
+        get() = sp.getInt("shiftLockMs", 1000)
+        set(v) = sp.edit().putInt("shiftLockMs", v.coerceIn(300, 3000)).apply()
+    /** Offer an emoji in the strip when its name is typed, swiped or spoken (raven575 22:37 UTC 12-14). */
+    var emojiSuggest: Boolean
+        get() = sp.getBoolean("emojiSuggest", true)
+        set(v) = sp.edit().putBoolean("emojiSuggest", v).apply()
+    /** ⏎ (tap or hold) that sends waits until the voice clean-up has finished (raven575 16:19 UTC 12-14). */
+    var finishVoiceBeforeSend: Boolean
+        get() = sp.getBoolean("finishVoiceBeforeSend", true)
+        set(v) = sp.edit().putBoolean("finishVoiceBeforeSend", v).apply()
+
     var hiddenTypeLive: Boolean
         get() = sp.getBoolean("hiddenTypeLive", true)
         set(v) = sp.edit().putBoolean("hiddenTypeLive", v).apply()

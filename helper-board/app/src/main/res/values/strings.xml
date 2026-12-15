@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Helper Board</string>
+    <string name="send_helper_about">Lets Helper Board tap an app\'s own Send button when you hold the enter key, in apps that ignore every key a keyboard can send. It looks at the screen only when you hold enter, only in the app you are typing in, and taps only a button labelled Send. It keeps and sends nothing. Turn it off here any time.</string>
 </resources>

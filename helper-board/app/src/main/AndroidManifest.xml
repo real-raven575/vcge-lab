@@ -108,6 +108,20 @@
             android:exported="false"
             android:foregroundServiceType="microphone" />
 
+        <!-- Optional: taps an app's own Send button when you hold ⏎ (off until turned on in Accessibility settings). -->
+        <service
+            android:name=".SendHelper"
+            android:exported="true"
+            android:label="Helper Board: hold ⏎ to Send"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/send_helper" />
+        </service>
+
         <service
             android:name=".HelperBoardIme"
             android:exported="true"
