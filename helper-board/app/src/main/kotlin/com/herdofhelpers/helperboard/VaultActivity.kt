@@ -476,8 +476,14 @@ class VaultActivity : Activity() {
         layoutChoice(true)
         text("One thumb: turn the phone sideways. Hold ⇆ on the board to switch hands, hold ⌨ for the normal board. It never switches by itself.")
         stepper("One-thumb aim (moves each touch outward, thumbs land short)", 0, 24, prefs.fanReachDp, "dp", 2) { prefs.fanReachDp = it }
-        button("↺ Reset the one-thumb board (right hand, aim 10 dp)") {
-            prefs.fanReachDp = 10
+        // Sideways angle (raven575 23:09 UTC 12-15), with a live picture that moves as the numbers change.
+        page.addView(TextView(this).apply { text = "Sideways angle, live preview:"; textSize = 14f; setTextColor(pal.muted); setPadding(0, dp(8), 0, dp(2)) })
+        val angle = SidewaysAnglePreview(this).apply { pal = this@VaultActivity.pal; splitTilt = prefs.splitTiltDeg.toFloat(); thumbTurn = prefs.thumbTurnDeg.toFloat() }
+        page.addView(angle, LinearLayout.LayoutParams(dp(300).coerceAtMost(resources.displayMetrics.widthPixels - dp(40)), ViewGroup.LayoutParams.WRAP_CONTENT))
+        stepper("Split: tilt of each half (inner ends lower; below 0 = higher)", -10, 20, prefs.splitTiltDeg, "°", 1) { prefs.splitTiltDeg = it; angle.splitTilt = it.toFloat() }
+        stepper("One thumb: turn the fan (up lifts the lowest keys, down lowers them)", -20, 20, prefs.thumbTurnDeg, "°", 1) { prefs.thumbTurnDeg = it; angle.thumbTurn = it.toFloat() }
+        button("↺ Reset the sideways boards (right hand, aim 10 dp, Split 8°, turn 0°)") {
+            prefs.fanReachDp = 10; prefs.splitTiltDeg = 8; prefs.thumbTurnDeg = 0
             if (prefs.layoutFor(true).isThumb) prefs.setLayoutFor(true, com.herdofhelpers.helperboard.core.LayoutStyle.THUMB_RIGHT)
             build()
         }

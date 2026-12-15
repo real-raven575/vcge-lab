@@ -84,6 +84,13 @@ class Prefs(context: Context) {
     var fanReachDp: Int
         get() = sp.getInt("fanReachDp", 10)
         set(v) = sp.edit().putInt("fanReachDp", v).apply()
+    /** Sideways boards' angle (raven575 23:09 UTC 12-15): Split halves' tilt, and the one-thumb fan's turn round the thumb. */
+    var splitTiltDeg: Int
+        get() = sp.getInt("splitTiltDeg", 8)
+        set(v) = sp.edit().putInt("splitTiltDeg", v).apply()
+    var thumbTurnDeg: Int
+        get() = sp.getInt("thumbTurnDeg", 0)
+        set(v) = sp.edit().putInt("thumbTurnDeg", v).apply()
 
     /**
      * Swipe picks you taught (raven575 12-05: "assume the most common word, unless taught otherwise"): first guess

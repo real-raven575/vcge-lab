@@ -705,7 +705,7 @@ class HelperBoardIme : InputMethodService() {
         val style = prefs.layoutStyle
         val letters = emojiQuery == null && (mode == Mode.ABC || mode == Mode.TAKES)
         if (letters && style == com.herdofhelpers.helperboard.core.LayoutStyle.SPLIT && prefs.wideScreen) {
-            r.addView(splitBoard(Layouts.split(prefs.numberStyle, prefs.multiKeyItems, prefs.language.startsWith("es")))); refreshSuggestions(); return
+            r.addView(splitBoard(Layouts.split(prefs.numberStyle, prefs.multiKeyItems, prefs.language.startsWith("es")), prefs.splitTiltDeg.toFloat())); refreshSuggestions(); return
         }
         arcing = letters && style == com.herdofhelpers.helperboard.core.LayoutStyle.ARC
         var i = 0
@@ -765,7 +765,7 @@ class HelperBoardIme : InputMethodService() {
         val width = (root?.width?.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels) - KeyLook.dp(this, 8)
         // With the 10-key pad: halves 36% each and the pad 24% in the middle, its rows lined up with the bottom rows.
         val halfW = (width * (if (pad != null) 0.36f else 0.42f)).toInt()
-        val drop = (halfW * Math.sin(Math.toRadians(tilt.toDouble()))).toInt()
+        val drop = (halfW * Math.abs(Math.sin(Math.toRadians(tilt.toDouble())))).toInt()
         val box = FrameLayout(this).apply { setPadding(0, 0, 0, drop) }
         fun half(rows: List<List<Key>>, gravity: Int, angle: Float, pivotAtRight: Boolean) {
             val h = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -820,7 +820,7 @@ class HelperBoardIme : InputMethodService() {
         val p = KeyLook.palette(this, prefs)
         val hDp = (resources.configuration.screenHeightDp - 6).coerceIn(220, 480).toFloat()
         val s = com.herdofhelpers.helperboard.core.ThumbFan.scale(hDp)
-        val keys = com.herdofhelpers.helperboard.core.ThumbFan.keys(hDp, left, prefs.language.startsWith("es"), prefs.multiKeyItems)
+        val keys = com.herdofhelpers.helperboard.core.ThumbFan.keys(hDp, left, prefs.language.startsWith("es"), prefs.multiKeyItems, prefs.thumbTurnDeg.toFloat())
         val wPx = resources.displayMetrics.widthPixels
         val hPx = (hDp * d).toInt()
         val stripW = (com.herdofhelpers.helperboard.core.ThumbFan.stripWidth(hDp) * d).toInt().coerceAtMost(wPx)

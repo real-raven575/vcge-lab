@@ -30,6 +30,8 @@ object ThumbFan {
     /** Thumbs land a little short and toward the palm: every touch is moved this far outward first (≈1.5 mm). */
     const val REACH_SHIFT = 9.5f
     private const val MAX_ANGLE = 88f
+    /** How far the fan may turn up or down, in degrees. */
+    const val TURN_MAX = 20f
     private const val SUGGEST_ANGLE = 52f
 
     private class Ring(val r0: Float, val r1: Float, val keys: List<Pair<Key?, Float>>)
@@ -56,9 +58,11 @@ object ThumbFan {
     /**
      * Every key of the fan for a board [heightDp] tall. [left] = the left-hand board (letters keep reading q to p left
      * to right). Suggestion places come last, best one (slot 0) lowest, nearest the thumb's natural sweep.
+     * [turnDeg] turns the fan round the thumb (raven575 23:09 UTC 12-15): up lifts the lowest keys and squeezes each band
+     * under the board's top; down lowers the bands, never past the board's bottom edge.
      */
     fun keys(heightDp: Float = MODEL_HEIGHT, left: Boolean = false, spanish: Boolean = false,
-             multi: List<String> = Layouts.DEFAULT_MULTI): List<FanKey> {
+             multi: List<String> = Layouts.DEFAULT_MULTI, turnDeg: Float = 0f): List<FanKey> {
         val s = scale(heightDp)
         val pivotY = heightDp - PIVOT_BOTTOM
         val out = ArrayList<FanKey>()
@@ -76,11 +80,15 @@ object ThumbFan {
             val sin = (pivotY - 4f) / r1
             var top = if (sin >= 1f) MAX_ANGLE else min(MAX_ANGLE, Math.toDegrees(asin(sin.toDouble())).toFloat())
             if (ri == 4) top = min(top, SUGGEST_ANGLE)
+            // The lowest a band may start and still stay above the board's bottom edge.
+            val floor = -Math.toDegrees(asin(min(1f, (PIVOT_BOTTOM - 2f) / r1).toDouble())).toFloat()
+            val start = maxOf(turnDeg.coerceIn(-TURN_MAX, TURN_MAX), floor)
+            top = min(top, top + start).coerceAtLeast(start + 10f)
             val total = ks.sumOf { it.second.toDouble() }.toFloat()
-            var a = 0f
+            var a = start
             var slot = 0
             for ((k, w) in ks) {
-                val span = top * w / total
+                val span = (top - start) * w / total
                 out += FanKey(k, ri, r0, r1, a, a + span, if (k == null) slot++ else -1)
                 a += span
             }
