@@ -142,7 +142,12 @@ step "8 of 9: What this app can see (never locked) shows the no-internet badge"
 # Swipe up inside the real screen (this emulator is small; a fixed 1600 px start was off the screen, run 49061779071).
 read -r SW SH <<<"$(adb shell wm size | tr -d '\r' | grep -o '[0-9]*x[0-9]*' | tail -1 | tr x ' ')"
 echo "screen ${SW}x${SH}"
-for _ in 1 2 3 4; do adb shell input swipe $((SW/2)) $((SH*8/10)) $((SW/2)) $((SH*2/10)) 300; sleep 1; done
+# Small swipes until the button is on screen: a fixed count overshot once the Tester log section made the page
+# longer (run 49432185192 scrolled the button off the top).
+for _ in $(seq 1 12); do
+  if screen_xml | tr '>' '\n' | grep -q 'text="[^"]*What this app can see'; then break; fi
+  adb shell input swipe $((SW/2)) $((SH*6/10)) $((SW/2)) $((SH*4/10)) 300; sleep 1
+done
 tap "What this app can see"
 sleep 2
 expect "No internet: Helper Launcher cannot go online"
