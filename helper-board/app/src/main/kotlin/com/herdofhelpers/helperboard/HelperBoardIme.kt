@@ -528,9 +528,9 @@ class HelperBoardIme : InputMethodService() {
         altBar = bar
         frame.addView(bar, FrameLayout.LayoutParams(0, 0))
         // Hold lists as a compass ring (raven575 picked Creative's option B, 03:05 UTC 12-14).
-        val ring = CompassView(this).apply { visibility = View.INVISIBLE; elevation = KeyLook.dp(this@HelperBoardIme, 10).toFloat() }
-        compass = ring
-        frame.addView(ring, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        // It lives in its own pop-up window over the app and the keys (raven575 12-15: "draw on top"), only while open.
+        compassPop?.dismiss(); compassPop = null
+        compass = CompassView(this).apply { visibility = View.INVISIBLE }
         // The swipe trail sits on top of everything and never takes touches.
         val inkLine = InkTrail(this)
         trail = inkLine
@@ -612,6 +612,7 @@ class HelperBoardIme : InputMethodService() {
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
+        if (compassPop?.isShowing == true) hideAlternates()
         if (recorder != null) {
             if (prefs.floatingRecorder > 0) {
                 // Keep talking: the take goes on, its words now go to the Take Vault only (the box may be gone), and
@@ -2055,9 +2056,42 @@ class HelperBoardIme : InputMethodService() {
      * Compass ring: the same 8 directions on every key (1st up, 2nd up-right, 3rd up-left, ...). Slide that way and
      * lift; lifting in the small circle under your thumb cancels. Opened by a tap (✦): tap a slice.
      */
+    private var compassPop: android.widget.PopupWindow? = null
+
+    /**
+     * Opens the ring's pop-up window: as wide as the keyboard, from the top of the screen down to the keyboard's
+     * bottom, so a ring opened on a low key reaches up over the app instead of shrinking into the keys. It is the
+     * keyboard's own window (no draw-over-other-apps needed) and goes away when the finger lifts. Touches pass
+     * through it while a key is held; a tapped (✦) list takes taps.
+     */
+    private fun openCompassWindow(then: (IntArray, Float) -> Unit) {
+        val ring = compass ?: return
+        val frame = frameView ?: return
+        if (!frame.isAttachedToWindow || frame.windowToken == null) return
+        val f = IntArray(2); frame.getLocationOnScreen(f)
+        val w = frame.width; val h = f[1] + frame.height
+        val pop = compassPop ?: android.widget.PopupWindow(ring, w, h, false).apply {
+            isClippingEnabled = false; setBackgroundDrawable(null); isTouchable = false
+            inputMethodMode = android.widget.PopupWindow.INPUT_METHOD_NOT_NEEDED
+        }.also { compassPop = it }
+        pop.isTouchable = false
+        if (pop.isShowing) pop.update(f[0], 0, w, h) else pop.showAtLocation(frame, Gravity.NO_GRAVITY, f[0], 0)
+        // Where the window really landed decides the ring's place; nudge it once if Android placed it elsewhere.
+        // The ring only uses the part that is on screen (down to the keyboard's bottom), wherever the window landed.
+        fun fit(at: IntArray) = then(at, (h - at[1]).coerceAtMost(ring.height).toFloat())
+        ring.post {
+            val at = IntArray(2); ring.getLocationOnScreen(at)
+            if ((at[1] != 0 || at[0] != f[0]) && pop.isShowing) {
+                pop.update(f[0] - (at[0] - f[0]), -at[1], w, h)
+                ring.post { val again = IntArray(2); ring.getLocationOnScreen(again); fit(again) }
+            } else fit(at)
+        }
+    }
+
+    private fun closeCompassWindow() { runCatching { compassPop?.dismiss() } }
+
     private fun showCompass(key: View, options: List<String>, p: com.herdofhelpers.helperboard.core.HerdPalette) {
         val ring = compass ?: return
-        val loc = IntArray(2); ring.getLocationOnScreen(loc)
         val k = IntArray(2); key.getLocationOnScreen(k)
         // Held: open under the finger. Tapped (✦ sets tap mode just after this): open over the key's centre.
         val fx = if (touchRawX in k[0].toFloat()..(k[0] + key.width).toFloat()) touchRawX else k[0] + key.width / 2f
@@ -2066,10 +2100,17 @@ class HelperBoardIme : InputMethodService() {
         altCells = emptyList()
         altOptions = options
         altPicked = -1
-        ring.show(options, key.height.toFloat(), fx - loc[0], fy - loc[1], p)
         ring.onTap = null
-        main.post {
-            if (altTapMode && altOptions === options) ring.onTap = { i -> if (i == null) hideAlternates() else { altPicked = i; commitAlternate() } }
+        // The capital's slot sits 25 dp further out, so the thumb doesn't hide it (Creative v4.2).
+        val label = (key as? TextView)?.text?.toString().orEmpty()
+        val capital = options.indexOfFirst { it.length == 1 && it[0].isUpperCase() && it.equals(label, ignoreCase = true) }
+        openCompassWindow { loc, fitH ->
+            if (altOptions !== options) return@openCompassWindow
+            ring.show(options, key.height.toFloat(), fx - loc[0], fy - loc[1], p, capital, KeyLook.dp(this, 25).toFloat(), fitH)
+            if (altTapMode) {
+                compassPop?.let { it.isTouchable = true; it.update() }
+                ring.onTap = { i -> if (i == null) hideAlternates() else { altPicked = i; commitAlternate() } }
+            }
         }
     }
 
@@ -2121,7 +2162,7 @@ class HelperBoardIme : InputMethodService() {
         main.post { rerenderKeysIfShiftChanged() }
     }
 
-    private fun hideAlternates() { altOptions = emptyList(); altActions = null; altTapMode = false; altBar?.visibility = View.GONE; compass?.hide() }
+    private fun hideAlternates() { altOptions = emptyList(); altActions = null; altTapMode = false; altBar?.visibility = View.GONE; compass?.hide(); closeCompassWindow() }
     /** When the open list is the page menu: what each choice does, instead of typing it. */
     private var altActions: Map<String, () -> Unit>? = null
 
