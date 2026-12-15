@@ -7,6 +7,9 @@ import kotlin.math.hypot
 import kotlin.math.min
 
 /**
+ * raven575 12-15: the open fan must never be hidden by the thumb, so every slot sits in the upper half (5 per ring,
+ * 35° apart: up, up-right, up-left, right-ish, left-ish); sliding down picks nothing.
+ *
  * Hold a key and its choices fan out as a compass ring (Creative's option B, HQ-0509; raven575 picked it 03:05 UTC
  * 12-14). Every key uses the same 8 directions in the same order, so a choice's rank always sits the same way:
  * 1st straight up, 2nd up-right, 3rd up-left, then right, left, down-right, down-left, down. Past 8, a second ring of
@@ -16,10 +19,16 @@ import kotlin.math.min
  */
 object CompassRing {
     /** Rank order of the 8 compass directions. */
-    val SLOTS = intArrayOf(90, 45, 135, 0, 180, 315, 225, 270)
-    const val PER_RING = 8
+    /**
+     * Rank order for a LEFT thumb: the default (first) choice opens up and to the right, toward the middle of the
+     * keyboard, never on the thumb's own side (raven575 12-15). A right thumb gets the mirror image.
+     */
+    val SLOTS = intArrayOf(55, 90, 20, 125, 160)
+    const val PER_RING = 5
+    /** Degrees between neighbouring slots. */
+    const val SPACING = 35f
     /** Most rings drawn; longer lists use the grid instead. */
-    const val MAX_RINGS = 2
+    const val MAX_RINGS = 3
 
     const val DEAD_ZONE = 0.3f
     const val INNER = 0.42f
@@ -31,7 +40,9 @@ object CompassRing {
 
     fun fits(count: Int) = count in 1..PER_RING * MAX_RINGS
 
-    fun slots(count: Int): List<Slot> = (0 until count).map { Slot(it, it / PER_RING, SLOTS[it % PER_RING]) }
+    fun slots(count: Int, rightThumb: Boolean = false): List<Slot> = (0 until count).map {
+        val a = SLOTS[it % PER_RING]; Slot(it, it / PER_RING, if (rightThumb) 180 - a else a)
+    }
 
     fun rings(count: Int): List<Ring> {
         val n = ceil(count / PER_RING.toDouble()).toInt().coerceAtLeast(1)
@@ -44,20 +55,21 @@ object CompassRing {
     /** How much to shrink the ring so it fits a frame of this size (key units), never more than 1. */
     fun scaleToFit(count: Int, frameW: Float, frameH: Float): Float {
         val r = outer(count) + 0.1f
-        return min(1f, min(frameW / 2f, frameH / 2f) / r)
+        return min(1f, min(frameW / 2f, frameH - INNER) / r)
     }
 
     /** Ring centre: the press point, slid inward just enough that the whole ring stays inside the frame. */
-    fun centre(px: Float, py: Float, radius: Float, frameW: Float, frameH: Float): Pair<Float, Float> {
+    fun centre(px: Float, py: Float, radius: Float, frameW: Float, frameH: Float, below: Float = INNER): Pair<Float, Float> {
         fun clamp(v: Float, lo: Float, hi: Float) = if (lo > hi) (lo + hi) / 2f else v.coerceIn(lo, hi)
-        return clamp(px, radius, frameW - radius) to clamp(py, radius, frameH - radius)
+        // Slots are all above the centre, so only a little room is needed below it.
+        return clamp(px, radius, frameW - radius) to clamp(py, radius, frameH - below)
     }
 
     /**
      * Which choice the finger points at: [dx], [dy] are how far it slid from where the ring opened, in key units at
      * the ring's [scale] (screen y down). Null inside the dead zone or when it points at an empty direction.
      */
-    fun pick(count: Int, dx: Float, dy: Float, scale: Float = 1f, deadZone: Float = DEAD_ZONE): Int? {
+    fun pick(count: Int, dx: Float, dy: Float, scale: Float = 1f, deadZone: Float = DEAD_ZONE, rightThumb: Boolean = false): Int? {
         if (count <= 0) return null
         val dist = hypot(dx, dy)
         if (dist < deadZone * scale) return null
@@ -65,10 +77,10 @@ object CompassRing {
         var ring = 0
         for (r in 1 until rs.size) if (dist >= (rs[r].inner - 0.15f) * scale) ring = r
         val angle = Math.toDegrees(atan2(-dy.toDouble(), dx.toDouble()))
-        val inRing = slots(count).filter { it.ring == ring }
+        val inRing = slots(count, rightThumb).filter { it.ring == ring }
         val best = inRing.minByOrNull { angleDiff(angle, it.angle.toDouble()) } ?: return null
         // A slide well away from every filled direction (e.g. straight down when only 3 choices) picks nothing.
-        return if (angleDiff(angle, best.angle.toDouble()) <= 22.5 + 35) best.index else null
+        return if (angleDiff(angle, best.angle.toDouble()) <= SPACING / 2 + 25) best.index else null
     }
 
     fun angleDiff(a: Double, b: Double): Double {

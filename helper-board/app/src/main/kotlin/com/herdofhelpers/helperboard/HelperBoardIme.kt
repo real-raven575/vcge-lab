@@ -2099,14 +2099,19 @@ class HelperBoardIme : InputMethodService() {
         altBar?.visibility = View.GONE
         altCells = emptyList()
         altOptions = options
-        altPicked = -1
+        altPicked = 0  // the primary choice is picked from the start (raven575 12-15)
         ring.onTap = null
-        // The capital's slot sits 25 dp further out, so the thumb doesn't hide it (Creative v4.2).
+        // The capital's slot sits 25 dp further out, so the thumb doesn't hide it (Creative v4.2); the primary
+        // (first) choice 30 dp (raven575 12-15: a little further from the thumb).
         val label = (key as? TextView)?.text?.toString().orEmpty()
         val capital = options.indexOfFirst { it.length == 1 && it[0].isUpperCase() && it.equals(label, ignoreCase = true) }
         openCompassWindow { loc, fitH ->
             if (altOptions !== options) return@openCompassWindow
-            ring.show(options, key.height.toFloat(), fx - loc[0], fy - loc[1], p, capital, KeyLook.dp(this, 25).toFloat(), fitH)
+            val pushes = mutableMapOf(0 to KeyLook.dp(this, 30).toFloat())
+            if (capital > 0) pushes[capital] = KeyLook.dp(this, 25).toFloat()
+            // Choices a few points bigger than the keys' letters (keys use 20 sp).
+            val textPx = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, 24f, resources.displayMetrics)
+            ring.show(options, key.height.toFloat(), fx - loc[0], fy - loc[1], p, pushes, textPx, fitH)
             if (altTapMode) {
                 compassPop?.let { it.isTouchable = true; it.update() }
                 ring.onTap = { i -> if (i == null) hideAlternates() else { altPicked = i; commitAlternate() } }
@@ -2117,7 +2122,8 @@ class HelperBoardIme : InputMethodService() {
     private fun pickAlternate(rawX: Float, rawY: Float) {
         compass?.takeIf { it.visibility == View.VISIBLE }?.let { ring ->
             val loc = IntArray(2); ring.getLocationOnScreen(loc)
-            val i = ring.pickAt(rawX - loc[0], rawY - loc[1]) ?: -1
+            // Still on the press point = the primary choice stays picked; an empty direction picks nothing.
+            val i = if (ring.inDeadZone(rawX - loc[0], rawY - loc[1])) 0 else ring.pickAt(rawX - loc[0], rawY - loc[1]) ?: -1
             if (i != altPicked) { altPicked = i; ring.lit = i.takeIf { it >= 0 }; if (i >= 0) buzz(ring) }
             return
         }
