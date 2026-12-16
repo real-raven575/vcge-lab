@@ -118,7 +118,7 @@ class SettingsActivity : Activity() {
         controls.addView(section("Which app each button opens"))
         val apps = store.easyApps
         store.easy.forEach { ch ->
-            val now = apps[ch]?.let { catalog?.find(it)?.label } ?: "phone picks"
+            val now = apps[ch]?.let { catalog?.find(it)?.label } ?: "system default"
             controls.addView(Ui.button(this, "${ch.emoji}  ${ch.title}: $now", 0x33FFFFFF) {
                 change { chooseApp(ch) }
             }.apply { isEnabled = unlocked }, Ui.wide(this, 4))

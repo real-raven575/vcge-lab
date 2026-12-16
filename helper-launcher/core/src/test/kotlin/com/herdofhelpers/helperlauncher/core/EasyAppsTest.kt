@@ -23,8 +23,4 @@ class EasyAppsTest {
         assertEquals(emptyMap(), EasyApps.with(m, EasyChoice.PHOTOS, null))
     }
 
-    @Test fun appsForTheJobComeFirst() {
-        val a = AppEntry("Alpha", "a", "A"); val g = AppEntry("Gallery", "g", "G"); val p = AppEntry("Pics", "p", "P")
-        assertEquals(listOf(g, p, a), EasyApps.ordered(listOf(a, g, p), setOf("g", "p")))
-    }
 }

@@ -22,7 +22,4 @@ object EasyApps {
     fun with(picks: Map<EasyChoice, String>, choice: EasyChoice, key: String?): Map<EasyChoice, String> =
         if (key == null) picks - choice else picks + (choice to key)
 
-    /** The app list for the chooser: apps that do the button's job first, then every other app, no repeats. */
-    fun ordered(all: List<AppEntry>, fitsJob: Set<String>): List<AppEntry> =
-        all.filter { it.packageName in fitsJob } + all.filter { it.packageName !in fitsJob }
 }
