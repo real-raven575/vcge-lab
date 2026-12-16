@@ -1,9 +1,12 @@
 package com.herdofhelpers.helperlauncher
 
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
+import android.content.pm.LauncherApps
 import android.content.pm.PackageManager
+import android.os.Process
 import android.provider.AlarmClock
 import android.provider.MediaStore
 import android.provider.Settings
@@ -16,8 +19,12 @@ import com.herdofhelpers.helperlauncher.core.EasyChoice
  * app kinds, so it works with whatever email or phone app the person already has.
  */
 object EasyResolver {
-    /** What to open, or null when no app on this phone does that job. */
-    fun resolve(context: Context, choice: EasyChoice): Intent? {
+    /**
+     * What to open, or null when no app on this phone does that job. [chosen] is the app the person picked for this
+     * button in Settings ("package/activity"); it wins while it is still installed, else the phone picks as before.
+     */
+    fun resolve(context: Context, choice: EasyChoice, chosen: String? = null): Intent? {
+        picked(context, chosen)?.let { return it }
         val pm = context.packageManager
         val action = actionIntent(choice)
         if (action != null) {
@@ -34,6 +41,24 @@ object EasyResolver {
         val found = pm.queryIntentActivities(query, 0).firstOrNull() ?: return null
         val pkg = found.activityInfo.packageName
         return (pm.getLaunchIntentForPackage(pkg) ?: query.setPackage(pkg)).newTask()
+    }
+
+    private fun picked(context: Context, chosen: String?): Intent? {
+        val parts = chosen?.split('/')?.takeIf { it.size == 2 } ?: return null
+        val component = ComponentName(parts[0], parts[1])
+        val launcher = context.getSystemService(LauncherApps::class.java)
+        if (!runCatching { launcher.isActivityEnabled(component, Process.myUserHandle()) }.getOrDefault(false)) return null
+        return Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setComponent(component)
+            .addFlags(Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED).newTask()
+    }
+
+    /** Packages that say they do this button's job, so the app chooser can list them first. */
+    fun jobPackages(context: Context, choice: EasyChoice): Set<String> {
+        val pm = context.packageManager
+        val query = actionIntent(choice)?.let { it to PackageManager.MATCH_DEFAULT_ONLY }
+            ?: category(choice)?.let { Intent(Intent.ACTION_MAIN).addCategory(it) to 0 } ?: return emptySet()
+        return pm.queryIntentActivities(query.first, query.second).map { it.activityInfo.packageName }
+            .filter { it != AppPick.CHOOSER }.toSet()
     }
 
     private fun actionIntent(choice: EasyChoice): Intent? = when (choice) {

@@ -122,6 +122,14 @@ adb shell am start -W -n "$HOME_ACT" --es previewMode easy
 sleep 2
 expect "Phone"
 shot 5-easy-home
+# First tap of an Easy button asks once which app it should open (raven575 12-16). Cancel keeps it unasked.
+tap "Camera"
+sleep 2
+expect "Which app should Camera open"
+shot 5b-which-app
+adb shell input keyevent KEYCODE_BACK
+sleep 1
+expect "Phone"
 no_crash
 
 step "7 of 9: Settings open locked"

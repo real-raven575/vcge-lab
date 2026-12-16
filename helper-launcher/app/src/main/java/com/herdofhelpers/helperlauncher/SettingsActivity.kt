@@ -28,14 +28,18 @@ class SettingsActivity : Activity() {
     /** Same hold-to-unlock as Helper Board's dial (raven575 12-13). Stays open until held again or Settings closes. */
     private val lock = HoldLock()
     private var scroller: android.widget.ScrollView? = null
+    private var catalog: AppCatalog? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         store = Store(this) // onResume draws the page
+        catalog = AppCatalog(this) { render() }
         LogBook.note("screen", "Settings opened")
     }
 
     override fun onResume() { super.onResume(); render() } // re-check the home app after the phone's settings
+
+    override fun onDestroy() { catalog?.close(); super.onDestroy() }
 
     override fun onPause() {
         lock.lock() // leaving Settings always locks it again
@@ -110,6 +114,15 @@ class SettingsActivity : Activity() {
         controls.addView(Ui.button(this, "Choose what goes on the Easy home screen") {
             change { startActivity(Intent(this, EasyPickerActivity::class.java)) }
         }.apply { isEnabled = unlocked }, Ui.wide(this, 4))
+
+        controls.addView(section("Which app each button opens"))
+        val apps = store.easyApps
+        store.easy.forEach { ch ->
+            val now = apps[ch]?.let { catalog?.find(it)?.label } ?: "phone picks"
+            controls.addView(Ui.button(this, "${ch.emoji}  ${ch.title}: $now", 0x33FFFFFF) {
+                change { chooseApp(ch) }
+            }.apply { isEnabled = unlocked }, Ui.wide(this, 4))
+        }
 
         controls.addView(section("Button pictures (Easy style)"))
         IconTheme.entries.forEach { t ->
@@ -225,6 +238,7 @@ class SettingsActivity : Activity() {
         v == "EASY" -> "Easy"
         v == "FULL" -> "Full"
         IconTheme.entries.any { it.id == v } -> IconTheme.decode(v).title
+        v.contains('=') -> count(v.split(';').size, "app pick")
         v.contains('/') -> count(v.split('|').size, "app")
         v.all { it.isUpperCase() || it == '_' || it == ',' } -> count(v.split(',').size, "button")
         else -> v
@@ -242,6 +256,12 @@ class SettingsActivity : Activity() {
                 background = Ui.round(Ui.TILE_COLOURS[i % Ui.TILE_COLOURS.size], Ui.dp(context, 10).toFloat())
             }, Ui.cell(context, marginDp = 4).apply { height = Ui.dp(context, 40) }) // a plain View would fill the screen
         }
+    }
+
+    /** Picking an app saves it for this button (logged, undo-able). */
+    private fun chooseApp(ch: EasyChoice) {
+        val all = catalog?.apps ?: return
+        AppChooser.show(this, all, ch) { key -> change { store.changeEasyApp(ch, key); store.markAsked(ch) } }
     }
 
     /** Live preview: four Easy buttons drawn in the chosen picture set. */

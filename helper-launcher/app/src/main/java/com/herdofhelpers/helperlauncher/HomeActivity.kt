@@ -210,11 +210,23 @@ class HomeActivity : Activity() {
         addView(Ui.easyIcon(context, store.iconTheme, choice, 76))
         addView(Ui.text(context, choice.title, 26f, bold = true).apply { gravity = Gravity.CENTER })
         setOnClickListener {
-            val open = EasyResolver.resolve(context, choice)
-            if (open == null) { LogBook.note("tap", "Easy button ${choice.title}: no app for it"); toast("There is no ${choice.title} app on this phone yet.") }
-            else runCatching { startActivity(open); LogBook.note("tap", "Easy button ${choice.title}: opened") }
-                .onFailure { LogBook.note("tap", "Easy button ${choice.title}: could not open (${it.javaClass.simpleName})"); toast("${choice.title} could not open.") }
+            // First tap of a button asks once which app it should open (raven575 12-16); Phone settings has only one.
+            if (choice != EasyChoice.SETTINGS && !store.asked(choice) && store.easyApps[choice] == null) {
+                LogBook.note("tap", "Easy button ${choice.title}: asked which app")
+                AppChooser.show(this@HomeActivity, catalog.apps, choice) { key ->
+                    store.changeEasyApp(choice, key); store.markAsked(choice); openEasy(choice)
+                }
+                return@setOnClickListener
+            }
+            openEasy(choice)
         }
+    }
+
+    private fun openEasy(choice: EasyChoice) {
+        val open = EasyResolver.resolve(this, choice, store.easyApps[choice])
+        if (open == null) { LogBook.note("tap", "Easy button ${choice.title}: no app for it"); toast("There is no ${choice.title} app on this phone yet.") }
+        else runCatching { startActivity(open); LogBook.note("tap", "Easy button ${choice.title}: opened") }
+            .onFailure { LogBook.note("tap", "Easy button ${choice.title}: could not open (${it.javaClass.simpleName})"); toast("${choice.title} could not open.") }
     }
 
     private fun fullView(): View {
