@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Helper Launcher, HQ-0512 FINAL Team vCGE: Creative (Crayon), 2026-12-15. Art is a draft for a human artist, not canon. Static: no animation. App icon B, monochrome (Android 13+ themed icons). -->
+<!-- Helper Launcher, HQ-0512 FINAL  Team vCGE: Creative (Crayon), 2026-12-15. Art is a draft for a human artist, not canon. Static: no animation. App icon B, monochrome (Android 13+ themed icons). -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
@@ -9,19 +9,19 @@
             android:strokeLineCap="round" android:strokeLineJoin="round" />
     </group>
     <group android:translateX="0" android:translateY="-1.5">
-        <path android:pathData="M44 53H50.5A2 2 0 0 1 52.5 55V60A2 2 0 0 1 50.5 62H44A2 2 0 0 1 42 60V55A2 2 0 0 1 44 53Z"
+        <path android:pathData="M44 47.64H50.5A2 2 0 0 1 52.5 49.64V54.64A2 2 0 0 1 50.5 56.64H44A2 2 0 0 1 42 54.64V49.64A2 2 0 0 1 44 47.64Z"
             android:fillColor="#000000" />
     </group>
     <group android:translateX="0" android:translateY="-1.5">
-        <path android:pathData="M57.5 53H64A2 2 0 0 1 66 55V60A2 2 0 0 1 64 62H57.5A2 2 0 0 1 55.5 60V55A2 2 0 0 1 57.5 53Z"
+        <path android:pathData="M57.5 47.64H64A2 2 0 0 1 66 49.64V54.64A2 2 0 0 1 64 56.64H57.5A2 2 0 0 1 55.5 54.64V49.64A2 2 0 0 1 57.5 47.64Z"
             android:fillColor="#000000" />
     </group>
     <group android:translateX="0" android:translateY="-1.5">
-        <path android:pathData="M44 63.5H50.5A2 2 0 0 1 52.5 65.5V70.5A2 2 0 0 1 50.5 72.5H44A2 2 0 0 1 42 70.5V65.5A2 2 0 0 1 44 63.5Z"
+        <path android:pathData="M44 58.14H50.5A2 2 0 0 1 52.5 60.14V65.14A2 2 0 0 1 50.5 67.14H44A2 2 0 0 1 42 65.14V60.14A2 2 0 0 1 44 58.14Z"
             android:fillColor="#000000" />
     </group>
     <group android:translateX="0" android:translateY="-1.5">
-        <path android:pathData="M57.5 63.5H64A2 2 0 0 1 66 65.5V70.5A2 2 0 0 1 64 72.5H57.5A2 2 0 0 1 55.5 70.5V65.5A2 2 0 0 1 57.5 63.5Z"
+        <path android:pathData="M57.5 58.14H64A2 2 0 0 1 66 60.14V65.14A2 2 0 0 1 64 67.14H57.5A2 2 0 0 1 55.5 65.14V60.14A2 2 0 0 1 57.5 58.14Z"
             android:fillColor="#000000" />
     </group>
 </vector>
