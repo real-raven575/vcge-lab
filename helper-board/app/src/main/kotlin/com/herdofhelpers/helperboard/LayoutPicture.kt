@@ -27,6 +27,8 @@ class LayoutPicture(context: Context, private val pal: HerdPalette, private val 
     var wide = false; set(v) { field = v; invalidate() }
     /** Small card pictures skip the letters' writing when keys get too small to read. */
     var picked = false; set(v) { field = v; invalidate() }
+    /** Layer Wings preview: 0 = letters, 1 = ◆ held (number pad), 2 = ◇ held (arrows). */
+    var wingShow = 0; set(v) { field = v; invalidate() }
     private val d = resources.displayMetrics.density
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
@@ -87,6 +89,21 @@ class LayoutPicture(context: Context, private val pal: HerdPalette, private val 
                 val turn = if (arc) Math.toDegrees(atan((2.0 * bend * t) / (f.width() / 2))).toFloat() else 0f
                 keyBox(c, k, cx, cy, kw, rowH, turn)
                 x += kw
+            }
+        }
+        if (style == LayoutStyle.WINGS && wingShow != 0) {
+            // The wing over the letter rows (all rows but the bottom one), from its own side.
+            val keys = if (wingShow == 1) Layouts.wingPad() else Layouts.wingNav()
+            val areaW = (f.width() - 8 * d) * prefs.wingWidthPct / 100f
+            val left = if (wingShow == 1) f.right - 4 * d - areaW else f.left + 4 * d
+            val areaH = rowH * 3; val areaTop = top + rowH * (rs.size - 4)
+            fill.color = pal.bg; fill.alpha = if (prefs.wingFade) 190 else 255
+            c.drawRect(left, areaTop, left + areaW, areaTop + areaH, fill); fill.alpha = 255
+            val h = areaH / keys.size
+            keys.forEachIndexed { i, row ->
+                val total = row.sumOf { (it.weight + it.gap).toDouble() }.toFloat()
+                var x = left; val unit = areaW / total
+                for (k in row) { x += unit * k.gap; keyBox(c, k, x + unit * k.weight / 2, areaTop + h * (i + 0.5f), unit * k.weight, h, 0f); x += unit * k.weight }
             }
         }
     }

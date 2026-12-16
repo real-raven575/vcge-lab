@@ -14,7 +14,9 @@ enum class Mode { ABC, NUMBERS, SYMBOLS, TAKES, EMOJI }
 enum class LayoutStyle(val label: String) {
     COMPACT("Compact"), ARC("Arc"), SPLIT("Split"), MORE("More keys"), CLASSIC("Classic"),
     /** One-thumb Thumb Fan (CRTV-0119): only when the phone is sideways; upright it shows Compact. */
-    THUMB_RIGHT("One thumb, right"), THUMB_LEFT("One thumb, left");
+    THUMB_RIGHT("One thumb, right"), THUMB_LEFT("One thumb, left"),
+    /** Layer Wings (Creative HQ-0513, raven575 12-16): hold ◆ for a number pad on the right, ◇ for arrows on the left. */
+    WINGS("Layer Wings");
     /** Arc uses Compact's keys, drawn on a curve. Split has its own two halves; on a narrow screen it falls back to Compact. */
     val keys: LayoutStyle get() = if (this == ARC || this == SPLIT || isThumb) COMPACT else this
     val isThumb: Boolean get() = this == THUMB_RIGHT || this == THUMB_LEFT
@@ -29,6 +31,10 @@ enum class KeyKind {
     UP, DOWN,
     /** ↷ redo (the 123 page's undo section). */
     REDO,
+    /** Layer Wings: ◆ held = number pad over the right side, ◇ held = arrows over the left. Tap = stays open. */
+    WING_NUM, WING_NAV,
+    /** The arrow wing's edit keys; SELECT turns arrows into "select as you move". */
+    HOME, END, PAGE_UP, PAGE_DOWN, SELECT,
 }
 
 /** [rows] = 2 makes a tall key: it ends its row and also covers the end of the row below (the big ⏎). */
@@ -168,6 +174,40 @@ object Layouts {
             Key("space", " ", 5.4f, KeyKind.SPACE), Key("▶", kind = KeyKind.RIGHT, weight = 1.1f), Key(".", weight = 1.1f)))
     }
 
+    /**
+     * Layer Wings (Creative LAYER-WINGS-v2, HQ-0513): no number row and few symbols, so the letters get more room. The
+     * last 4 rows are always the 3 letter rows then the bottom row; the wings cover the letter rows while held.
+     */
+    fun wings(myRow: List<Key> = DEFAULT_MY_ROW, multi: List<String> = DEFAULT_MULTI, coder: Boolean = false,
+              spanish: Boolean = false): List<List<Key>> = buildList {
+        if (myRow.isNotEmpty()) add(myRow)
+        if (coder) add(CODER_ROW)
+        fun letters(s: String) = s.map { Key(it.toString()) }
+        add(letters("qwertyuiop"))
+        add(letters(if (spanish) "asdfghjklñ" else "asdfghjkl") + Key("⌫", kind = KeyKind.BACKSPACE, weight = if (spanish) 1f else 1.5f))
+        add(listOf(Key("⇧", kind = KeyKind.SHIFT, weight = 1.5f)) + letters("zxcvbnm") + multiKey(multi).copy(weight = 1.5f))
+        add(listOf(Key("🎙", kind = KeyKind.MIC, weight = 0.9f), Key("123", kind = KeyKind.MODE_NUMBERS, weight = 0.9f),
+            Key("◆", kind = KeyKind.WING_NUM, weight = 1.4f), Key("◀", kind = KeyKind.LEFT, weight = 0.75f),
+            Key("space", " ", 2.1f, KeyKind.SPACE), Key("▶", kind = KeyKind.RIGHT, weight = 0.75f),
+            Key("◇", kind = KeyKind.WING_NAV, weight = 1.4f), Key(".", weight = 0.9f), Key("⏎", kind = KeyKind.ENTER, weight = 0.9f)))
+    }
+
+    /** ◆ held: the number pad (4 rows over the 3 letter rows). 0 is double width. */
+    fun wingPad(): List<List<Key>> = listOf(
+        listOf(Key("7"), Key("8"), Key("9"), Key("⌫", kind = KeyKind.BACKSPACE)),
+        listOf(Key("4"), Key("5"), Key("6"), Key("+")),
+        listOf(Key("1"), Key("2"), Key("3"), Key("−", "-")),
+        listOf(Key("0", weight = 2f), Key("."), Key("=")),
+    )
+
+    /** ◇ held: arrows round a select key, Home End ↶ ↷ down the inside edge, Page up and down on the outside. */
+    fun wingNav(): List<List<Key>> = listOf(
+        listOf(Key("⇞", kind = KeyKind.PAGE_UP), Key("▲", kind = KeyKind.UP, gap = 1f), Key("⇱", kind = KeyKind.HOME, gap = 1f)),
+        listOf(Key("◀", kind = KeyKind.LEFT, gap = 1f), Key("◎", kind = KeyKind.SELECT), Key("▶", kind = KeyKind.RIGHT), Key("⇲", kind = KeyKind.END)),
+        listOf(Key("▼", kind = KeyKind.DOWN, gap = 2f), Key("↶", kind = KeyKind.UNDO, gap = 1f)),
+        listOf(Key("⇟", kind = KeyKind.PAGE_DOWN), Key("↷", kind = KeyKind.REDO, gap = 3f)),
+    )
+
     /** More keys (v2.2, for the wide inner screen): ⇥, ⇧ on both sides, a big ⏎, ? ! ; without holding. 14.9 wide. */
     fun more(numbers: NumberStyle, myRow: List<Key> = DEFAULT_MY_ROW, multi: List<String> = DEFAULT_MULTI,
              coder: Boolean = false, spanish: Boolean = false): List<List<Key>> = buildList {
@@ -284,6 +324,7 @@ object Layouts {
             LayoutStyle.COMPACT -> compact(numbers, myRow, multi, coder, spanish)
             LayoutStyle.MORE -> more(numbers, myRow, multi, coder, spanish)
             LayoutStyle.CLASSIC -> abc(numbers, myRow, multi, coder)
+            LayoutStyle.WINGS -> wings(myRow, multi, coder, spanish)
             else -> compact(numbers, myRow, multi, coder, spanish)
         }
         Mode.NUMBERS -> numbers(pad)

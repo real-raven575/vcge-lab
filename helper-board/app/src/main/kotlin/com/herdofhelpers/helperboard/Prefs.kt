@@ -124,6 +124,16 @@ class Prefs(context: Context) {
     var thumbMoveYDp: Int
         get() = sp.getInt("thumbMoveYDp", 0)
         set(v) = sp.edit().putInt("thumbMoveYDp", v).apply()
+    /** Layer Wings: how much of the width a wing covers, how fast it moves, and Fade over instead of Reshuffle. */
+    var wingWidthPct: Int
+        get() = sp.getInt("wingWidthPct", 60)
+        set(v) = sp.edit().putInt("wingWidthPct", v).apply()
+    var wingMs: Int
+        get() = sp.getInt("wingMs", 380)
+        set(v) = sp.edit().putInt("wingMs", v).apply()
+    var wingFade: Boolean
+        get() = sp.getBoolean("wingFade", false)
+        set(v) = sp.edit().putBoolean("wingFade", v).apply()
     /** Letters on the fan's keys stay level as the keys turn (on), or turn with their keys (off). */
     var fanLettersUpright: Boolean
         get() = sp.getBoolean("fanLettersUpright", true)

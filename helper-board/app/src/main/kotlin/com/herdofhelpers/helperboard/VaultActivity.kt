@@ -423,6 +423,19 @@ class VaultActivity : Activity() {
                     prefs.fanLettersUpright = true; build()
                 }
             }
+            picked == com.herdofhelpers.helperboard.core.LayoutStyle.WINGS -> {
+                text("Hold ◆ for a number pad on the right, ◇ for arrows on the left; let go and the letters come back. A quick tap keeps a wing open until you tap it again. ◎ on the arrow wing selects as you move.")
+                val show = FlowRow(this)
+                val names = listOf("Letters", "◆ held", "◇ held")
+                val btns = names.mapIndexed { i, n -> smallButton(n, picked = big1.wingShow == i) {}.also { show.addView(it) } }
+                btns.forEachIndexed { i, b -> b.setOnClickListener { big1.wingShow = i; btns.forEachIndexed { j, o -> styled(o, picked = i == j, size = 13f) } } }
+                page.addView(show)
+                big1.wingShow = 1; btns.forEachIndexed { j, o -> styled(o, picked = j == 1, size = 13f) }
+                lockedSlider("Wing width", 45f, 80f, 1f, prefs.wingWidthPct.toFloat(), "%") { prefs.wingWidthPct = Math.round(it); big1.invalidate() }
+                lockedSlider("Wing speed", 100f, 1000f, 20f, prefs.wingMs.toFloat(), "ms") { prefs.wingMs = Math.round(it) }
+                choice("Wing look", listOf("Slide in (Reshuffle)" to false, "Fade over" to true), prefs.wingFade) { prefs.wingFade = it }
+                button("↺ Reset Layer Wings (60%, 380 ms, slide in)") { prefs.wingWidthPct = 60; prefs.wingMs = 380; prefs.wingFade = false; build() }
+            }
             picked == com.herdofhelpers.helperboard.core.LayoutStyle.SPLIT -> {
                 lockedSlider("Split tilt", -10f, 20f, 1f, prefs.splitTiltDeg.toFloat(), "°") { prefs.splitTiltDeg = Math.round(it); big1.invalidate() }
                 button("↺ Reset Split tilt (8°)") { prefs.splitTiltDeg = 8; build() }
