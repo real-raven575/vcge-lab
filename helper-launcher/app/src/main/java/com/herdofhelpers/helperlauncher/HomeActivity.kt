@@ -82,6 +82,9 @@ class HomeActivity : Activity() {
         when {
             fingerDown -> renderWaiting = true
             drawerOpen && refillDrawer != null -> { Log.i(TAG, "apps changed: refill list"); refillDrawer?.invoke() }
+            // The welcome and Easy screens show no app list, so app installs need no redraw there. Redrawing them
+            // during the start-up burst of app changes swallowed the first tap (CI run 49865121209).
+            lastScreen == "welcome" || lastScreen == "Easy home" -> Log.i(TAG, "apps changed: no redraw on $lastScreen")
             else -> render()
         }
     }
