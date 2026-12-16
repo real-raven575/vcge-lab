@@ -58,10 +58,13 @@ class CompassView(context: Context) : View(context) {
     private val seg = Path(); private val measure = PathMeasure(); private val pos = FloatArray(2)
 
     fun show(options: List<String>, keyHeightPx: Float, anchorX: Float, anchorY: Float, p: HerdPalette,
-             pushes: Map<Int, Float> = emptyMap(), textPx: Float = keyHeightPx * 0.5f, fitH: Float = height.toFloat()) {
+             pushes: Map<Int, Float> = emptyMap(), textPx: Float = keyHeightPx * 0.5f, fitH: Float = height.toFloat(),
+             hand: Int = 0) {
         this.options = options; unit = keyHeightPx; palette = p
         this.anchorX = anchorX; this.anchorY = anchorY; this.pushes = pushes; this.textPx = textPx
-        rightThumb = anchorX > width / 2f
+        // Which thumb is typing: set by the person (1 right, 2 left), else guessed from the key's side. The fan opens
+        // away from that thumb, up and toward the open side, so the thumb never covers it (raven575 22:22 UTC 12-16).
+        rightThumb = when (hand) { 1 -> true; 2 -> false; else -> anchorX > width / 2f }
         // The first (primary) choice is picked from the start: lift without sliding types it (raven575 12-15).
         lit = 0
         // Highlight = a light complement of the keyboard: warm amber on dark keyboards (Creative's default).

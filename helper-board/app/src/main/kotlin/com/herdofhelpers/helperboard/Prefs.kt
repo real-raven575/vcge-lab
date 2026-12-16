@@ -124,6 +124,10 @@ class Prefs(context: Context) {
     var thumbMoveYDp: Int
         get() = sp.getInt("thumbMoveYDp", 0)
         set(v) = sp.edit().putInt("thumbMoveYDp", v).apply()
+    /** Which thumb types on the small screen held upright: 0 = guess by the key's side, 1 = right, 2 = left. */
+    var thumbHand: Int
+        get() = sp.getInt("thumbHand", 0)
+        set(v) = sp.edit().putInt("thumbHand", v).apply()
     /** Layer Wings: how much of the width a wing covers, how fast it moves, and Fade over instead of Reshuffle. */
     var wingWidthPct: Int
         get() = sp.getInt("wingWidthPct", 60)
