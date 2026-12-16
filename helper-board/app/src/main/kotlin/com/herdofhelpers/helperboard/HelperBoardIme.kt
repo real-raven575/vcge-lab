@@ -820,15 +820,25 @@ class HelperBoardIme : InputMethodService() {
         val p = KeyLook.palette(this, prefs)
         val hDp = (resources.configuration.screenHeightDp - 6).coerceIn(220, 480).toFloat()
         val s = com.herdofhelpers.helperboard.core.ThumbFan.scale(hDp)
-        val keys = com.herdofhelpers.helperboard.core.ThumbFan.keys(hDp, left, prefs.language.startsWith("es"), prefs.multiKeyItems, prefs.thumbTurnDeg.toFloat())
+        val size = prefs.thumbSizePct / 100f
+        val keys = com.herdofhelpers.helperboard.core.ThumbFan.keys(hDp, left, prefs.language.startsWith("es"), prefs.multiKeyItems,
+            prefs.thumbTurnDeg.toFloat(), size)
         val wPx = resources.displayMetrics.widthPixels
         val hPx = (hDp * d).toInt()
-        val stripW = (com.herdofhelpers.helperboard.core.ThumbFan.stripWidth(hDp) * d).toInt().coerceAtMost(wPx)
+        // Moved and turned (raven575 12-16): the strip reaches as far out as the furthest key, so every key takes touches.
+        val moveX = prefs.thumbMoveXDp.toFloat(); val moveY = prefs.thumbMoveYDp.toFloat()
+        val reach = keys.maxOf { k ->
+            val c = if (k.p0 <= 0f && k.p1 >= 0f) 1.0 else maxOf(Math.cos(Math.toRadians(k.p0.toDouble())), Math.cos(Math.toRadians(k.p1.toDouble())))
+            (k.r1 * c).toFloat()
+        }
+        val stripDp = maxOf(com.herdofhelpers.helperboard.core.ThumbFan.stripWidth(hDp) * size, reach + 16f) + moveX
+        val stripW = (stripDp * d).toInt().coerceIn((60 * d).toInt(), wPx)
         fanStrip = if (left) 0 to stripW else (wPx - stripW) to wPx
         val f = FanFrame(this).apply {
             leftHand = left; reachDp = prefs.fanReachDp.toFloat(); this.keys = keys
-            thumbX = if (left) com.herdofhelpers.helperboard.core.ThumbFan.PIVOT_SIDE * d else wPx - com.herdofhelpers.helperboard.core.ThumbFan.PIVOT_SIDE * d
-            thumbY = hPx - com.herdofhelpers.helperboard.core.ThumbFan.PIVOT_BOTTOM * d
+            val side = (com.herdofhelpers.helperboard.core.ThumbFan.PIVOT_SIDE + moveX) * d
+            thumbX = if (left) side else wPx - side
+            thumbY = hPx - (com.herdofhelpers.helperboard.core.ThumbFan.PIVOT_BOTTOM + moveY) * d
         }
         fanFrame = f
         f.addView(View(this).apply { background = KeyLook.background(this@HelperBoardIme, prefs) },
@@ -852,6 +862,7 @@ class HelperBoardIme : InputMethodService() {
                 setOnClickListener { suggestionRow?.getChildAt(slot)?.performClick() }
                 fanSlots += this
             }
+            (v as? KeyText)?.keepUpright = prefs.fanLettersUpright
             f.place(k, v)
         }
         // The far corner, out of the thumb's reach: what you're typing, and hold-only buttons for the other side and the

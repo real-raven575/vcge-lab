@@ -54,10 +54,33 @@ class Prefs(context: Context) {
      * screens, and upright vs sideways, each keep their own choice. Read and set for the screen in use right now.
      */
     var layoutStyle: com.herdofhelpers.helperboard.core.LayoutStyle
-        get() = runCatching {
-            com.herdofhelpers.helperboard.core.LayoutStyle.valueOf(sp.getString(screenKey(), null) ?: sp.getString("layoutStyle", "COMPACT")!!)
-        }.getOrDefault(com.herdofhelpers.helperboard.core.LayoutStyle.COMPACT)
+        get() {
+            val c = app.resources.configuration
+            val big = screenName.startsWith("big")
+            if (big && !seenBig) seenBig = true
+            return styleFor(big, c.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE)
+        }
         set(v) = sp.edit().putString(screenKey(), v.name).apply()
+
+    /** A big screen (fold inside, tablet) has been seen on this phone, so Settings shows its tabs. */
+    var seenBig: Boolean
+        get() = sp.getBoolean("seenBig", false)
+        set(v) = sp.edit().putBoolean("seenBig", v).apply()
+
+    private fun styleKey(big: Boolean, sideways: Boolean) =
+        "layoutStyle." + (if (big) "big_screen" else "small_screen") + "." + (if (sideways) "sideways" else "upright")
+
+    /** Sideways keeps its own layout (on), or uses the upright one (off); one-thumb is sideways-only either way. */
+    fun sidewaysOwn(big: Boolean): Boolean = sp.getBoolean("sidewaysOwn." + (if (big) "big" else "small"), true)
+    fun setSidewaysOwn(big: Boolean, v: Boolean) = sp.edit().putBoolean("sidewaysOwn." + (if (big) "big" else "small"), v).apply()
+
+    /** The layout picked for any screen and way round, whichever screen is in use now (Settings' tabs). */
+    fun styleFor(big: Boolean, sideways: Boolean, own: Boolean = true): com.herdofhelpers.helperboard.core.LayoutStyle = runCatching {
+        if (sideways && own && !sidewaysOwn(big)) return styleFor(big, false)
+        com.herdofhelpers.helperboard.core.LayoutStyle.valueOf(sp.getString(styleKey(big, sideways), null) ?: sp.getString("layoutStyle", "COMPACT")!!)
+    }.getOrDefault(com.herdofhelpers.helperboard.core.LayoutStyle.COMPACT)
+    fun setStyleFor(big: Boolean, sideways: Boolean, v: com.herdofhelpers.helperboard.core.LayoutStyle) =
+        sp.edit().putString(styleKey(big, sideways), v.name).apply()
 
     /** True on a wide screen (a fold's inner screen, a tablet, or a phone turned sideways past 600 dp). */
     val wideScreen: Boolean get() = app.resources.configuration.screenWidthDp >= 600
@@ -88,9 +111,23 @@ class Prefs(context: Context) {
     var splitTiltDeg: Int
         get() = sp.getInt("splitTiltDeg", 8)
         set(v) = sp.edit().putInt("splitTiltDeg", v).apply()
+    /** One-thumb fan placing (raven575 02:35 UTC 12-16): a true turn round the thumb, size, and moves in dp. */
     var thumbTurnDeg: Int
-        get() = sp.getInt("thumbTurnDeg", 0)
-        set(v) = sp.edit().putInt("thumbTurnDeg", v).apply()
+        get() = sp.getInt("thumbTurn2", 0)
+        set(v) = sp.edit().putInt("thumbTurn2", v).apply()
+    var thumbSizePct: Int
+        get() = sp.getInt("thumbSizePct", 100)
+        set(v) = sp.edit().putInt("thumbSizePct", v).apply()
+    var thumbMoveXDp: Int
+        get() = sp.getInt("thumbMoveXDp", 0)
+        set(v) = sp.edit().putInt("thumbMoveXDp", v).apply()
+    var thumbMoveYDp: Int
+        get() = sp.getInt("thumbMoveYDp", 0)
+        set(v) = sp.edit().putInt("thumbMoveYDp", v).apply()
+    /** Letters on the fan's keys stay level as the keys turn (on), or turn with their keys (off). */
+    var fanLettersUpright: Boolean
+        get() = sp.getBoolean("fanLettersUpright", true)
+        set(v) = sp.edit().putBoolean("fanLettersUpright", v).apply()
 
     /**
      * Swipe picks you taught (raven575 12-05: "assume the most common word, unless taught otherwise"): first guess

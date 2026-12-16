@@ -30,8 +30,10 @@ object ThumbFan {
     /** Thumbs land a little short and toward the palm: every touch is moved this far outward first (≈1.5 mm). */
     const val REACH_SHIFT = 9.5f
     private const val MAX_ANGLE = 88f
-    /** How far the fan may turn up or down, in degrees. */
-    const val TURN_MAX = 20f
+    /** How far the fan may turn up or down, in degrees, and how small or big it may be. */
+    const val TURN_MAX = 45f
+    const val SIZE_MIN = 0.7f
+    const val SIZE_MAX = 1.4f
     private const val SUGGEST_ANGLE = 52f
 
     private class Ring(val r0: Float, val r1: Float, val keys: List<Pair<Key?, Float>>)
@@ -58,12 +60,13 @@ object ThumbFan {
     /**
      * Every key of the fan for a board [heightDp] tall. [left] = the left-hand board (letters keep reading q to p left
      * to right). Suggestion places come last, best one (slot 0) lowest, nearest the thumb's natural sweep.
-     * [turnDeg] turns the fan round the thumb (raven575 23:09 UTC 12-15): up lifts the lowest keys and squeezes each band
-     * under the board's top; down lowers the bands, never past the board's bottom edge.
+     * [turnDeg] turns the whole fan round the thumb, keys keep their size (raven575 02:35 UTC 12-16: "without making it
+     * smaller"); up is positive. [size] grows or shrinks every band (1 = Creative's size for this height).
      */
     fun keys(heightDp: Float = MODEL_HEIGHT, left: Boolean = false, spanish: Boolean = false,
-             multi: List<String> = Layouts.DEFAULT_MULTI, turnDeg: Float = 0f): List<FanKey> {
-        val s = scale(heightDp)
+             multi: List<String> = Layouts.DEFAULT_MULTI, turnDeg: Float = 0f, size: Float = 1f): List<FanKey> {
+        val s = scale(heightDp) * size.coerceIn(SIZE_MIN, SIZE_MAX)
+        val fit = scale(heightDp)
         val pivotY = heightDp - PIVOT_BOTTOM
         val out = ArrayList<FanKey>()
         rings(spanish, multi).forEachIndexed { ri, ring ->
@@ -76,14 +79,12 @@ object ThumbFan {
                 ks = m
             }
             val r0 = ring.r0 * s; val r1 = ring.r1 * s
-            // Keep every key inside the top edge of the board.
-            val sin = (pivotY - 4f) / r1
+            // Each band's sweep is set at the normal size and turn, so turning or resizing never squeezes the keys.
+            val sin = (pivotY - 4f) / (ring.r1 * fit)
             var top = if (sin >= 1f) MAX_ANGLE else min(MAX_ANGLE, Math.toDegrees(asin(sin.toDouble())).toFloat())
             if (ri == 4) top = min(top, SUGGEST_ANGLE)
-            // The lowest a band may start and still stay above the board's bottom edge.
-            val floor = -Math.toDegrees(asin(min(1f, (PIVOT_BOTTOM - 2f) / r1).toDouble())).toFloat()
-            val start = maxOf(turnDeg.coerceIn(-TURN_MAX, TURN_MAX), floor)
-            top = min(top, top + start).coerceAtLeast(start + 10f)
+            val start = turnDeg.coerceIn(-TURN_MAX, TURN_MAX)
+            top += start
             val total = ks.sumOf { it.second.toDouble() }.toFloat()
             var a = start
             var slot = 0
@@ -109,7 +110,7 @@ object ThumbFan {
         val a = Math.toDegrees(atan2(upDp.toDouble(), outDp.toDouble())).toFloat()
         val rings = keys.groupBy { it.ring }.toSortedMap().values.toList()
         val first = rings.first().first(); val last = rings.last().first()
-        if (r < first.r0 * 0.6f || r > last.r1 + 40f || a < -20f || a > 110f) return null
+        if (r < first.r0 * 0.6f || r > last.r1 + 40f || a < keys.minOf { it.p0 } - 20f || a > keys.maxOf { it.p1 } + 22f) return null
         // The band: the one this radius falls in, gaps split down the middle.
         val band = rings.minByOrNull { ks -> val k = ks.first(); if (r < k.r0) k.r0 - r else if (r >= k.r1) r - k.r1 else 0f }!!
         return band.firstOrNull { a >= it.p0 && a < it.p1 } ?: if (a < band.first().p0) band.first() else band.last()

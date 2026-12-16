@@ -233,6 +233,7 @@ class VaultActivity : Activity() {
         // the end of the page before the keyboard was picked).
         if (!(enabled && micOk && isDefault)) setupSection(enabled, micOk, isDefault)
         mostUsedSection()
+        layoutSection()
         keyboardSection()
         typingSection()
         dictionarySection()
@@ -336,7 +337,13 @@ class VaultActivity : Activity() {
     /** ⭐ The settings people touch most, in one card that starts open (CRTV-0119). */
     private fun mostUsedSection() {
         section("⭐ Most used", "")
-        layoutChoice(prefs.sideways)
+        run {
+            // This screen's layout, quick; 🖼 Layout has the pictures and every screen.
+            val big = prefs.screenName.startsWith("big"); val side = prefs.sideways
+            choice("Layout for this screen (${prefs.screenName}); pictures in 🖼 Layout",
+                com.herdofhelpers.helperboard.core.LayoutStyle.values().filter { side || !it.isThumb }.map { it.label to it },
+                prefs.styleFor(big, side)) { if (side) prefs.setSidewaysOwn(big, true); prefs.setStyleFor(big, side, it) }
+        }
         stepper("Key height", 34, 72, prefs.keyHeightDp, "dp", 2) { prefs.keyHeightDp = it; refreshLookPreviews() }
         numberChoice()
         slider("Key buzz strength (0 = off)", 0, 100, prefs.keyBuzzStrength, "%", ticks = true) { prefs.keyBuzzStrength = it; testBuzz(it) }
@@ -344,12 +351,82 @@ class VaultActivity : Activity() {
         keyboardPreview()
     }
 
-    /** The letter layout for this screen size, upright or sideways. One thumb is only offered for sideways. */
-    private fun layoutChoice(sideways: Boolean) {
-        val all = com.herdofhelpers.helperboard.core.LayoutStyle.values().filter { sideways || !it.isThumb }
-        val size = prefs.screenName.substringBefore(",")
-        choice((if (sideways) "Sideways" else "Upright") + " layout, $size", all.map { it.label to it }, prefs.layoutFor(sideways)) {
-            prefs.setLayoutFor(sideways, it)
+    /** Which screen's tab is open in 🖼 Layout: big screen or small, sideways or upright. Starts on the screen in use. */
+    private var layoutTab: Pair<Boolean, Boolean>? = null
+
+    /**
+     * 🖼 Layout (raven575 02:35 UTC 12-16): a tab per screen (small upright, small sideways, big upright, big sideways;
+     * big ones once a fold's inside or a tablet has been seen), a picture of every layout to pick from, and the open
+     * layout's own adjustments on dials with a live picture. Sideways can follow upright or have its own pick.
+     */
+    private fun layoutSection() {
+        val bigNow = prefs.screenName.startsWith("big"); val sideNow = prefs.sideways
+        val showBig = bigNow || prefs.seenBig
+        val tab = layoutTab?.takeIf { showBig || !it.first } ?: (bigNow to sideNow)
+        val (big, side) = tab
+        fun name(b: Boolean, s: Boolean) = (if (b) "Big" else "Small") + (if (s) " sideways" else " upright")
+        section("🖼 Layout", "small ${prefs.styleFor(false, false).label} / ${prefs.styleFor(false, true).label}" +
+            if (showBig) " · big ${prefs.styleFor(true, false).label} / ${prefs.styleFor(true, true).label}" else "")
+        text("Pick a screen, then a layout. The keyboard uses the one for the screen and the way the phone is held." +
+            if (!showBig) " Big-screen tabs show up once a fold's inside screen or a tablet has been used." else "")
+        val tabs = FlowRow(this)
+        val list = mutableListOf(false to false, false to true)
+        if (showBig) { list += true to false; list += true to true }
+        for (t in list) {
+            val icon = if (t.first) "📖" else "📱"
+            tabs.addView(smallButton((if (t == tab) "✓ " else "") + "$icon ${name(t.first, t.second)}" + (if (t == (bigNow to sideNow)) " (now)" else ""), picked = t == tab) {
+                layoutTab = t; build()
+            })
+        }
+        page.addView(tabs)
+        val own = !side || prefs.sidewaysOwn(big)
+        if (side) toggle("Use a different layout when sideways", prefs.sidewaysOwn(big)) { prefs.setSidewaysOwn(big, it); build() }
+        if (!own) { text("Sideways uses the ${name(big, false).lowercase()} layout: ${prefs.styleFor(big, false).label}. One thumb needs its own pick."); return }
+        val picked = prefs.styleFor(big, side, own = false)
+        // Every layout as a picture; tap one to use it on this screen. Wide-only Split says so on small screens.
+        val grid = FlowRow(this)
+        val cardW = ((resources.displayMetrics.widthPixels / resources.displayMetrics.density - 48) / 2).toInt().coerceIn(140, 220)
+        val styles = com.herdofhelpers.helperboard.core.LayoutStyle.values().filter { side || !it.isThumb }
+        for (st in styles) {
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL; setPadding(dp(3), dp(3), dp(3), dp(3))
+                contentDescription = "${st.label} layout" + if (st == picked) ", picked" else ""
+                setOnClickListener { prefs.setStyleFor(big, side, st); build() }
+            }
+            card.addView(LayoutPicture(this, pal, prefs).apply { style = st; sideways = side; wide = big || side; this.picked = st == picked
+                isClickable = false; isFocusable = false })
+            val wideOnly = st == com.herdofhelpers.helperboard.core.LayoutStyle.SPLIT && !big && !side
+            card.addView(TextView(this).apply {
+                text = (if (st == picked) "✓ " else "") + st.label + if (wideOnly) " (wide screens; Compact here)" else ""
+                textSize = 13f; setTextColor(if (st == picked) pal.accentText() else pal.text); gravity = Gravity.CENTER
+            })
+            grid.addView(card, ViewGroup.LayoutParams(dp(cardW), ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+        page.addView(grid)
+        // Room for layouts on the way (Creative's Layer Wings, HQ-0513).
+        text("More layouts coming: Layer Wings (hold a key beside space for a number pad or arrows).")
+        // The picked layout, big, with its own dials; it redraws as each dial turns.
+        page.addView(TextView(this).apply { text = "${picked.label}, live preview:"; textSize = 14f; setTextColor(pal.muted); setPadding(0, dp(8), 0, dp(2)) })
+        val big1 = LayoutPicture(this, pal, prefs).apply { style = picked; sideways = side; wide = big || side }
+        page.addView(big1, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        when {
+            picked.isThumb && side -> {
+                text("Turn the phone sideways to use it. Hold ⇆ on the board to switch hands, hold ⌨ for the normal board.")
+                lockedSlider("Turn", -45f, 45f, 1f, prefs.thumbTurnDeg.toFloat(), "°") { prefs.thumbTurnDeg = Math.round(it); big1.invalidate() }
+                lockedSlider("Size", 70f, 140f, 1f, prefs.thumbSizePct.toFloat(), "%") { prefs.thumbSizePct = Math.round(it); big1.invalidate() }
+                lockedSlider("Move in from the edge", -20f, 200f, 2f, prefs.thumbMoveXDp.toFloat(), "dp") { prefs.thumbMoveXDp = Math.round(it); big1.invalidate() }
+                lockedSlider("Move up", -20f, 160f, 2f, prefs.thumbMoveYDp.toFloat(), "dp") { prefs.thumbMoveYDp = Math.round(it); big1.invalidate() }
+                lockedSlider("Aim (thumbs land short)", 0f, 24f, 1f, prefs.fanReachDp.toFloat(), "dp") { prefs.fanReachDp = Math.round(it) }
+                toggle("Letters stay level as the keys turn", prefs.fanLettersUpright) { prefs.fanLettersUpright = it; big1.invalidate() }
+                button("↺ Reset one thumb (turn 0°, size 100%, not moved, aim 10 dp)") {
+                    prefs.thumbTurnDeg = 0; prefs.thumbSizePct = 100; prefs.thumbMoveXDp = 0; prefs.thumbMoveYDp = 0; prefs.fanReachDp = 10
+                    prefs.fanLettersUpright = true; build()
+                }
+            }
+            picked == com.herdofhelpers.helperboard.core.LayoutStyle.SPLIT -> {
+                lockedSlider("Split tilt", -10f, 20f, 1f, prefs.splitTiltDeg.toFloat(), "°") { prefs.splitTiltDeg = Math.round(it); big1.invalidate() }
+                button("↺ Reset Split tilt (8°)") { prefs.splitTiltDeg = 8; build() }
+            }
         }
     }
 
@@ -468,25 +545,7 @@ class VaultActivity : Activity() {
     // ---------- Settings ----------
 
     private fun keyboardSection() {
-        val upright = prefs.layoutFor(false); val side = prefs.layoutFor(true)
-        section("⌨ Keys and layout", "${upright.label} · sideways ${side.label} · ${prefs.keyHeightDp} dp · numbers ${prefs.numberStyle.name.lowercase()}")
-        // Creative's v2.2 layouts (CRTV-0118) and the one-thumb fan (CRTV-0119). Remembered per screen size, upright
-        // and sideways each. Split needs a wide screen; on a narrow one it shows Compact.
-        layoutChoice(false)
-        layoutChoice(true)
-        text("One thumb: turn the phone sideways. Hold ⇆ on the board to switch hands, hold ⌨ for the normal board. It never switches by itself.")
-        stepper("One-thumb aim (moves each touch outward, thumbs land short)", 0, 24, prefs.fanReachDp, "dp", 2) { prefs.fanReachDp = it }
-        // Sideways angle (raven575 23:09 UTC 12-15), with a live picture that moves as the numbers change.
-        page.addView(TextView(this).apply { text = "Sideways angle, live preview:"; textSize = 14f; setTextColor(pal.muted); setPadding(0, dp(8), 0, dp(2)) })
-        val angle = SidewaysAnglePreview(this).apply { pal = this@VaultActivity.pal; splitTilt = prefs.splitTiltDeg.toFloat(); thumbTurn = prefs.thumbTurnDeg.toFloat() }
-        page.addView(angle, LinearLayout.LayoutParams(dp(300).coerceAtMost(resources.displayMetrics.widthPixels - dp(40)), ViewGroup.LayoutParams.WRAP_CONTENT))
-        stepper("Split: tilt of each half (inner ends lower; below 0 = higher)", -10, 20, prefs.splitTiltDeg, "°", 1) { prefs.splitTiltDeg = it; angle.splitTilt = it.toFloat() }
-        stepper("One thumb: turn the fan (up lifts the lowest keys, down lowers them)", -20, 20, prefs.thumbTurnDeg, "°", 1) { prefs.thumbTurnDeg = it; angle.thumbTurn = it.toFloat() }
-        button("↺ Reset the sideways boards (right hand, aim 10 dp, Split 8°, turn 0°)") {
-            prefs.fanReachDp = 10; prefs.splitTiltDeg = 8; prefs.thumbTurnDeg = 0
-            if (prefs.layoutFor(true).isThumb) prefs.setLayoutFor(true, com.herdofhelpers.helperboard.core.LayoutStyle.THUMB_RIGHT)
-            build()
-        }
+        section("⌨ Keys", "${prefs.keyHeightDp} dp · numbers ${prefs.numberStyle.name.lowercase()}")
         stepper("Key height", 34, 72, prefs.keyHeightDp, "dp", 2) { prefs.keyHeightDp = it }
         stepper("Space between rows", 0, 16, prefs.rowGapDp, "dp", 1) { prefs.rowGapDp = it }
         stepper("Hold ⇧ this long for caps lock (or double-tap ⇧)", 300, 3000, prefs.shiftLockMs, "ms", 100) { prefs.shiftLockMs = it }
