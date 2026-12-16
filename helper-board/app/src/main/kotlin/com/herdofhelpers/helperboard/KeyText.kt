@@ -27,6 +27,8 @@ class KeyText(context: Context) : TextView(context) {
     private val ink = Rect()
     /** One-thumb fan: the key's wedge shape. Background, press look and writing are all cut to it. */
     var wedge: Path? = null
+    /** Fan keys: writing stays level on screen as the key turns (Settings, Fan letters). */
+    var keepUpright = true
 
     /** Layout Lab L-shaped key: its outline, and the cut-away corner, where touches go to the key underneath. */
     var shape: Path? = null
@@ -83,7 +85,12 @@ class KeyText(context: Context) : TextView(context) {
     override fun onDraw(canvas: Canvas) {
         if (micKey) { RecKeyLook.drawReadyMic(canvas, width.toFloat(), height.toFloat(), readyInk); return }
         // A turned fan key keeps its writing upright on screen.
-        if (wedge != null && rotation != 0f) { canvas.save(); canvas.rotate(-rotation, width / 2f, height / 2f); drawFace(canvas); canvas.restore() }
+        if (wedge != null && rotation != 0f) {
+            // Upright: level on screen. Else the writing turns with the key, but never past a quarter turn (never upside down).
+            var turn = ((rotation % 360f) + 540f) % 360f - 180f
+            if (turn > 90f) turn -= 180f else if (turn < -90f) turn += 180f
+            canvas.save(); canvas.rotate(-rotation + (if (keepUpright) 0f else turn), width / 2f, height / 2f); drawFace(canvas); canvas.restore()
+        }
         else drawFace(canvas)
     }
 

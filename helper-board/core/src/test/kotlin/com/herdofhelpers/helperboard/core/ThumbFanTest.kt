@@ -55,13 +55,17 @@ class ThumbFanTest {
         assertTrue(ThumbFan.stripWidth(260f) < ThumbFan.STRIP_WIDTH)
     }
 
-    @Test fun turnMovesTheFanAndKeepsEveryLetter() {
-        val up = ThumbFan.keys(turnDeg = 15f); val down = ThumbFan.keys(turnDeg = -15f)
-        assertTrue(up.minOf { it.p0 } >= 14.9f)
-        assertTrue(down.minOf { it.p0 } < 0f)
-        // Never below the board's bottom edge, never above its top.
-        for (k in down) assertTrue(k.r1 * Math.sin(Math.toRadians(k.p0.toDouble())) > -ThumbFan.PIVOT_BOTTOM)
-        for (k in up) assertTrue(k.p1 <= 88.01f)
-        assertTrue(up.mapNotNull { it.key?.label }.containsAll(fan.mapNotNull { it.key?.label }))
+    @Test fun turnRotatesWithoutShrinkingAndSizeGrows() {
+        val up = ThumbFan.keys(turnDeg = 30f)
+        for ((a, b) in fan.zip(up)) {
+            assertTrue(Math.abs(b.p0 - a.p0 - 30f) < 0.01f && Math.abs((b.p1 - b.p0) - (a.p1 - a.p0)) < 0.01f)
+            assertTrue(a.r1 == b.r1)
+        }
+        val big = ThumbFan.keys(size = 1.2f)
+        assertTrue(Math.abs(big.last().r1 - fan.last().r1 * 1.2f) < 0.01f)
+        // A turned fan still finds the key at its centre.
+        val k = up.first { it.key?.label == "g" }
+        val a = Math.toRadians(k.pMid.toDouble())
+        assertTrue(ThumbFan.hit(up, (k.rMid * Math.cos(a)).toFloat(), (k.rMid * Math.sin(a)).toFloat(), 0f) == k)
     }
 }

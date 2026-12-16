@@ -708,6 +708,20 @@ class HelperBoardIme : InputMethodService() {
             r.addView(splitBoard(Layouts.split(prefs.numberStyle, prefs.multiKeyItems, prefs.language.startsWith("es")), prefs.splitTiltDeg.toFloat())); refreshSuggestions(); return
         }
         arcing = letters && style == com.herdofhelpers.helperboard.core.LayoutStyle.ARC
+        wingBox = null; wingLayer = null; wingOpen = 0; wingLatched = false; wingSelect = false
+        if (letters && style == com.herdofhelpers.helperboard.core.LayoutStyle.WINGS && rows.size >= 4) {
+            // Layer Wings: the 3 letter rows sit in a box the wings slide over; the bottom row is always there.
+            val n = rows.size
+            rows.take(n - 4).forEach { r.addView(keyRow(it)) }
+            val box = FrameLayout(this).apply { clipChildren = false }
+            val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            rows.subList(n - 4, n - 1).forEach { inner.addView(keyRow(it)) }
+            box.addView(inner, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            wingBox = box; wingLetters = inner
+            r.addView(box)
+            r.addView(keyRow(rows[n - 1]))
+            refreshSuggestions(); return
+        }
         var i = 0
         while (i < rows.size) {
             val side = rows[i].lastOrNull()?.takeIf { it.rows == 3 && it.below != null && i + 2 < rows.size }
@@ -753,6 +767,91 @@ class HelperBoardIme : InputMethodService() {
             v.translationY = (baseShiftY[v] ?: 0f) - k * n * n
             v.rotation = (baseTurn[v] ?: 0f) + Math.toDegrees(Math.atan((-2.0 * k * n) / (w / 2.0))).toFloat()
         }
+    }
+
+    // ---------- Layer Wings (Creative HQ-0513, raven575 12-16) ----------
+    private var wingBox: FrameLayout? = null
+    private var wingLetters: LinearLayout? = null
+    private var wingLayer: View? = null
+    /** 0 = no wing, 1 = ◆ number pad (right side), 2 = ◇ arrows (left side). */
+    private var wingOpen = 0
+    private var wingDownAt = 0L
+    private var wingUsed = false
+    private var wingLatched = false
+    private var wingIgnoreUp = false
+    /** ◎ on: arrows, Home and End select as they move. */
+    private var wingSelect = false
+
+    /** Hold ◆ or ◇: the wing opens while held and closes on letting go. A quick tap with nothing pressed keeps it open. */
+    private fun wingTouch(v: View, e: MotionEvent, which: Int, k: Key, p: com.herdofhelpers.helperboard.core.HerdPalette) {
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                v.background = KeyLook.keyBackground(this, keyColors(k, p).first, prefs.bubble, gradient = prefs.keyGradient, pressed = true, edge = p.border)
+                buzz(v)
+                if (wingOpen == which && wingLatched) { wingIgnoreUp = true; wingLatched = false; closeWing(); return }
+                wingIgnoreUp = false; wingLatched = false; wingUsed = false; wingDownAt = SystemClock.uptimeMillis()
+                openWing(which)
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                v.background = KeyLook.keyBackground(this, keyColors(k, p).first, prefs.bubble, gradient = prefs.keyGradient, edge = p.border)
+                if (wingIgnoreUp) { wingIgnoreUp = false; return }
+                val quick = SystemClock.uptimeMillis() - wingDownAt < 300
+                if (e.actionMasked == MotionEvent.ACTION_UP && quick && !wingUsed) wingLatched = true else closeWing()
+            }
+        }
+    }
+
+    private fun openWing(which: Int) {
+        val box = wingBox ?: return; val letters = wingLetters ?: return
+        if (box.width == 0 || box.height == 0) return
+        wingLayer?.let { box.removeView(it) }
+        wingOpen = which
+        val keys = if (which == 1) Layouts.wingPad() else Layouts.wingNav()
+        val layerW = (box.width * prefs.wingWidthPct / 100f).toInt()
+        val rowDp = Math.round(box.height / keys.size / resources.displayMetrics.density)
+        val layer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        keys.forEach { layer.addView(keyRow(it, rowDp)) }
+        box.addView(layer, FrameLayout.LayoutParams(layerW, box.height, if (which == 1) Gravity.END else Gravity.START))
+        wingLayer = layer
+        val ms = prefs.wingMs.toLong()
+        // R Reshuffle (default): the wing grows out from its edge while the letters under it shrink away.
+        // F Fade over: the letters stay, dimmed to a quarter, and the wing fades in on top.
+        val fade = prefs.wingFade
+        layer.alpha = 0f
+        if (!fade) { layer.pivotX = if (which == 1) layerW.toFloat() else 0f; layer.pivotY = box.height / 2f; layer.scaleX = 0.6f }
+        layer.animate().alpha(1f).scaleX(1f).setDuration(ms).setInterpolator(android.view.animation.AccelerateDecelerateInterpolator()).start()
+        val edge = if (which == 1) box.width - layerW else layerW
+        forEachKey(letters) { v ->
+            val at = IntArray(2); v.getLocationInWindow(at); val boxAt = IntArray(2); box.getLocationInWindow(boxAt)
+            val cx = at[0] - boxAt[0] + v.width / 2
+            val under = if (which == 1) cx > edge else cx < edge
+            if (under) {
+                if (!fade) { v.pivotX = if (which == 1) v.width.toFloat() else 0f }
+                v.animate().alpha(if (fade) 0.25f else 0f).scaleX(if (fade) 1f else 0.4f).setDuration(ms).start()
+            }
+        }
+    }
+
+    private fun closeWing() {
+        val layer = wingLayer; val box = wingBox
+        wingOpen = 0; wingLayer = null; wingSelect = false
+        val ms = prefs.wingMs.toLong()
+        wingLetters?.let { forEachKey(it) { v -> v.animate().alpha(1f).scaleX(1f).setDuration(ms).start() } }
+        if (layer != null && box != null) layer.animate().alpha(0f).scaleX(if (prefs.wingFade) 1f else 0.6f).setDuration(ms)
+            .withEndAction { box.removeView(layer) }.start()
+    }
+
+    private fun forEachKey(g: ViewGroup, f: (View) -> Unit) {
+        for (i in 0 until g.childCount) { val c = g.getChildAt(i); if (c is KeyText) f(c) else if (c is ViewGroup) forEachKey(c, f) }
+    }
+
+    /** An arrow (or Home/End) that selects as it moves while ◎ is on. */
+    private fun arrowKey(code: Int) {
+        if (!wingSelect) { sendDownUpKeyEvents(code); return }
+        val ic = currentInputConnection ?: return
+        val t = SystemClock.uptimeMillis(); val meta = KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON
+        ic.sendKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_DOWN, code, 0, meta))
+        ic.sendKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_UP, code, 0, meta))
     }
 
     /**
@@ -820,15 +919,25 @@ class HelperBoardIme : InputMethodService() {
         val p = KeyLook.palette(this, prefs)
         val hDp = (resources.configuration.screenHeightDp - 6).coerceIn(220, 480).toFloat()
         val s = com.herdofhelpers.helperboard.core.ThumbFan.scale(hDp)
-        val keys = com.herdofhelpers.helperboard.core.ThumbFan.keys(hDp, left, prefs.language.startsWith("es"), prefs.multiKeyItems, prefs.thumbTurnDeg.toFloat())
+        val size = prefs.thumbSizePct / 100f
+        val keys = com.herdofhelpers.helperboard.core.ThumbFan.keys(hDp, left, prefs.language.startsWith("es"), prefs.multiKeyItems,
+            prefs.thumbTurnDeg.toFloat(), size)
         val wPx = resources.displayMetrics.widthPixels
         val hPx = (hDp * d).toInt()
-        val stripW = (com.herdofhelpers.helperboard.core.ThumbFan.stripWidth(hDp) * d).toInt().coerceAtMost(wPx)
+        // Moved and turned (raven575 12-16): the strip reaches as far out as the furthest key, so every key takes touches.
+        val moveX = prefs.thumbMoveXDp.toFloat(); val moveY = prefs.thumbMoveYDp.toFloat()
+        val reach = keys.maxOf { k ->
+            val c = if (k.p0 <= 0f && k.p1 >= 0f) 1.0 else maxOf(Math.cos(Math.toRadians(k.p0.toDouble())), Math.cos(Math.toRadians(k.p1.toDouble())))
+            (k.r1 * c).toFloat()
+        }
+        val stripDp = maxOf(com.herdofhelpers.helperboard.core.ThumbFan.stripWidth(hDp) * size, reach + 16f) + moveX
+        val stripW = (stripDp * d).toInt().coerceIn((60 * d).toInt(), wPx)
         fanStrip = if (left) 0 to stripW else (wPx - stripW) to wPx
         val f = FanFrame(this).apply {
             leftHand = left; reachDp = prefs.fanReachDp.toFloat(); this.keys = keys
-            thumbX = if (left) com.herdofhelpers.helperboard.core.ThumbFan.PIVOT_SIDE * d else wPx - com.herdofhelpers.helperboard.core.ThumbFan.PIVOT_SIDE * d
-            thumbY = hPx - com.herdofhelpers.helperboard.core.ThumbFan.PIVOT_BOTTOM * d
+            val side = (com.herdofhelpers.helperboard.core.ThumbFan.PIVOT_SIDE + moveX) * d
+            thumbX = if (left) side else wPx - side
+            thumbY = hPx - (com.herdofhelpers.helperboard.core.ThumbFan.PIVOT_BOTTOM + moveY) * d
         }
         fanFrame = f
         f.addView(View(this).apply { background = KeyLook.background(this@HelperBoardIme, prefs) },
@@ -852,6 +961,7 @@ class HelperBoardIme : InputMethodService() {
                 setOnClickListener { suggestionRow?.getChildAt(slot)?.performClick() }
                 fanSlots += this
             }
+            (v as? KeyText)?.keepUpright = prefs.fanLettersUpright
             f.place(k, v)
         }
         // The far corner, out of the thumb's reach: what you're typing, and hold-only buttons for the other side and the
@@ -1625,6 +1735,7 @@ class HelperBoardIme : InputMethodService() {
             // ⇧: tap = one capital; hold 1.8 s (a ring fills, then a click) = caps lock; a lock only turns off with a press
             // longer than 0.35 s, so a stray touch can't drop it (raven575 03:13 UTC 12-14).
             if (k.kind == KeyKind.SHIFT) { shiftTouch(v, e, p); return@setOnTouchListener true }
+            if (k.kind == KeyKind.WING_NUM || k.kind == KeyKind.WING_NAV) { wingTouch(v, e, if (k.kind == KeyKind.WING_NUM) 1 else 2, k, p); return@setOnTouchListener true }
             // Swipe typing: once the finger travels more than half a key, this press is a swipe, not a tap.
             if (canSwipe) when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> { swipeView = v; swipePath.clear(); swipePath.add(toScreen(v, e.x, e.y)); swiping = false }
@@ -1786,6 +1897,7 @@ class HelperBoardIme : InputMethodService() {
     }
 
     private fun onKey(k: Key) {
+        if (wingOpen != 0) wingUsed = true
         val ic = currentInputConnection ?: return
         val q = emojiQuery
         if (q != null) {
@@ -1845,10 +1957,19 @@ class HelperBoardIme : InputMethodService() {
             }
             KeyKind.SHIFT -> { shift.tap(SystemClock.uptimeMillis()); refresh() }
             KeyKind.CAPS_LOCK -> { if (shift.state == Shift.LOCKED) shift.tap(0) else shift.lock(); refresh() }
-            KeyKind.LEFT -> sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_LEFT)
-            KeyKind.RIGHT -> sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_RIGHT)
-            KeyKind.UP -> sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_UP)
-            KeyKind.DOWN -> sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_DOWN)
+            KeyKind.LEFT -> arrowKey(KeyEvent.KEYCODE_DPAD_LEFT)
+            KeyKind.RIGHT -> arrowKey(KeyEvent.KEYCODE_DPAD_RIGHT)
+            KeyKind.UP -> arrowKey(KeyEvent.KEYCODE_DPAD_UP)
+            KeyKind.DOWN -> arrowKey(KeyEvent.KEYCODE_DPAD_DOWN)
+            KeyKind.HOME -> arrowKey(KeyEvent.KEYCODE_MOVE_HOME)
+            KeyKind.END -> arrowKey(KeyEvent.KEYCODE_MOVE_END)
+            KeyKind.PAGE_UP -> sendDownUpKeyEvents(KeyEvent.KEYCODE_PAGE_UP)
+            KeyKind.PAGE_DOWN -> sendDownUpKeyEvents(KeyEvent.KEYCODE_PAGE_DOWN)
+            KeyKind.SELECT -> {
+                wingSelect = !wingSelect
+                keyViews.filter { it.first.kind == KeyKind.SELECT }.forEach { it.second.text = if (wingSelect) "◉" else "◎" }
+            }
+            KeyKind.WING_NUM, KeyKind.WING_NAV -> {}
             KeyKind.REDO -> redo()
             KeyKind.TAB -> sendDownUpKeyEvents(KeyEvent.KEYCODE_TAB)
             KeyKind.UNDO -> {
@@ -1891,6 +2012,7 @@ class HelperBoardIme : InputMethodService() {
         main.postAtTime({ repeatLoop(k) }, repeatToken, SystemClock.uptimeMillis() + if (wordsNow) 160 else 50)
     }
     private fun repeatOnce(k: Key) {
+        if (wingOpen != 0) wingUsed = true
         // No redraw while the key is held: redrawing would replace the key under the finger and end the hold.
         when (k.kind) {
             KeyKind.BACKSPACE -> when {
@@ -1899,10 +2021,10 @@ class HelperBoardIme : InputMethodService() {
                 repeatCount > 22 -> { forgetWord(); deleteWord(redraw = false) }
                 else -> { if (typed.isNotEmpty()) typed.setLength(typed.length - 1); lastFix = null; sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL) }
             }
-            KeyKind.LEFT -> { forgetWord(); sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_LEFT) }
-            KeyKind.RIGHT -> sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_RIGHT)
-            KeyKind.UP -> sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_UP)
-            KeyKind.DOWN -> sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_DOWN)
+            KeyKind.LEFT -> { forgetWord(); arrowKey(KeyEvent.KEYCODE_DPAD_LEFT) }
+            KeyKind.RIGHT -> arrowKey(KeyEvent.KEYCODE_DPAD_RIGHT)
+            KeyKind.UP -> arrowKey(KeyEvent.KEYCODE_DPAD_UP)
+            KeyKind.DOWN -> arrowKey(KeyEvent.KEYCODE_DPAD_DOWN)
             else -> {}
         }
     }
