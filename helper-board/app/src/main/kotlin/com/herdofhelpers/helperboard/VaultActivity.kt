@@ -379,6 +379,8 @@ class VaultActivity : Activity() {
             })
         }
         page.addView(tabs)
+        if (!big && !side) choice("I type with my: the hold fan opens away from that thumb", listOf("Right thumb" to 1, "Left thumb" to 2, "Either (guess by side)" to 0),
+            prefs.thumbHand) { prefs.thumbHand = it }
         val own = !side || prefs.sidewaysOwn(big)
         if (side) toggle("Use a different layout when sideways", prefs.sidewaysOwn(big)) { prefs.setSidewaysOwn(big, it); build() }
         if (!own) { text("Sideways uses the ${name(big, false).lowercase()} layout: ${prefs.styleFor(big, false).label}. One thumb needs its own pick."); return }
@@ -591,6 +593,8 @@ class VaultActivity : Activity() {
         stepper("Capital: distance from the thumb", 0, 80, prefs.fanCapitalPushDp, "dp", 1) { replayFan { prefs.fanCapitalPushDp = it } }
         stepper("Light line draw time", 100, 2000, prefs.fanTraceMs, "ms", 20) { replayFan { prefs.fanTraceMs = it } }
         stepper("Line brightness once drawn", 0, 100, prefs.fanRestPct, "%", 2) { replayFan { prefs.fanRestPct = it } }
+        choice("I type with my (small screen, upright): the fan opens away from that thumb", listOf("Right thumb" to 1, "Left thumb" to 2, "Either (guess by side)" to 0),
+            prefs.thumbHand) { replayFan { prefs.thumbHand = it } }
         choice("Highlight colour", listOf("Amber" to 0, "Cyan" to 1, "Pink" to 2, "My theme" to 3), prefs.fanGlow) { replayFan { prefs.fanGlow = it } }
         button("↺ Reset the fan to Creative's defaults") {
             prefs.fanDim = 42; prefs.fanGrowMs = 850; prefs.fanTextSp = 24; prefs.fanDefaultPushDp = 30
@@ -624,12 +628,12 @@ class VaultActivity : Activity() {
         val ring = fanPreview ?: return; val keys = fanKeys ?: return
         if (!ring.isAttachedToWindow || keys.height == 0) return
         val unit = keys.height / keys.childCount.coerceAtLeast(1).toFloat()
-        // Over "s" (second letter row, near the left): a left-thumb fan, as when holding s.
-        val kx = keys.left + keys.width * 0.15f; val ky = keys.top + unit * 2.5f
+        // Over "s" (near the left) for a left or guessed thumb; over "h" for a right thumb, whose fan opens up-left.
+        val kx = keys.left + keys.width * (if (prefs.thumbHand == 1) 0.6f else 0.15f); val ky = keys.top + unit * 2.5f
         ring.look = CompassView.Look(prefs.fanDim / 100f, prefs.fanGrowMs.toLong(), prefs.fanTraceMs.toLong(), prefs.fanRestPct / 100f, prefs.fanGlow)
         val textPx = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, prefs.fanTextSp.toFloat(), resources.displayMetrics)
         ring.show(listOf("ß", "S", "ś", "š", "ş"), unit, kx, ky, KeyLook.palette(this, prefs),
-            mapOf(0 to dp(prefs.fanDefaultPushDp).toFloat(), 1 to dp(prefs.fanCapitalPushDp).toFloat()), textPx)
+            mapOf(0 to dp(prefs.fanDefaultPushDp).toFloat(), 1 to dp(prefs.fanCapitalPushDp).toFloat()), textPx, hand = prefs.thumbHand)
     }
 
     private fun typingSection() {
