@@ -138,6 +138,12 @@ class Prefs(context: Context) {
     var wingFade: Boolean
         get() = sp.getBoolean("wingFade", false)
         set(v) = sp.edit().putBoolean("wingFade", v).apply()
+    /** The @ .com caps pad row above the letters (raven575 12-17: an option to drop it for bigger letters). */
+    var topRow: Boolean
+        get() = sp.getBoolean("topRow", true)
+        set(v) = sp.edit().putBoolean("topRow", v).apply()
+    fun myRow(): List<com.herdofhelpers.helperboard.core.Key> =
+        if (topRow) com.herdofhelpers.helperboard.core.Layouts.DEFAULT_MY_ROW else emptyList()
     /** Letters on the fan's keys stay level as the keys turn (on), or turn with their keys (off). */
     var fanLettersUpright: Boolean
         get() = sp.getBoolean("fanLettersUpright", true)

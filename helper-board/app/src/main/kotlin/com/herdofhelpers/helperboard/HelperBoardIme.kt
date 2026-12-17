@@ -669,7 +669,7 @@ class HelperBoardIme : InputMethodService() {
         if (mode == Mode.TAKES) r.addView(takesDrawer())
         // While searching emoji, the letter keys type into the search line instead of the text box.
         val rows = if (emojiQuery != null) Layouts.abc(NumberStyle.OFF, myRow = emptyList())
-        else Layouts.forMode(mode, prefs.numberStyle, pad = prefs.padLayout, multi = prefs.multiKeyItems, coder = prefs.coderKeys,
+        else Layouts.forMode(mode, prefs.numberStyle, myRow = prefs.myRow(), pad = prefs.padLayout, multi = prefs.multiKeyItems, coder = prefs.coderKeys,
             style = prefs.layoutStyle, spanish = prefs.language.startsWith("es"))
         face = com.herdofhelpers.helperboard.core.KeyFace()
         val lab = labNow
@@ -1123,7 +1123,10 @@ class HelperBoardIme : InputMethodService() {
         val h = KeyLook.dp(this, 30)
         // v2.2 layouts have no ↶ or 🎙 in the bottom row: they sit at the right end of this strip instead.
         // A Lab layout with its own ↶ and 🎙 (raven575's, by the space bar) leaves the strip whole for suggestions.
-        val onBoard = labNow?.rows?.flatten()?.map { it.kind }?.toSet() ?: emptySet()
+        // Any built-in layout with its own 🎙 or ↶ (Layer Wings has 🎙 by the space bar) doesn't repeat it up here either
+        // (raven575 12-17: two mic buttons on Wings).
+        val onBoard = (labNow?.rows ?: Layouts.forMode(mode, prefs.numberStyle, myRow = prefs.myRow(), multi = prefs.multiKeyItems,
+            coder = prefs.coderKeys, style = prefs.layoutStyle)).flatten().map { it.kind }.toSet()
         val extras = listOf(Key("↶", kind = KeyKind.UNDO) to 40, Key("🎙", kind = KeyKind.MIC) to 64).filter { it.first.kind !in onBoard }
         if (prefs.layoutStyle == com.herdofhelpers.helperboard.core.LayoutStyle.CLASSIC || mode != Mode.ABC || extras.isEmpty())
             return scroll.apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, h) }

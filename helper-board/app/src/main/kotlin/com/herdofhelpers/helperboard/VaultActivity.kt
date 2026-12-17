@@ -381,6 +381,7 @@ class VaultActivity : Activity() {
         page.addView(tabs)
         if (!big && !side) choice("I type with my: the hold fan opens away from that thumb", listOf("Right thumb" to 1, "Left thumb" to 2, "Either (guess by side)" to 0),
             prefs.thumbHand) { prefs.thumbHand = it }
+        toggle("Top row: @  .com  caps  pad (off = more room for letters)", prefs.topRow) { prefs.topRow = it; build() }
         val own = !side || prefs.sidewaysOwn(big)
         if (side) toggle("Use a different layout when sideways", prefs.sidewaysOwn(big)) { prefs.setSidewaysOwn(big, it); build() }
         if (!own) { text("Sideways uses the ${name(big, false).lowercase()} layout: ${prefs.styleFor(big, false).label}. One thumb needs its own pick."); return }

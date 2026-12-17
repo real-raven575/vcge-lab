@@ -68,7 +68,7 @@ class LayoutPicture(context: Context, private val pal: HerdPalette, private val 
         c.restore()
     }
 
-    private fun letterRows(st: LayoutStyle) = Layouts.forMode(Mode.ABC, prefs.numberStyle, multi = prefs.multiKeyItems, style = st,
+    private fun letterRows(st: LayoutStyle) = Layouts.forMode(Mode.ABC, prefs.numberStyle, myRow = prefs.myRow(), multi = prefs.multiKeyItems, style = st,
         spanish = prefs.language.startsWith("es"))
 
     private fun rows(c: Canvas, f: RectF, arc: Boolean) {
