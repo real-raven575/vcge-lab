@@ -29,6 +29,8 @@ class LayoutPicture(context: Context, private val pal: HerdPalette, private val 
     var picked = false; set(v) { field = v; invalidate() }
     /** Layer Wings preview: 0 = letters, 1 = ◆ held (number pad), 2 = ◇ held (arrows). */
     var wingShow = 0; set(v) { field = v; invalidate() }
+    /** An own (Layout Lab) design's rows, drawn instead of the style's rows; gaps kept, tall keys drawn one row high. */
+    var labRows: List<List<Key>>? = null; set(v) { field = v; invalidate() }
     private val d = resources.displayMetrics.density
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
@@ -73,16 +75,17 @@ class LayoutPicture(context: Context, private val pal: HerdPalette, private val 
 
     private fun rows(c: Canvas, f: RectF, arc: Boolean) {
         val st = if (style.isThumb || style == LayoutStyle.SPLIT) LayoutStyle.COMPACT else style
-        val rs = letterRows(st)
+        val rs = labRows ?: letterRows(st)
         // Sideways, the keyboard fills the lower part of a screen on its side; upright, the whole picture.
         val top = if (sideways) f.top + f.height() * 0.35f else f.top + 4 * d
         val rowH = (f.bottom - 4 * d - top) / rs.size
         val bend = if (arc) rowH * 0.5f else 0f
         rs.forEachIndexed { i, row ->
-            val total = row.sumOf { it.weight.toDouble() }.toFloat().coerceAtLeast(1f)
+            val total = row.sumOf { (it.weight + it.gap).toDouble() }.toFloat().coerceAtLeast(1f)
             var x = f.left + 4 * d
             val unit = (f.width() - 8 * d) / total
             for (k in row) {
+                x += unit * k.gap
                 val kw = unit * k.weight; val cx = x + kw / 2
                 val t = (cx - f.centerX()) / (f.width() / 2)
                 val cy = top + rowH * (i + 0.5f) + bend * t * t

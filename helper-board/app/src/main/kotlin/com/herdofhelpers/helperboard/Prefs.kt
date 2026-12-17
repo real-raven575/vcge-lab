@@ -138,9 +138,9 @@ class Prefs(context: Context) {
     var wingFade: Boolean
         get() = sp.getBoolean("wingFade", false)
         set(v) = sp.edit().putBoolean("wingFade", v).apply()
-    /** The @ .com caps pad row above the letters (raven575 12-17: an option to drop it for bigger letters). */
+    /** The @ .com caps pad row above the letters: off by default, an extra row to turn on (raven575 18:19 UTC 12-17). */
     var topRow: Boolean
-        get() = sp.getBoolean("topRow", true)
+        get() = sp.getBoolean("topRow", false)
         set(v) = sp.edit().putBoolean("topRow", v).apply()
     fun myRow(): List<com.herdofhelpers.helperboard.core.Key> =
         if (topRow) com.herdofhelpers.helperboard.core.Layouts.DEFAULT_MY_ROW else emptyList()
@@ -435,6 +435,9 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putString(labKey(), v).apply()
     /** Puts the same Lab code on both screen sizes. */
     fun setLabLayoutEverywhere(v: String) = sp.edit().putString("labLayout.small_screen", v).putString("labLayout.big_screen", v).apply()
+    /** The own (Lab) layout of the small or big screen, "" = none: the picked style is used. */
+    fun labFor(big: Boolean): String = sp.getString("labLayout." + (if (big) "big_screen" else "small_screen"), "")!!
+    fun setLabFor(big: Boolean, v: String) = sp.edit().putString("labLayout." + (if (big) "big_screen" else "small_screen"), v).apply()
     private fun labKey() = "labLayout." + screenName.substringBefore(",").replace(" ", "_")
 
     val themePhoto: File get() = File(app.filesDir, "theme-photo")

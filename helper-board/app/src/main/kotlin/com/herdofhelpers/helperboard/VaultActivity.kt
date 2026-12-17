@@ -381,11 +381,16 @@ class VaultActivity : Activity() {
         page.addView(tabs)
         if (!big && !side) choice("I type with my: the hold fan opens away from that thumb", listOf("Right thumb" to 1, "Left thumb" to 2, "Either (guess by side)" to 0),
             prefs.thumbHand) { prefs.thumbHand = it }
-        toggle("Top row: @  .com  caps  pad (off = more room for letters)", prefs.topRow) { prefs.topRow = it; build() }
+        toggle("Extra top row: @  .com  caps  pad (off by default, more room for letters)", prefs.topRow) { prefs.topRow = it; build() }
         val own = !side || prefs.sidewaysOwn(big)
         if (side) toggle("Use a different layout when sideways", prefs.sidewaysOwn(big)) { prefs.setSidewaysOwn(big, it); build() }
         if (!own) { text("Sideways uses the ${name(big, false).lowercase()} layout: ${prefs.styleFor(big, false).label}. One thumb needs its own pick."); return }
         val picked = prefs.styleFor(big, side, own = false)
+        // An own (Lab) layout wins over the picked style on its screen size, so say so and let a tap on any card switch
+        // (raven575 17:47 UTC 12-17: picking a style "doesn't change at all" while a saved layout was on).
+        val ownCode = prefs.labFor(big)
+        val ownLab = ownCode.takeIf { it.isNotBlank() }?.let { com.herdofhelpers.helperboard.core.LabLayout.parse(it).getOrNull() }
+        if (ownLab != null) text("Your own layout \"${ownLab.name}\" is on for the ${if (big) "big" else "small"} screen. Tap any layout below to use that one instead.")
         // Every layout as a picture; tap one to use it on this screen. Wide-only Split says so on small screens.
         val grid = FlowRow(this)
         val cardW = ((resources.displayMetrics.widthPixels / resources.displayMetrics.density - 48) / 2).toInt().coerceIn(140, 220)
@@ -393,24 +398,41 @@ class VaultActivity : Activity() {
         for (st in styles) {
             val card = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL; setPadding(dp(3), dp(3), dp(3), dp(3))
-                contentDescription = "${st.label} layout" + if (st == picked) ", picked" else ""
-                setOnClickListener { prefs.setStyleFor(big, side, st); build() }
+                contentDescription = "${st.label} layout" + if (st == picked && ownLab == null) ", picked" else ""
+                setOnClickListener { prefs.setStyleFor(big, side, st); prefs.setLabFor(big, ""); build() }
             }
-            card.addView(LayoutPicture(this, pal, prefs).apply { style = st; sideways = side; wide = big || side; this.picked = st == picked
+            card.addView(LayoutPicture(this, pal, prefs).apply { style = st; sideways = side; wide = big || side; this.picked = st == picked && ownLab == null
                 isClickable = false; isFocusable = false })
             val wideOnly = st == com.herdofhelpers.helperboard.core.LayoutStyle.SPLIT && !big && !side
             card.addView(TextView(this).apply {
-                text = (if (st == picked) "✓ " else "") + st.label + if (wideOnly) " (wide screens; Compact here)" else ""
-                textSize = 13f; setTextColor(if (st == picked) pal.accentText() else pal.text); gravity = Gravity.CENTER
+                text = (if (st == picked && ownLab == null) "✓ " else "") + st.label + if (wideOnly) " (wide screens; Compact here)" else ""
+                textSize = 13f; setTextColor(if (st == picked && ownLab == null) pal.accentText() else pal.text); gravity = Gravity.CENTER
+            })
+            grid.addView(card, ViewGroup.LayoutParams(dp(cardW), ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+        // raven575's own designs, built in so they're one tap away (raven575 18:19 UTC 12-17). Each is the layout file
+        // from their 12-17 settings export, made for that screen size; either works on either screen.
+        for ((label, file) in DESIGNS) {
+            val code = runCatching { assets.open(file).bufferedReader().use { it.readText() } }.getOrNull() ?: continue
+            val lab = com.herdofhelpers.helperboard.core.LabLayout.parse(code).getOrNull() ?: continue
+            val on = ownCode.trim() == code.trim()
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL; setPadding(dp(3), dp(3), dp(3), dp(3))
+                contentDescription = "$label layout" + if (on) ", picked" else ""
+                setOnClickListener { prefs.setLabFor(big, code); build() }
+            }
+            card.addView(LayoutPicture(this, pal, prefs).apply { style = lab.style ?: picked; labRows = lab.rows; sideways = side
+                wide = big || side; this.picked = on; isClickable = false; isFocusable = false })
+            card.addView(TextView(this).apply {
+                text = (if (on) "✓ " else "") + "⭐ " + label
+                textSize = 13f; setTextColor(if (on) pal.accentText() else pal.text); gravity = Gravity.CENTER
             })
             grid.addView(card, ViewGroup.LayoutParams(dp(cardW), ViewGroup.LayoutParams.WRAP_CONTENT))
         }
         page.addView(grid)
-        // Room for layouts on the way (Creative's Layer Wings, HQ-0513).
-        text("More layouts coming: Layer Wings (hold a key beside space for a number pad or arrows).")
         // The picked layout, big, with its own dials; it redraws as each dial turns.
-        page.addView(TextView(this).apply { text = "${picked.label}, live preview:"; textSize = 14f; setTextColor(pal.muted); setPadding(0, dp(8), 0, dp(2)) })
-        val big1 = LayoutPicture(this, pal, prefs).apply { style = picked; sideways = side; wide = big || side }
+        page.addView(TextView(this).apply { text = "${ownLab?.name ?: picked.label}, live preview:"; textSize = 14f; setTextColor(pal.muted); setPadding(0, dp(8), 0, dp(2)) })
+        val big1 = LayoutPicture(this, pal, prefs).apply { style = ownLab?.style ?: picked; labRows = ownLab?.rows; sideways = side; wide = big || side }
         page.addView(big1, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         when {
             picked.isThumb && side -> {
@@ -1721,6 +1743,11 @@ class VaultActivity : Activity() {
     private fun HerdPalette.accentText(): Int = if (HerdTheme.contrast(accent, bg) >= 4.5) accent else text
 
     companion object {
+        /** Built-in own designs (assets/designs): label to file. */
+        val DESIGNS = listOf(
+            "Arc reorg v73 (small screen)" to "designs/arc-reorg-v73-small.hblayout.json",
+            "Arc reorg v73 (big screen)" to "designs/arc-reorg-v73-big.hblayout.json",
+        )
         private const val SET_UP = "1. Set up"
         private const val PANE = "pane"
         private const val LAST_EXPORT = "lastExport"
