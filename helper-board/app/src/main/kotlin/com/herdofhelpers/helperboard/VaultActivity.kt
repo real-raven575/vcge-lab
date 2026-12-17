@@ -1,5 +1,8 @@
 package com.herdofhelpers.helperboard
 
+import com.herdofhelpers.helperboard.core.TimeFormat
+import com.herdofhelpers.helperboard.core.TimeStyle
+
 import android.Manifest
 import android.app.Activity
 import android.content.ClipData
@@ -236,6 +239,7 @@ class VaultActivity : Activity() {
         layoutSection()
         keyboardSection()
         typingSection()
+        timeDateSection()
         dictionarySection()
         fanSection()
         themeSection()
@@ -678,6 +682,31 @@ class VaultActivity : Activity() {
         text("Autocorrect never touches dictation, passwords, or web and email addresses. Word lists: wordfreq by Robyn Speer, CC BY-SA 4.0, " +
             "built from Google Books Ngrams, Wikipedia, ParaCrawl, the Leeds Internet Corpus, OpenSubtitles (opensubtitles.org) " +
             "and the SUBTLEX word lists by Marc Brysbaert et al. (SUBTLEX is freely available data). Full notice: WORDS-NOTICE.txt in the app.")
+    }
+
+    /** Spoken times and dates, written your way (raven575 18:21 UTC 12-17). The sample line shows each change at once. */
+    private fun timeDateSection() {
+        val st = prefs.timeStyle
+        val sample = "Moved to tomorrow at 9.05 a.m. Lunch at 12:30 p.m. on 12/18/2026."
+        section("🕐 Time and date", TimeFormat.apply("9:05 a.m., 12/18/2026", st))
+        text("For voice typing. Example of what you say and what gets typed:")
+        page.addView(TextView(this).apply { text = TimeFormat.apply(sample, st); textSize = 17f; setTextColor(pal.accentText())
+            setPadding(0, dp(4), 0, dp(6)) })
+        fun set(n: TimeStyle) { prefs.timeStyle = n }
+        choice("Clock", listOf("12 hour (9:05 AM)" to 12, "24 hour (21:05)" to 24, "Military (2105)" to 0), st.clock) { set(st.copy(clock = it)) }
+        if (st.clock != 0) {
+            choice("Between hours and minutes", listOf("Colon  9:05" to ":", "Dot  9.05" to "."), st.sep) { set(st.copy(sep = it)) }
+            choice("Leading zero", listOf("9:05" to false, "09:05" to true), st.lead) { set(st.copy(lead = it)) }
+        }
+        if (st.clock == 12) {
+            choice("AM and PM", TimeStyle.AMPM.map { "$it / ${TimeStyle.pmOf(it)}" to it }, st.ampm) { set(st.copy(ampm = it)) }
+            choice("Space before AM/PM", listOf("9:05 AM" to true, "9:05AM" to false), st.ampmSpace) { set(st.copy(ampmSpace = it)) }
+        }
+        choice("Dates written in numbers", listOf("As spoken" to "", "Month Day Year" to "MDY", "Day Month Year" to "DMY", "Year Month Day" to "YMD"),
+            st.dateOrder) { set(st.copy(dateOrder = it)) }
+        if (st.dateOrder.isNotEmpty())
+            choice("Between date parts", listOf("12/18/2026" to "/", "12-18-2026" to "-", "12.18.2026" to "."), st.dateSep) { set(st.copy(dateSep = it)) }
+        button("↺ Reset time and date") { set(TimeStyle()); build() }
     }
 
     private fun soundSection() {

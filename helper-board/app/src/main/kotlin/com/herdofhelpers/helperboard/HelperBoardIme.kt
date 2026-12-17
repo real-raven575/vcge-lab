@@ -2705,6 +2705,8 @@ class HelperBoardIme : InputMethodService() {
         // Taught spellings ("say it, spell it once"): sure matches are typed your way, close ones are asked about.
         val spell = com.herdofhelpers.helperboard.core.SpellOnce(com.herdofhelpers.helperboard.core.SpellOnce.parse(prefs.spellOnce)).apply(clean) { w -> (words?.rankOf(w) ?: Int.MAX_VALUE) < WordList.CORE }
         clean = spell.text
+        // Times and dates the way you like them (Settings, 🕐 Time and date; raven575 12-17).
+        clean = com.herdofhelpers.helperboard.core.TimeFormat.apply(clean, prefs.timeStyle)
         if (!hold) clean = spokenLists(clean)
         val gap = if (before.isNotEmpty() && !before.last().isWhitespace()) " " else ""
         ic.commitText(gap + clean + " ", 1)
@@ -2855,6 +2857,7 @@ class HelperBoardIme : InputMethodService() {
                 val span = end.substring(start.length)
                 var clean = com.herdofhelpers.helperboard.core.DictationJoin.clean(text, start.takeLast(60))
                 clean = com.herdofhelpers.helperboard.core.SpellOnce(com.herdofhelpers.helperboard.core.SpellOnce.parse(prefs.spellOnce)).apply(clean) { w -> (words?.rankOf(w) ?: Int.MAX_VALUE) < WordList.CORE }.text
+                clean = com.herdofhelpers.helperboard.core.TimeFormat.apply(clean, prefs.timeStyle)
                 clean = spokenLists(clean)
                 val gap = if (start.isNotEmpty() && !start.last().isWhitespace()) " " else ""
                 val fixed = gap + clean + " "
@@ -2948,6 +2951,7 @@ class HelperBoardIme : InputMethodService() {
         // Mid-sentence pause: Whisper's closing "." would be wrong, the next words carry on the sentence.
         if (!keepEnd) clean = com.herdofhelpers.helperboard.core.DictationJoin.holdEnd(clean).first
         clean = com.herdofhelpers.helperboard.core.SpellOnce(com.herdofhelpers.helperboard.core.SpellOnce.parse(prefs.spellOnce)).apply(clean) { w -> (words?.rankOf(w) ?: Int.MAX_VALUE) < WordList.CORE }.text
+        clean = com.herdofhelpers.helperboard.core.TimeFormat.apply(clean, prefs.timeStyle)
         if (clean.isEmpty()) return false
         val gap = if (start.isNotEmpty() && !start.last().isWhitespace()) " " else ""
         val fixed = gap + clean + " "

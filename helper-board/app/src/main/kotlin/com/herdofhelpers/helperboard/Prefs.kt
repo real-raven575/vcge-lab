@@ -138,6 +138,10 @@ class Prefs(context: Context) {
     var wingFade: Boolean
         get() = sp.getBoolean("wingFade", false)
         set(v) = sp.edit().putBoolean("wingFade", v).apply()
+    /** How spoken times and dates are written (raven575 18:21 UTC 12-17). */
+    var timeStyle: com.herdofhelpers.helperboard.core.TimeStyle
+        get() = com.herdofhelpers.helperboard.core.TimeStyle.decode(sp.getString("timeStyle", null))
+        set(v) = sp.edit().putString("timeStyle", v.encode()).apply()
     /** The @ .com caps pad row above the letters: off by default, an extra row to turn on (raven575 18:19 UTC 12-17). */
     var topRow: Boolean
         get() = sp.getBoolean("topRow", false)
