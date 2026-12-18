@@ -442,6 +442,27 @@ class Prefs(context: Context) {
     /** The own (Lab) layout of the small or big screen, "" = none: the picked style is used. */
     fun labFor(big: Boolean): String = sp.getString("labLayout." + (if (big) "big_screen" else "small_screen"), "")!!
     fun setLabFor(big: Boolean, v: String) = sp.edit().putString("labLayout." + (if (big) "big_screen" else "small_screen"), v).apply()
+    /**
+     * Every design saved in the layout editor, newest first, never replaced (raven575 19:58 UTC 12-18: a design was
+     * lost when the one saved layout per screen was replaced). Key "myDesign.<time>.<small|big>" = the layout file text.
+     * Settings exports carry them, since they are ordinary settings.
+     */
+    data class MyDesign(val key: String, val at: Long, val big: Boolean, val code: String)
+    fun myDesigns(): List<MyDesign> = sp.all.mapNotNull { (k, v) ->
+        if (!k.startsWith("myDesign.")) return@mapNotNull null
+        val parts = k.split('.')
+        val at = parts.getOrNull(1)?.toLongOrNull() ?: return@mapNotNull null
+        MyDesign(k, at, parts.getOrNull(2) == "big", v as? String ?: return@mapNotNull null)
+    }.sortedByDescending { it.at }
+    /** Keeps [code] in the list (unless the newest one for that screen is the same) and returns its key. */
+    fun addMyDesign(big: Boolean, code: String): String {
+        myDesigns().firstOrNull { it.big == big }?.takeIf { it.code.trim() == code.trim() }?.let { return it.key }
+        val key = "myDesign.${System.currentTimeMillis()}." + if (big) "big" else "small"
+        sp.edit().putString(key, code).commit()
+        return key
+    }
+    fun removeMyDesign(key: String) { if (key.startsWith("myDesign.")) sp.edit().remove(key).apply() }
+
     private fun labKey() = "labLayout." + screenName.substringBefore(",").replace(" ", "_")
 
     val themePhoto: File get() = File(app.filesDir, "theme-photo")

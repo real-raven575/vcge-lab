@@ -46,6 +46,10 @@ class LayoutEditorActivity : Activity(), EditorBoard.Host {
         prefs = Prefs(this)
         pal = KeyLook.palette(this, prefs)
         big = prefs.screenName.startsWith("big")
+        // Designs saved before the "My designs" list existed are kept in it now, so a later replace can't lose them.
+        for (b in listOf(false, true)) prefs.labFor(b).takeIf { it.isNotBlank() && LabLayout.parse(it).isSuccess }?.let { code ->
+            if (prefs.myDesigns().none { it.code.trim() == code.trim() }) prefs.addMyDesign(b, code)
+        }
         lay = startLayout()
         saved = LayoutEdit.toJson(lay)
 
@@ -108,8 +112,9 @@ class LayoutEditorActivity : Activity(), EditorBoard.Host {
         // Read it back first, so a layout the keyboard can't use is never saved.
         LabLayout.parse(code).onFailure { Toast.makeText(this, "Not saved: ${it.message}", Toast.LENGTH_LONG).show(); return }
         prefs.setLabFor(big, code)
+        prefs.addMyDesign(big, code)
         saved = code
-        Toast.makeText(this, "Saved as the ${if (big) "big" else "small"} screen's layout", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "Saved for the ${if (big) "big" else "small"} screen, and kept in 🗂️ My designs", Toast.LENGTH_SHORT).show()
         showStatus()
     }
 
@@ -174,8 +179,27 @@ class LayoutEditorActivity : Activity(), EditorBoard.Host {
 
     private fun dialNote() = note("Dials: hold the middle a moment to unlock one, then turn the outer ring for big moves and the inner ring for fine ones. Hold the middle again to lock it.")
 
+    /** Loads [next], asking first when there are changes that aren't saved (raven575 19:58 UTC 12-18). */
+    private fun load(next: LabLayout) {
+        fun go() { picked = null; change(next, "design", rebuild = true) }
+        if (LayoutEdit.toJson(lay) == saved) { go(); return }
+        AlertDialog.Builder(this).setTitle("You have changes that aren't saved")
+            .setMessage("Save \"${lay.name}\" first? If you don't, ↶ Undo still brings it back while the editor is open.")
+            .setPositiveButton("Save, then open") { _, _ -> save(); go() }
+            .setNegativeButton("Open without saving") { _, _ -> go() }
+            .setNeutralButton("Cancel", null).show()
+    }
+
+    private fun rename() {
+        val box = android.widget.EditText(this).apply { setText(lay.name); setSelectAllOnFocus(true) }
+        AlertDialog.Builder(this).setTitle("Name this design").setView(box)
+            .setPositiveButton("Use") { _, _ -> box.text.toString().trim().take(40).takeIf { it.isNotEmpty() }?.let { change(lay.copy(name = it), "name", rebuild = true) } }
+            .setNegativeButton("Cancel", null).show()
+    }
+
     private fun layoutPanel() {
         heading("Whole keyboard")
+        panel.addView(FlowRow(this).apply { addView(chip("✏️ Name: ${lay.name}") { rename() }) })
         note("Nothing picked. Tap a key or a row's ≡ to change it.")
         val styles = listOf<Pair<String, LayoutStyle?>>("Follow Settings" to null, "Plain" to LayoutStyle.COMPACT, "Arc" to LayoutStyle.ARC, "Split" to LayoutStyle.SPLIT)
         panel.addView(TextView(this).apply { text = "Shape of the keyboard"; textSize = 15f; setTextColor(pal.text); setPadding(0, dp(6), 0, 0) })
@@ -188,14 +212,28 @@ class LayoutEditorActivity : Activity(), EditorBoard.Host {
             val g = DialGrid(this); panel.addView(g)
             dial(g, "Arc bend", 0f, 40f, 1f, lay.bendDp.toFloat(), "dp") { v -> change(lay.copy(bendDp = Math.round(v)), "bend") }
         }
-        panel.addView(TextView(this).apply { text = "Start from a design"; textSize = 15f; setTextColor(pal.text); setPadding(0, dp(10), 0, 0) })
+        val mine = prefs.myDesigns()
+        panel.addView(TextView(this).apply { text = "🗂️ My designs (every save is kept here)"; textSize = 15f; setTextColor(pal.text); setPadding(0, dp(10), 0, 0) })
+        if (mine.isEmpty()) note("Nothing saved yet. 💾 Save adds the design here.")
+        else note("Tap one to open it. Hold one to remove it from the list.")
+        val fmt = java.text.SimpleDateFormat("MMM d, h:mm a", java.util.Locale.getDefault())
         panel.addView(FlowRow(this).apply {
-            for ((label, file) in VaultActivity.DESIGNS) addView(chip("⭐ $label") {
-                design(file)?.let { picked = null; change(it, "design", rebuild = true) }
-            })
-            prefs.labFor(big).takeIf { it.isNotBlank() }?.let { code -> LabLayout.parse(code).getOrNull() }?.let { mine ->
-                addView(chip("💾 My saved layout") { picked = null; change(mine, "design", rebuild = true) })
+            for (dsg in mine) {
+                val l = LabLayout.parse(dsg.code).getOrNull() ?: continue
+                addView(chip("🗂️ ${l.name} · ${fmt.format(java.util.Date(dsg.at))} · ${if (dsg.big) "big" else "small"} screen") { load(l) }.apply {
+                    setOnLongClickListener {
+                        AlertDialog.Builder(this@LayoutEditorActivity).setTitle("Remove \"${l.name}\" from My designs?")
+                            .setMessage("Saved ${fmt.format(java.util.Date(dsg.at))}. This can't be undone.")
+                            .setPositiveButton("Remove") { _, _ -> prefs.removeMyDesign(dsg.key); show() }
+                            .setNegativeButton("Keep it", null).show()
+                        true
+                    }
+                })
             }
+        })
+        panel.addView(TextView(this).apply { text = "Start from a built-in design"; textSize = 15f; setTextColor(pal.text); setPadding(0, dp(10), 0, 0) })
+        panel.addView(FlowRow(this).apply {
+            for ((label, file) in VaultActivity.DESIGNS) addView(chip("⭐ $label") { design(file)?.let { load(it) } })
         })
         note("↶ Undo brings back the layout you had before.")
     }

@@ -419,6 +419,23 @@ class VaultActivity : Activity() {
             })
             grid.addView(card, ViewGroup.LayoutParams(dp(cardW), ViewGroup.LayoutParams.WRAP_CONTENT))
         }
+        // Designs saved in the layout editor (raven575 19:58 UTC 12-18), newest first; a tap uses one on this screen.
+        for (dsg in prefs.myDesigns()) {
+            val lab = com.herdofhelpers.helperboard.core.LabLayout.parse(dsg.code).getOrNull() ?: continue
+            val on = ownCode.trim() == dsg.code.trim()
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL; setPadding(dp(3), dp(3), dp(3), dp(3))
+                contentDescription = "My design ${lab.name}" + if (on) ", picked" else ""
+                setOnClickListener { prefs.setLabFor(big, dsg.code); build() }
+            }
+            card.addView(LayoutPicture(this, pal, prefs).apply { style = lab.style ?: picked; labRows = lab.rows; sideways = side
+                wide = big || side; this.picked = on; isClickable = false; isFocusable = false })
+            card.addView(TextView(this).apply {
+                text = (if (on) "✓ " else "") + "🗂️ " + lab.name + " · " + java.text.SimpleDateFormat("MMM d, h:mm a", java.util.Locale.getDefault()).format(java.util.Date(dsg.at))
+                textSize = 13f; setTextColor(if (on) pal.accentText() else pal.text); gravity = Gravity.CENTER
+            })
+            grid.addView(card, ViewGroup.LayoutParams(dp(cardW), ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
         // raven575's own designs, built in so they're one tap away (raven575 18:19 UTC 12-17). Each is the layout file
         // from their 12-17 settings export, made for that screen size; either works on either screen.
         for ((label, file) in DESIGNS) {
