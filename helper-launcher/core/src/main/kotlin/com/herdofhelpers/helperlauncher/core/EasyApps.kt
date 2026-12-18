@@ -22,4 +22,30 @@ object EasyApps {
     fun with(picks: Map<EasyChoice, String>, choice: EasyChoice, key: String?): Map<EasyChoice, String> =
         if (key == null) picks - choice else picks + (choice to key)
 
+    /** Name words that mark an app as fitting a button, for apps that do not tell Android their job. */
+    fun words(choice: EasyChoice): List<String> = when (choice) {
+        EasyChoice.PHONE -> listOf("phone", "dialer", "call")
+        EasyChoice.MESSAGES -> listOf("message", "sms", "chat")
+        EasyChoice.CONTACTS -> listOf("contact", "people")
+        EasyChoice.EMAIL -> listOf("mail")
+        EasyChoice.CALENDAR -> listOf("calendar")
+        EasyChoice.CAMERA -> listOf("camera")
+        EasyChoice.PHOTOS -> listOf("photo", "gallery")
+        EasyChoice.MAPS -> listOf("map", "navigation")
+        EasyChoice.MUSIC -> listOf("music", "radio", "player")
+        EasyChoice.WEB -> listOf("browser", "web")
+        EasyChoice.CLOCK -> listOf("clock", "alarm")
+        EasyChoice.SETTINGS -> listOf("settings")
+    }
+
+    /**
+     * The short list a button's chooser shows (raven575 12-17: "only list category appropriate apps, then an all
+     * apps option"): apps that say they do the job, plus apps whose name has one of the button's words, A to Z.
+     */
+    fun shortList(all: List<AppEntry>, fitsJob: Set<String>, choice: EasyChoice): List<AppEntry> {
+        val w = words(choice)
+        return AppSearch.sorted(all.filter { app ->
+            app.packageName in fitsJob || w.any { app.label.contains(it, ignoreCase = true) }
+        })
+    }
 }
