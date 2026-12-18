@@ -457,6 +457,19 @@ class HelperBoardIme : InputMethodService() {
         row.addView(chip("✕", false) { pasteDoneStamp = stamp; refreshSuggestions() })
     }
 
+    /**
+     * Voice words follow ⇧ like typed and swiped ones (raven575 17:20 UTC 12-18): caps lock = all capitals, ⇧ once =
+     * the first letter (then ⇧ lets go). A re-read keeps the capital its first word already had ([firstWasCap]).
+     */
+    private fun voiceCase(text: String, firstWasCap: Boolean? = null): String {
+        if (shift.state == com.herdofhelpers.helperboard.core.Shift.LOCKED) return text.uppercase()
+        if (firstWasCap == true) return text.replaceFirstChar { it.uppercase() }
+        if (firstWasCap == null && shift.state == com.herdofhelpers.helperboard.core.Shift.ONCE && text.isNotEmpty()) {
+            shift.afterLetter(); return text.replaceFirstChar { it.uppercase() }
+        }
+        return text
+    }
+
     /** Spoken lists become written ones, only where the box takes more than one line (a new line could send). */
     private fun spokenLists(text: String): String {
         val multi = (currentInputEditorInfo?.inputType ?: 0) and android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE != 0
@@ -2492,6 +2505,8 @@ class HelperBoardIme : InputMethodService() {
         if (centres.isEmpty()) return
         val keyWidth = widths / centres.size
         val caps = shift.state != com.herdofhelpers.helperboard.core.Shift.OFF
+        // Caps lock = the whole swiped word in capitals; ⇧ once = just its first letter (raven575 17:20 UTC 12-18).
+        val locked = shift.state == com.herdofhelpers.helperboard.core.Shift.LOCKED
         val taught = prefs.swipeTaught
         val offset = prefs.swipeOffset
         Thread {
@@ -2503,7 +2518,7 @@ class HelperBoardIme : InputMethodService() {
                 if (testing) TypingTest.log.swiped(found)
                 val ic = currentInputConnection ?: return@post
                 if (found.isEmpty()) { timedNotice("Swipe not recognised. Try again, or tap the letters.", 4000); refreshSuggestions(); return@post }
-                fun style(w: String) = if (caps) w.replaceFirstChar { it.uppercase() } else w
+                fun style(w: String) = if (locked) w.uppercase() else if (caps) w.replaceFirstChar { it.uppercase() } else w
                 val word = style(found[0])
                 val before = ic.getTextBeforeCursor(1, 0)
                 val gap = if (!before.isNullOrEmpty() && !before.last().isWhitespace()) " " else ""
@@ -2707,6 +2722,7 @@ class HelperBoardIme : InputMethodService() {
         clean = spell.text
         // Times and dates the way you like them (Settings, 🕐 Time and date; raven575 12-17).
         clean = com.herdofhelpers.helperboard.core.TimeFormat.apply(clean, prefs.timeStyle)
+        clean = voiceCase(clean)
         if (!hold) clean = spokenLists(clean)
         val gap = if (before.isNotEmpty() && !before.last().isWhitespace()) " " else ""
         ic.commitText(gap + clean + " ", 1)
@@ -2858,6 +2874,7 @@ class HelperBoardIme : InputMethodService() {
                 var clean = com.herdofhelpers.helperboard.core.DictationJoin.clean(text, start.takeLast(60))
                 clean = com.herdofhelpers.helperboard.core.SpellOnce(com.herdofhelpers.helperboard.core.SpellOnce.parse(prefs.spellOnce)).apply(clean) { w -> (words?.rankOf(w) ?: Int.MAX_VALUE) < WordList.CORE }.text
                 clean = com.herdofhelpers.helperboard.core.TimeFormat.apply(clean, prefs.timeStyle)
+                clean = voiceCase(clean, span.trimStart().firstOrNull()?.isUpperCase() ?: false)
                 clean = spokenLists(clean)
                 val gap = if (start.isNotEmpty() && !start.last().isWhitespace()) " " else ""
                 val fixed = gap + clean + " "
@@ -2952,6 +2969,7 @@ class HelperBoardIme : InputMethodService() {
         if (!keepEnd) clean = com.herdofhelpers.helperboard.core.DictationJoin.holdEnd(clean).first
         clean = com.herdofhelpers.helperboard.core.SpellOnce(com.herdofhelpers.helperboard.core.SpellOnce.parse(prefs.spellOnce)).apply(clean) { w -> (words?.rankOf(w) ?: Int.MAX_VALUE) < WordList.CORE }.text
         clean = com.herdofhelpers.helperboard.core.TimeFormat.apply(clean, prefs.timeStyle)
+        clean = voiceCase(clean, span.trimStart().firstOrNull()?.isUpperCase() ?: false)
         if (clean.isEmpty()) return false
         val gap = if (start.isNotEmpty() && !start.last().isWhitespace()) " " else ""
         val fixed = gap + clean + " "

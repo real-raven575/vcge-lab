@@ -37,3 +37,11 @@ class TimeFormatTest {
         assertEquals(st, TimeStyle.decode(st.encode()))
     }
 }
+
+class VoiceContextTest {
+    @Test fun boxDecidesCapital() {
+        assertEquals("Then we left.", DictationJoin.clean("then we left.", "We ate. "))
+        assertEquals("then we left.", DictationJoin.clean("Then we left.", "We ate and "))
+        assertEquals("Hello there", DictationJoin.clean("hello there", ""))
+    }
+}
