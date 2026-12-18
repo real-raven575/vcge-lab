@@ -82,6 +82,9 @@ class HomeActivity : Activity() {
         when {
             fingerDown -> renderWaiting = true
             drawerOpen && refillDrawer != null -> { Log.i(TAG, "apps changed: refill list"); refillDrawer?.invoke() }
+            // The welcome and Easy screens show no app list, so app installs need no redraw there. Redrawing them
+            // during the start-up burst of app changes swallowed the first tap (CI run 49865121209).
+            lastScreen == "welcome" || lastScreen == "Easy home" -> Log.i(TAG, "apps changed: no redraw on $lastScreen")
             else -> render()
         }
     }
@@ -207,14 +210,26 @@ class HomeActivity : Activity() {
         minimumHeight = Ui.dp(context, 150)
         background = Ui.round(colour, Ui.dp(context, 22).toFloat())
         contentDescription = choice.title
-        addView(Ui.text(context, choice.emoji, 48f).apply { gravity = Gravity.CENTER })
+        addView(Ui.easyIcon(context, store.iconTheme, choice, 76))
         addView(Ui.text(context, choice.title, 26f, bold = true).apply { gravity = Gravity.CENTER })
         setOnClickListener {
-            val open = EasyResolver.resolve(context, choice)
-            if (open == null) { LogBook.note("tap", "Easy button ${choice.title}: no app for it"); toast("There is no ${choice.title} app on this phone yet.") }
-            else runCatching { startActivity(open); LogBook.note("tap", "Easy button ${choice.title}: opened") }
-                .onFailure { LogBook.note("tap", "Easy button ${choice.title}: could not open (${it.javaClass.simpleName})"); toast("${choice.title} could not open.") }
+            // First tap of a button asks once which app it should open (raven575 12-16); Phone settings has only one.
+            if (choice != EasyChoice.SETTINGS && !store.asked(choice) && store.easyApps[choice] == null) {
+                LogBook.note("tap", "Easy button ${choice.title}: asked which app")
+                AppChooser.show(this@HomeActivity, catalog.apps, choice) { key ->
+                    store.changeEasyApp(choice, key); store.markAsked(choice); openEasy(choice)
+                }
+                return@setOnClickListener
+            }
+            openEasy(choice)
         }
+    }
+
+    private fun openEasy(choice: EasyChoice) {
+        val open = EasyResolver.resolve(this, choice, store.easyApps[choice])
+        if (open == null) { LogBook.note("tap", "Easy button ${choice.title}: no app for it"); toast("There is no ${choice.title} app on this phone yet.") }
+        else runCatching { startActivity(open); LogBook.note("tap", "Easy button ${choice.title}: opened") }
+            .onFailure { LogBook.note("tap", "Easy button ${choice.title}: could not open (${it.javaClass.simpleName})"); toast("${choice.title} could not open.") }
     }
 
     private fun fullView(): View {

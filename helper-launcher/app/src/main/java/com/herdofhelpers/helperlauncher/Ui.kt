@@ -81,4 +81,27 @@ object Ui {
         LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
             val m = dp(c, marginDp); setMargins(m, m, m, m)
         }
+
+    /** Cream badge behind every Easy button picture, so all five sets read on any tile colour. */
+    const val BADGE = 0xFFFFF6DC.toInt()
+
+    /**
+     * One Easy button picture from the chosen set (drawable ic_easy_<set>_<button>), on a round cream badge.
+     * Falls back to the button's emoji if the picture is missing, so a button is never blank.
+     */
+    fun easyIcon(c: Context, theme: com.herdofhelpers.helperlauncher.core.IconTheme,
+                 choice: com.herdofhelpers.helperlauncher.core.EasyChoice, sizeDp: Int): View {
+        val name = com.herdofhelpers.helperlauncher.core.IconTheme.drawableName(theme, choice)
+        @Suppress("DiscouragedApi") // names come from a fixed, tested list (IconThemeTest)
+        val id = c.resources.getIdentifier(name, "drawable", c.packageName)
+        if (id == 0) return text(c, choice.emoji, sizeDp * 0.6f).apply { gravity = android.view.Gravity.CENTER }
+        val pad = dp(c, sizeDp) / 7
+        return android.widget.ImageView(c).apply {
+            setImageResource(id)
+            background = round(BADGE, dp(c, sizeDp) / 2f)
+            setPadding(pad, pad, pad, pad)
+            contentDescription = null // the tile's title already says what it is
+            layoutParams = LinearLayout.LayoutParams(dp(c, sizeDp), dp(c, sizeDp)).apply { gravity = android.view.Gravity.CENTER_HORIZONTAL }
+        }
+    }
 }

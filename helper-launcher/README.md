@@ -19,6 +19,8 @@ Plan: <https://claude.ai/artifact/HkJenbn5ZN5s77dY5YGbDq> · Project tree: <http
 | 🔍 **What this app can see**: every permission in plain words, a ✅ No internet badge, and a button to the phone's own switches (project tree step 1.1) | ✅ |
 | ↩️ **Recent changes** with one-tap **Undo** for style, apps across, Easy buttons and home-screen apps; the log only grows, an undo is a new line (step 1.2) | ✅ |
 | 📋 **Tester log**: a short diary of what the launcher did plus crashes and freezes, kept on the phone; Settings > Tester log > Save log file / Share log (never locked); no typed text, contacts or app list (raven575 12-15) | ✅ |
+| 📲 **Which app each button opens**: first tap of an Easy button asks once (System default at the top, then only apps that fit the button A to Z, then All apps… at the bottom); change any time in Settings > Which app each button opens, undo-able (raven575 12-16) | ✅ |
+| 🎨 **Button pictures**: Team Creative's drawn icons on the Easy buttons in 5 sets (Crayon mix default, Crayon everyday things, Crayon keycaps, Plain, Plain colour), Settings > Button pictures with a live preview, undo-able; app icon = Buddy house (12-15) | ✅ |
 | 🚪 **Go back to my old home screen**: a button and plain steps in Settings that never lock (step 1.3) | ✅ |
 | 🚫 No internet permission and no "see all apps" permission (CI fails the build if either appears) | ✅ |
 | 📞 Helper Phone, 🪪 Scan a card, ⌨️ Helper Board link, widgets, folders, gestures, Herd art icon | ⏭ later steps |

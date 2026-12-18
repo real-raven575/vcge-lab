@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Helper Launcher, HQ-0512 FINAL Team vCGE: Creative (Crayon), 2026-12-15. Art is a draft for a human artist, not canon. Static: no animation. Easy button CLOCK "Alarm", theme Crayon everyday things (D), from set everyday, line 1.6 dp. Vector = clean shapes; crayon grain only in the PNG. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path android:pathData="M12 3V5.4"
+        android:strokeColor="#2B4F4A" android:strokeWidth="1.6"
+        android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M10.4 3H13.6"
+        android:strokeColor="#2B4F4A" android:strokeWidth="1.6"
+        android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M3.4 8.2A3.4 3.4 0 0 1 8.6 4Z"
+        android:fillColor="#F2B84B"
+        android:strokeColor="#2B4F4A" android:strokeWidth="1.6"
+        android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M20.6 8.2A3.4 3.4 0 0 0 15.4 4Z"
+        android:fillColor="#F2B84B"
+        android:strokeColor="#2B4F4A" android:strokeWidth="1.6"
+        android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M7.4 19L5.8 21"
+        android:strokeColor="#2B4F4A" android:strokeWidth="1.6"
+        android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M16.6 19L18.2 21"
+        android:strokeColor="#2B4F4A" android:strokeWidth="1.6"
+        android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M4.8 13A7.2 7.2 0 1 0 19.2 13A7.2 7.2 0 1 0 4.8 13Z"
+        android:fillColor="#E57F96"
+        android:strokeColor="#2B4F4A" android:strokeWidth="1.6"
+        android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M6.7 13A5.3 5.3 0 1 0 17.3 13A5.3 5.3 0 1 0 6.7 13Z"
+        android:fillColor="#FFF4DF"
+        android:strokeColor="#2B4F4A" android:strokeWidth="1.6"
+        android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M12 9.6V13H14.6"
+        android:strokeColor="#2B4F4A" android:strokeWidth="1.6"
+        android:strokeLineCap="round" android:strokeLineJoin="round" />
+</vector>
