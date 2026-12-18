@@ -1776,6 +1776,7 @@ class VaultActivity : Activity() {
         val DESIGNS = listOf(
             "Arc reorg v73 (small screen)" to "designs/arc-reorg-v73-small.hblayout.json",
             "Arc reorg v73 (big screen)" to "designs/arc-reorg-v73-big.hblayout.json",
+            "Arc Wings v1" to "designs/arc-wings-v1.hblayout.json",
         )
         private const val SET_UP = "1. Set up"
         private const val PANE = "pane"

@@ -699,7 +699,13 @@ class HelperBoardIme : InputMethodService() {
             }
             arcing = labStyle == com.herdofhelpers.helperboard.core.LayoutStyle.ARC && lab.bendDp > 0
             arcDp = lab.bendDp
-            r.addView(labBoard(lab.rows, lab.heightsDp, lab.widest))
+            wingBox = null; wingLayer = null; wingOpen = 0; wingLatched = false; wingSelect = false; wingLab = false
+            val board = labBoard(lab.rows, lab.heightsDp, lab.widest)
+            r.addView(board)
+            // A drawn layout with ◆ or ◇ (Arc Wings): the wings slide over every row but the bottom one.
+            if (lab.rows.flatten().any { it.kind == KeyKind.WING_NUM || it.kind == KeyKind.WING_NAV }) {
+                wingBox = board as FrameLayout; wingLetters = board.getChildAt(0) as LinearLayout; wingLab = true
+            }
             if (arcing) r.post { applyArc(r) }
             refreshSuggestions(); return
         }
@@ -794,6 +800,8 @@ class HelperBoardIme : InputMethodService() {
     private var wingIgnoreUp = false
     /** ◎ on: arrows, Home and End select as they move. */
     private var wingSelect = false
+    /** The wing is over a drawn (Lab) board: it covers every row but the last, and leaves the bottom row free. */
+    private var wingLab = false
 
     /** Hold ◆ or ◇: the wing opens while held and closes on letting go. A quick tap with nothing pressed keeps it open. */
     private fun wingTouch(v: View, e: MotionEvent, which: Int, k: Key, p: com.herdofhelpers.helperboard.core.HerdPalette) {
@@ -821,23 +829,25 @@ class HelperBoardIme : InputMethodService() {
         wingOpen = which
         val keys = if (which == 1) Layouts.wingPad() else Layouts.wingNav()
         val layerW = (box.width * prefs.wingWidthPct / 100f).toInt()
-        val rowDp = Math.round(box.height / keys.size / resources.displayMetrics.density)
+        val layerH = if (wingLab) (box.height - (letters.getChildAt(letters.childCount - 1)?.height ?: 0)).coerceAtLeast(1) else box.height
+        val rowDp = Math.round(layerH / keys.size / resources.displayMetrics.density)
         val layer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         keys.forEach { layer.addView(keyRow(it, rowDp)) }
-        box.addView(layer, FrameLayout.LayoutParams(layerW, box.height, if (which == 1) Gravity.END else Gravity.START))
+        box.addView(layer, FrameLayout.LayoutParams(layerW, layerH, Gravity.TOP or if (which == 1) Gravity.END else Gravity.START))
         wingLayer = layer
         val ms = prefs.wingMs.toLong()
         // R Reshuffle (default): the wing grows out from its edge while the letters under it shrink away.
         // F Fade over: the letters stay, dimmed to a quarter, and the wing fades in on top.
         val fade = prefs.wingFade
         layer.alpha = 0f
-        if (!fade) { layer.pivotX = if (which == 1) layerW.toFloat() else 0f; layer.pivotY = box.height / 2f; layer.scaleX = 0.6f }
+        if (!fade) { layer.pivotX = if (which == 1) layerW.toFloat() else 0f; layer.pivotY = layerH / 2f; layer.scaleX = 0.6f }
         layer.animate().alpha(1f).scaleX(1f).setDuration(ms).setInterpolator(android.view.animation.AccelerateDecelerateInterpolator()).start()
         val edge = if (which == 1) box.width - layerW else layerW
         forEachKey(letters) { v ->
             val at = IntArray(2); v.getLocationInWindow(at); val boxAt = IntArray(2); box.getLocationInWindow(boxAt)
             val cx = at[0] - boxAt[0] + v.width / 2
-            val under = if (which == 1) cx > edge else cx < edge
+            val cy = at[1] - boxAt[1] + v.height / 2
+            val under = (if (which == 1) cx > edge else cx < edge) && cy < layerH
             if (under) {
                 if (!fade) { v.pivotX = if (which == 1) v.width.toFloat() else 0f }
                 v.animate().alpha(if (fade) 0.25f else 0f).scaleX(if (fade) 1f else 0.4f).setDuration(ms).start()
@@ -2846,10 +2856,13 @@ class HelperBoardIme : InputMethodService() {
         if (!Whisper.canRead(this, take.language, audio)) { if (!keep) audio.delete(); return }
         val spellings = runCatching { com.herdofhelpers.helperboard.core.SpellOnce.parse(prefs.spellOnce).map { it.second }.distinct().take(40) }.getOrDefault(emptyList())
         val fix = if (start != null && endBefore != null && endBefore.startsWith(start)) PendingFix(start, endBefore).also { pendingFixes += it } else null
+        // The words already in the box before this take go in as Whisper's lead-in, so its capitals and punctuation
+        // carry on your message instead of starting fresh (raven575 17:20 UTC 12-18). Private boxes never do.
+        val lead = fix?.start?.takeIf { !policy.isPrivate }?.takeLast(200)
         notice = WHISPER_READING; refreshSuggestions()
         Thread({
             val began = SystemClock.uptimeMillis()
-            val text = Whisper.read(this, audio, spellings)
+            val text = Whisper.read(this, audio, spellings, lead = lead)
             val secs = "%.1f".format((SystemClock.uptimeMillis() - began) / 1000.0)
             main.post {
                 pendingFixes.remove(fix)

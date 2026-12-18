@@ -45,3 +45,19 @@ class VoiceContextTest {
         assertEquals("Hello there", DictationJoin.clean("hello there", ""))
     }
 }
+
+class BuiltInDesignsTest {
+    @Test fun everyBuiltInDesignLoads() {
+        val dir = java.io.File("../app/src/main/assets/designs")
+        val files = dir.listFiles { f -> f.name.endsWith(".hblayout.json") }!!.toList()
+        assertEquals(true, files.size >= 3)
+        for (f in files) {
+            val lab = LabLayout.parse(f.readText()).getOrThrow()
+            assertEquals(true, lab.rows.isNotEmpty(), f.name)
+        }
+        val wings = LabLayout.parse(java.io.File(dir, "arc-wings-v1.hblayout.json").readText()).getOrThrow()
+        assertEquals(listOf(50, 50, 50, 48), wings.heightsDp)
+        assertEquals(true, wings.rows.flatten().any { it.kind == KeyKind.WING_NUM })
+        assertEquals(false, wings.rows.flatten().any { it.kind == KeyKind.MIC })
+    }
+}

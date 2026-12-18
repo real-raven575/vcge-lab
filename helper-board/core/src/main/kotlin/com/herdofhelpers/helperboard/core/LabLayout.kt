@@ -90,6 +90,8 @@ data class LabLayout(
             KeyKind.CHAR, KeyKind.MULTI, KeyKind.SHIFT, KeyKind.BACKSPACE, KeyKind.ENTER, KeyKind.SPACE, KeyKind.MIC,
             KeyKind.LEFT, KeyKind.RIGHT, KeyKind.UNDO, KeyKind.CAPS_LOCK, KeyKind.MODE_NUMBERS, KeyKind.MODE_SYMBOLS,
             KeyKind.MODE_EMOJI, KeyKind.MODE_TAKES, KeyKind.SETTINGS, KeyKind.TAB, KeyKind.UP, KeyKind.DOWN, KeyKind.REDO, KeyKind.MODE_ABC,
+            // Layer Wings keys in a drawn layout (raven575 17:23 UTC 12-18: Arc Wings).
+            KeyKind.WING_NUM, KeyKind.WING_NAV,
         )
 
         fun units(row: List<Key>): Float = row.sumOf { (it.weight + it.gap).toDouble() }.toFloat()
