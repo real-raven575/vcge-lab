@@ -33,6 +33,7 @@ class LayoutEditorActivity : Activity(), EditorBoard.Host {
     private lateinit var panel: LinearLayout
     private lateinit var status: TextView
     private lateinit var undoButton: Button
+    private lateinit var pickers: LinearLayout
     private var big = false
     private var lay: LabLayout = LabLayout("My layout", emptyList(), emptyList())
     private var saved = ""
@@ -65,6 +66,9 @@ class LayoutEditorActivity : Activity(), EditorBoard.Host {
         outer.addView(bar)
         status = TextView(this).apply { textSize = 13f; setTextColor(pal.muted); setPadding(dp(10), 0, dp(10), dp(4)) }
         outer.addView(status)
+        // The two drop-downs (raven575 21:42 UTC 12-18): which keyboard (Standard or Wings), then its shape on top.
+        pickers = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(6), 0, dp(6), dp(4)) }
+        outer.addView(pickers)
         board = EditorBoard(this, pal, this)
         outer.addView(board, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(10), dp(6), dp(10), dp(16)) }
@@ -81,8 +85,48 @@ class LayoutEditorActivity : Activity(), EditorBoard.Host {
     /** This screen's own layout if it has one, else raven575's built-in design for this screen size. */
     private fun startLayout(): LabLayout {
         prefs.labFor(big).takeIf { it.isNotBlank() }?.let { LabLayout.parse(it).getOrNull() }?.let { return it }
-        val file = if (big) "designs/arc-reorg-v73-big.hblayout.json" else "designs/arc-reorg-v73-small.hblayout.json"
-        return design(file) ?: LabLayout("My layout", listOf(listOf(Key("space", " ", 4f, com.herdofhelpers.helperboard.core.KeyKind.SPACE))), listOf(48))
+        return design(baseFile(wings = true)) ?: LabLayout("My layout", listOf(listOf(Key("space", " ", 4f, com.herdofhelpers.helperboard.core.KeyKind.SPACE))), listOf(48))
+    }
+
+    /** raven575's two starting keyboards for this screen size: Standard (the v73 art layout) or Wings (12-18 shot). */
+    private fun baseFile(wings: Boolean) = when {
+        wings -> if (big) "designs/wings-big.hblayout.json" else "designs/wings-small.hblayout.json"
+        else -> if (big) "designs/arc-reorg-v73-big.hblayout.json" else "designs/arc-reorg-v73-small.hblayout.json"
+    }
+
+    private fun isWings(l: LabLayout) = l.rows.flatten().any { it.kind == com.herdofhelpers.helperboard.core.KeyKind.WING_NUM || it.kind == com.herdofhelpers.helperboard.core.KeyKind.WING_NAV }
+
+    private fun shapeName(st: LayoutStyle?) = when (st) {
+        null -> "Follow Settings"; LayoutStyle.COMPACT -> "Plain"; LayoutStyle.ARC -> "Arc"; LayoutStyle.SPLIT -> "Split"; else -> st.label
+    }
+
+    private fun showPickers() {
+        pickers.removeAllViews()
+        val wings = isWings(lay)
+        pickers.addView(button("⌨ Keyboard: ${if (wings) "Wings" else "Standard"} ▾") {}.also { b ->
+            b.setOnClickListener {
+                val m = android.widget.PopupMenu(this, b)
+                m.menu.add(0, 0, 0, "Standard"); m.menu.add(0, 1, 1, "Wings")
+                m.setOnMenuItemClickListener { item ->
+                    // The other keyboard, keeping the shape picked now (Arc or Split goes onto either one).
+                    design(baseFile(item.itemId == 1))?.let { load(it.copy(style = lay.style, bendDp = lay.bendDp, tiltDeg = lay.tiltDeg)) }; true
+                }
+                m.show()
+            }
+        })
+        pickers.addView(button("◠ Shape: ${shapeName(lay.style)} ▾") {}.also { b ->
+            b.setOnClickListener {
+                val m = android.widget.PopupMenu(this, b)
+                val all = listOf(LayoutStyle.COMPACT, LayoutStyle.ARC, LayoutStyle.SPLIT, null)
+                all.forEachIndexed { i, st -> m.menu.add(0, i, i, shapeName(st)) }
+                m.setOnMenuItemClickListener { item ->
+                    val st = all[item.itemId]
+                    // Arc picked with no bend set yet gets the standard bend, so the curve shows.
+                    change(lay.copy(style = st, bendDp = if (st == LayoutStyle.ARC && lay.bendDp == 0) LabLayout.BEND else lay.bendDp), "style", rebuild = true); true
+                }
+                m.show()
+            }
+        })
     }
 
     private fun design(file: String) = runCatching { assets.open(file).bufferedReader().use { it.readText() } }.getOrNull()
@@ -97,7 +141,10 @@ class LayoutEditorActivity : Activity(), EditorBoard.Host {
         if (group != lastGroup || now - lastAt > 1500) { undo.addLast(lay); if (undo.size > 60) undo.removeFirst() }
         lastGroup = group; lastAt = now
         lay = next
-        if (rebuild) show() else { board.lay = lay; showStatus() }
+        if (rebuild) show() else {
+            board.arcDp = if ((lay.style ?: prefs.layoutStyle) == LayoutStyle.ARC) lay.bendDp else 0
+            board.lay = lay; showStatus()
+        }
     }
 
     private fun undoOnce() {
@@ -155,6 +202,8 @@ class LayoutEditorActivity : Activity(), EditorBoard.Host {
     // ---- Drawing the page ----
 
     private fun show() {
+        showPickers()
+        board.arcDp = if ((lay.style ?: prefs.layoutStyle) == LayoutStyle.ARC) lay.bendDp else 0
         board.lay = lay
         board.picked = picked
         showStatus()
@@ -201,16 +250,16 @@ class LayoutEditorActivity : Activity(), EditorBoard.Host {
         heading("Whole keyboard")
         panel.addView(FlowRow(this).apply { addView(chip("✏️ Name: ${lay.name}") { rename() }) })
         note("Nothing picked. Tap a key or a row's ≡ to change it.")
-        val styles = listOf<Pair<String, LayoutStyle?>>("Follow Settings" to null, "Plain" to LayoutStyle.COMPACT, "Arc" to LayoutStyle.ARC, "Split" to LayoutStyle.SPLIT)
-        panel.addView(TextView(this).apply { text = "Shape of the keyboard"; textSize = 15f; setTextColor(pal.text); setPadding(0, dp(6), 0, 0) })
-        panel.addView(FlowRow(this).apply {
-            for ((n, st) in styles) addView(chip(n, lay.style == st) { change(lay.copy(style = st), "style", rebuild = true) })
-        })
-        note("The editor draws keys flat so they're easy to grab. Arc's curve and Split's halves show on the keyboard itself.")
-        if (lay.style == LayoutStyle.ARC || lay.style == null) {
+        note("Pick Standard or Wings, then Plain, Arc or Split, from the two drop-downs at the top. Arc's curve shows here as you change it. Split's two halves show on the keyboard itself.")
+        if ((lay.style ?: prefs.layoutStyle) == LayoutStyle.ARC) {
             dialNote()
             val g = DialGrid(this); panel.addView(g)
             dial(g, "Arc bend", 0f, 40f, 1f, lay.bendDp.toFloat(), "dp") { v -> change(lay.copy(bendDp = Math.round(v)), "bend") }
+        }
+        if ((lay.style ?: prefs.layoutStyle) == LayoutStyle.SPLIT) {
+            dialNote()
+            val g = DialGrid(this); panel.addView(g)
+            dial(g, "Split tilt", 0f, 15f, 1f, lay.tiltDeg, "°") { v -> change(lay.copy(tiltDeg = v), "tilt") }
         }
         val mine = prefs.myDesigns()
         panel.addView(TextView(this).apply { text = "🗂️ My designs (every save is kept here)"; textSize = 15f; setTextColor(pal.text); setPadding(0, dp(10), 0, 0) })

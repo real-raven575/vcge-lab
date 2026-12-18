@@ -1800,6 +1800,8 @@ class VaultActivity : Activity() {
     companion object {
         /** Built-in own designs (assets/designs): label to file. */
         val DESIGNS = listOf(
+            "Wings (small screen)" to "designs/wings-small.hblayout.json",
+            "Wings (big screen)" to "designs/wings-big.hblayout.json",
             "Arc reorg v73 (small screen)" to "designs/arc-reorg-v73-small.hblayout.json",
             "Arc reorg v73 (big screen)" to "designs/arc-reorg-v73-big.hblayout.json",
             "Arc Wings v1" to "designs/arc-wings-v1.hblayout.json",

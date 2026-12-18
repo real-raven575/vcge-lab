@@ -35,10 +35,17 @@ class EditorBoard(context: Context, private val pal: HerdPalette, private val ho
     var lay: LabLayout? = null; set(v) { field = v; requestLayout(); invalidate() }
     /** What is picked: a key (row, index), a row (row, -1), or null. */
     var picked: Pair<Int, Int>? = null; set(v) { field = v; invalidate() }
+    /**
+     * Arc's bend in dp, 0 = flat (raven575 21:42 UTC 12-18: see the keys turned in the editor). Drawn with the
+     * keyboard's own sum: in every row without the space bar, a key's middle rises bend × n² (n = −1..1 across) and
+     * the key turns to follow the curve; the board gets the bend as room on top.
+     */
+    var arcDp = 0; set(v) { field = v; requestLayout(); invalidate() }
 
     private val d = resources.displayMetrics.density
     private val gutter = 34 * d
     private val pad = 6 * d
+    private val top0 get() = pad + arcDp * d
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
@@ -76,18 +83,38 @@ class EditorBoard(context: Context, private val pal: HerdPalette, private val ho
         val rowsDp = l?.heightsDp?.sum() ?: 200
         // Room below for tall keys that hang lower than the last row, and for nudges.
         val reach = l?.let { LayoutEdit.boxes(it).maxOfOrNull { b -> b.y + b.h } } ?: rowsDp.toFloat()
-        setMeasuredDimension(width, (maxOf(rowsDp.toFloat(), reach) * d + 2 * pad).toInt())
+        setMeasuredDimension(width, (maxOf(rowsDp.toFloat(), reach) * d + 2 * pad + arcDp * d).toInt())
     }
 
     private fun rect(b: LayoutEdit.Box, u: Float) =
-        RectF(gutter + b.x * u, pad + b.y * d, gutter + (b.x + b.w) * u, pad + (b.y + b.h) * d)
+        RectF(gutter + b.x * u, top0 + b.y * d, gutter + (b.x + b.w) * u, top0 + (b.y + b.h) * d)
+
+    /** How far a key rises (px, up is −) and turns (degrees) on Arc. */
+    private fun arcOf(l: LabLayout, b: LayoutEdit.Box, u: Float): Pair<Float, Float> {
+        if (arcDp <= 0 || l.rows[b.row].any { it.kind == KeyKind.SPACE }) return 0f to 0f
+        val half = (width - gutter - pad) / 2f
+        val r = rect(b, u)
+        val n = ((r.centerX() - gutter - half) / half).coerceIn(-1f, 1f)
+        val k = arcDp * d
+        return -k * n * n to Math.toDegrees(Math.atan((-2.0 * k * n) / half)).toFloat()
+    }
+
+    /** The key under a point, with Arc's rise counted (the small turn is left out, so the whole key stays easy to hit). */
+    private fun hitAt(l: LabLayout, u: Float, x: Float, y: Float): LayoutEdit.Box? = LayoutEdit.boxes(l).lastOrNull { b ->
+        val dy = arcOf(l, b, u).first
+        val r = rect(b, u).apply { offset(0f, dy) }
+        r.contains(x, y) && LayoutEdit.notch(l, b)?.let { n ->
+            val nx = gutter + n[0] * u; val ny = top0 + n[1] * d + dy
+            !(x >= nx && x <= nx + n[2] * u && y >= ny && y <= ny + n[3] * d)
+        } != false
+    }
 
     private fun shape(l: LabLayout, b: LayoutEdit.Box, u: Float, inset: Float): Path {
         val r = rect(b, u).apply { inset(inset, inset) }
         val p = Path().apply { addRoundRect(r, 5 * d, 5 * d, Path.Direction.CW) }
         LayoutEdit.notch(l, b)?.let { n ->
             val cut = Path().apply {
-                addRect(gutter + n[0] * u - inset, pad + n[1] * d - inset, gutter + (n[0] + n[2]) * u + inset, pad + (n[1] + n[3]) * d + inset, Path.Direction.CW)
+                addRect(gutter + n[0] * u - inset, top0 + n[1] * d - inset, gutter + (n[0] + n[2]) * u + inset, top0 + (n[1] + n[3]) * d + inset, Path.Direction.CW)
             }
             p.op(cut, Path.Op.DIFFERENCE)
         }
@@ -100,7 +127,7 @@ class EditorBoard(context: Context, private val pal: HerdPalette, private val ho
         val u = unit(l)
         val boxes = LayoutEdit.boxes(l)
         // Row handles: ≡ at the left of every row.
-        var top = pad
+        var top = top0
         l.heightsDp.forEachIndexed { r, h ->
             val on = picked == (r to -1)
             val box = RectF(3 * d, top + 2 * d, gutter - 5 * d, top + h * d - 2 * d)
@@ -116,7 +143,9 @@ class EditorBoard(context: Context, private val pal: HerdPalette, private val ho
             val r = rect(b, u)
             val moving = dragging && downKey?.let { it.row == b.row && it.index == b.index } == true
             c.save()
-            c.rotate(k.turn, r.centerX(), r.centerY())
+            val (rise, bend) = arcOf(l, b, u)
+            c.translate(0f, rise)
+            c.rotate(k.turn + bend, r.centerX(), r.centerY())
             val path = shape(l, b, u, 1.5f * d)
             fill.color = if (k.kind == KeyKind.CHAR) pal.surface else pal.soft
             fill.alpha = if (moving) 90 else 255
@@ -136,7 +165,7 @@ class EditorBoard(context: Context, private val pal: HerdPalette, private val ho
         if (held != null && !dragging && !holdDone && downAt > 0) {
             val t = ((SystemClock.uptimeMillis() - downAt).toFloat() / HOLD_MS).coerceIn(0f, 1f)
             if (t > 0.08f) {
-                val r = rect(held, u)
+                val r = rect(held, u).apply { offset(0f, arcOf(l, held, u).first) }
                 val rad = minOf(r.width(), r.height()) * 0.55f + 6 * d
                 edge.color = GOLD; edge.strokeWidth = 4 * d
                 c.drawArc(RectF(r.centerX() - rad, r.centerY() - rad, r.centerX() + rad, r.centerY() + rad), -90f, 360f * t, false, edge)
@@ -152,7 +181,7 @@ class EditorBoard(context: Context, private val pal: HerdPalette, private val ho
                     dropIndex < inRow.size -> gutter + inRow[dropIndex].x * u
                     else -> gutter + (inRow.last().x + inRow.last().w) * u
                 }
-                val rowTop = pad + l.heightsDp.take(dropRow).sum() * d
+                val rowTop = top0 + l.heightsDp.take(dropRow).sum() * d
                 fill.color = pal.accent
                 c.drawRoundRect(RectF(x - 2.5f * d, rowTop + 2 * d, x + 2.5f * d, rowTop + l.heightsDp[dropRow] * d - 2 * d), 2 * d, 2 * d, fill)
             }
@@ -172,13 +201,13 @@ class EditorBoard(context: Context, private val pal: HerdPalette, private val ho
         val l = lay ?: return false
         val u = unit(l)
         fun lettersX(x: Float) = (x - gutter) / u
-        fun dpY(y: Float) = (y - pad) / d
+        fun dpY(y: Float) = (y - top0) / d
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 parent?.requestDisallowInterceptTouchEvent(true)
                 downX = e.x; downY = e.y; fingerX = e.x; fingerY = e.y
                 holdDone = false; dragging = false
-                downKey = if (e.x < gutter) null else LayoutEdit.hit(l, lettersX(e.x), dpY(e.y))
+                downKey = if (e.x < gutter) null else hitAt(l, u, e.x, e.y)
                 downAt = SystemClock.uptimeMillis()
                 if (downKey != null) postOnAnimation(holdRun)
                 return true
