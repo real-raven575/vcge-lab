@@ -130,6 +130,11 @@ class VaultActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        // The emulator test opens the layout editor this way (it isn't reachable from outside the app).
+        if (intent.getBooleanExtra(EXTRA_EDITOR, false)) {
+            intent.removeExtra(EXTRA_EDITOR)
+            startActivity(android.content.Intent(this, LayoutEditorActivity::class.java))
+        }
         watchTakes()
         takes.applyRetention(prefs)
         if (intent.hasExtra(EXTRA_OPEN)) savedScroll = null  // a link to a part wins over the old spot
@@ -434,6 +439,10 @@ class VaultActivity : Activity() {
             grid.addView(card, ViewGroup.LayoutParams(dp(cardW), ViewGroup.LayoutParams.WRAP_CONTENT))
         }
         page.addView(grid)
+        // The full-window layout editor (raven575 17:34 UTC 12-18): starts from this screen's own layout, or v73.
+        button("✏️ Open the layout editor (full window): move, size, lock and shape keys") {
+            startActivity(android.content.Intent(this, LayoutEditorActivity::class.java))
+        }
         // The picked layout, big, with its own dials; it redraws as each dial turns.
         page.addView(TextView(this).apply { text = "${ownLab?.name ?: picked.label}, live preview:"; textSize = 14f; setTextColor(pal.muted); setPadding(0, dp(8), 0, dp(2)) })
         val big1 = LayoutPicture(this, pal, prefs).apply { style = ownLab?.style ?: picked; labRows = ownLab?.rows; sideways = side; wide = big || side }
@@ -1811,6 +1820,7 @@ class VaultActivity : Activity() {
         const val EXTRA_TEACH = "teach"
         /** Opens this page on one card, by its heading without the "(…)" part, e.g. [TAKE_VAULT]. */
         const val EXTRA_OPEN = "open"
+        const val EXTRA_EDITOR = "editor"
         const val TAKE_VAULT = "🎙 Voice takes and storage"
         const val EXTRA_ROBOT_GAP = "robotGapMs"
     }

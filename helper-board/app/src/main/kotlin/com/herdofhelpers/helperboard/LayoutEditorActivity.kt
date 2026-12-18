@@ -1,0 +1,302 @@
+package com.herdofhelpers.helperboard
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.graphics.Typeface
+import android.os.Bundle
+import android.os.SystemClock
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import com.herdofhelpers.helperboard.core.HerdPalette
+import com.herdofhelpers.helperboard.core.Key
+import com.herdofhelpers.helperboard.core.LabLayout
+import com.herdofhelpers.helperboard.core.LayoutEdit
+import com.herdofhelpers.helperboard.core.LayoutStyle
+
+/**
+ * The layout editor, full window (raven575 17:34 UTC 12-18, card "Inside Helper Board"). Part 1: the keyboard at its
+ * real size for this screen, tap a key or a row and change its size, padding, height, turn and shape on dials;
+ * hold a key 2 s to lock it; drag an unlocked key and the rest make room; ↶ undo; 💾 saves it as this screen's own
+ * layout (the same layout file Settings opens and shares). Parts 2 (what a key does, its hold options and their
+ * order) and 3 (the hold fan's look) come next.
+ */
+class LayoutEditorActivity : Activity(), EditorBoard.Host {
+    private lateinit var prefs: Prefs
+    private lateinit var pal: HerdPalette
+    private lateinit var board: EditorBoard
+    private lateinit var panel: LinearLayout
+    private lateinit var status: TextView
+    private lateinit var undoButton: Button
+    private var big = false
+    private var lay: LabLayout = LabLayout("My layout", emptyList(), emptyList())
+    private var saved = ""
+    private val undo = ArrayDeque<LabLayout>()
+    private var lastGroup = ""
+    private var lastAt = 0L
+    private var picked: Pair<Int, Int>? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        prefs = Prefs(this)
+        pal = KeyLook.palette(this, prefs)
+        big = prefs.screenName.startsWith("big")
+        lay = startLayout()
+        saved = LayoutEdit.toJson(lay)
+
+        val outer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(pal.bg) }
+        // Top bar: ✕ close, ↶ undo, 💾 save.
+        val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(6), dp(4), dp(6), dp(4)) }
+        bar.addView(button("✕ Close") { close() })
+        bar.addView(TextView(this).apply { text = "Layout editor"; textSize = 17f; setTypeface(typeface, Typeface.BOLD); setTextColor(pal.text); gravity = Gravity.CENTER },
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        undoButton = button("↶ Undo") { undoOnce() }
+        bar.addView(undoButton)
+        bar.addView(button("💾 Save", picked = true) { save() })
+        outer.addView(bar)
+        status = TextView(this).apply { textSize = 13f; setTextColor(pal.muted); setPadding(dp(10), 0, dp(10), dp(4)) }
+        outer.addView(status)
+        board = EditorBoard(this, pal, this)
+        outer.addView(board, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(10), dp(6), dp(10), dp(16)) }
+        val sv = ScrollView(this).apply { addView(panel) }
+        outer.addView(sv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        if (android.os.Build.VERSION.SDK_INT >= 30) outer.setOnApplyWindowInsetsListener { v, insets ->
+            val i = insets.getInsets(android.view.WindowInsets.Type.systemBars())
+            v.setPadding(i.left, i.top, i.right, i.bottom); insets
+        }
+        setContentView(outer)
+        show()
+    }
+
+    /** This screen's own layout if it has one, else raven575's built-in design for this screen size. */
+    private fun startLayout(): LabLayout {
+        prefs.labFor(big).takeIf { it.isNotBlank() }?.let { LabLayout.parse(it).getOrNull() }?.let { return it }
+        val file = if (big) "designs/arc-reorg-v73-big.hblayout.json" else "designs/arc-reorg-v73-small.hblayout.json"
+        return design(file) ?: LabLayout("My layout", listOf(listOf(Key("space", " ", 4f, com.herdofhelpers.helperboard.core.KeyKind.SPACE))), listOf(48))
+    }
+
+    private fun design(file: String) = runCatching { assets.open(file).bufferedReader().use { it.readText() } }.getOrNull()
+        ?.let { LabLayout.parse(it).getOrNull() }
+
+    // ---- Changes and undo ----
+
+    /** Uses [next] as the layout. Turning one dial is one step of ↶, not one per click of the dial. */
+    private fun change(next: LabLayout, group: String, rebuild: Boolean = false) {
+        if (next == lay) return
+        val now = SystemClock.uptimeMillis()
+        if (group != lastGroup || now - lastAt > 1500) { undo.addLast(lay); if (undo.size > 60) undo.removeFirst() }
+        lastGroup = group; lastAt = now
+        lay = next
+        if (rebuild) show() else { board.lay = lay; showStatus() }
+    }
+
+    private fun undoOnce() {
+        val prev = undo.removeLastOrNull() ?: return
+        lay = prev; lastGroup = ""
+        if (picked?.let { (r, i) -> r >= lay.rows.size || (i >= 0 && i >= lay.rows[r].size) } == true) picked = null
+        show()
+    }
+
+    private fun save() {
+        val code = LayoutEdit.toJson(lay)
+        // Read it back first, so a layout the keyboard can't use is never saved.
+        LabLayout.parse(code).onFailure { Toast.makeText(this, "Not saved: ${it.message}", Toast.LENGTH_LONG).show(); return }
+        prefs.setLabFor(big, code)
+        saved = code
+        Toast.makeText(this, "Saved as the ${if (big) "big" else "small"} screen's layout", Toast.LENGTH_SHORT).show()
+        showStatus()
+    }
+
+    private fun close() {
+        if (LayoutEdit.toJson(lay) == saved) { finish(); return }
+        AlertDialog.Builder(this).setTitle("Save your changes?")
+            .setPositiveButton("Save") { _, _ -> save(); finish() }
+            .setNegativeButton("Leave without saving") { _, _ -> finish() }
+            .setNeutralButton("Keep editing", null).show()
+    }
+
+    @Deprecated("Back closes the editor the same way ✕ does")
+    override fun onBackPressed() = close()
+
+    // ---- The board tells us ----
+
+    override fun pickKey(r: Int, i: Int) { picked = r to i; show() }
+    override fun pickRow(r: Int) { picked = r to -1; show() }
+    override fun pickNone() { picked = null; show() }
+    override fun toggleLock(r: Int, i: Int) {
+        picked = r to i
+        change(LayoutEdit.toggleLock(lay, r, i), "lock", rebuild = true)
+        Toast.makeText(this, if (lay.rows[r][i].locked) "🔒 Locked in place" else "🔓 Unlocked", Toast.LENGTH_SHORT).show()
+    }
+    override fun moveKey(fromRow: Int, fromIndex: Int, toRow: Int, toIndex: Int) {
+        val next = LayoutEdit.move(lay, fromRow, fromIndex, toRow, toIndex)
+        if (next == lay) {
+            if (lay.rows[fromRow].size <= 1 && fromRow != toRow) Toast.makeText(this, "A row keeps at least one key", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val k = lay.rows[fromRow][fromIndex]
+        val at = (if (fromRow == toRow && fromIndex < toIndex) toIndex - 1 else toIndex).coerceIn(0, next.rows[toRow].lastIndex)
+        picked = toRow to next.rows[toRow].indexOfFirst { it.label == k.label && it.kind == k.kind }.takeIf { it >= 0 }.let { it ?: at }
+        change(next, "move", rebuild = true)
+    }
+    override fun lockedTouched() { Toast.makeText(this, "🔒 That key is locked. Hold it 2 seconds to unlock it.", Toast.LENGTH_SHORT).show() }
+
+    // ---- Drawing the page ----
+
+    private fun show() {
+        board.lay = lay
+        board.picked = picked
+        showStatus()
+        panel.removeAllViews()
+        val p = picked
+        when {
+            p == null -> layoutPanel()
+            p.second < 0 -> rowPanel(p.first)
+            else -> keyPanel(p.first, p.second)
+        }
+    }
+
+    private fun showStatus() {
+        undoButton.isEnabled = undo.isNotEmpty(); undoButton.alpha = if (undo.isEmpty()) 0.45f else 1f
+        val unsaved = LayoutEdit.toJson(lay) != saved
+        status.text = "\"${lay.name}\" for the ${if (big) "big" else "small"} screen" + (if (unsaved) " · not saved yet" else " · saved") +
+            "\nTap a key, or ≡ for a whole row. Hold a key 2 s to lock it. Drag an unlocked key to move it."
+    }
+
+    private fun heading(s: String) = panel.addView(TextView(this).apply { text = s; textSize = 16f; setTypeface(typeface, Typeface.BOLD); setTextColor(pal.text); setPadding(0, dp(6), 0, dp(2)) })
+    private fun note(s: String) = panel.addView(TextView(this).apply { text = s; textSize = 13f; setTextColor(pal.muted); setPadding(0, dp(2), 0, dp(4)) })
+
+    private fun dialNote() = note("Dials: hold the middle a moment to unlock one, then turn the outer ring for big moves and the inner ring for fine ones. Hold the middle again to lock it.")
+
+    private fun layoutPanel() {
+        heading("Whole keyboard")
+        note("Nothing picked. Tap a key or a row's ≡ to change it.")
+        val styles = listOf<Pair<String, LayoutStyle?>>("Follow Settings" to null, "Plain" to LayoutStyle.COMPACT, "Arc" to LayoutStyle.ARC, "Split" to LayoutStyle.SPLIT)
+        panel.addView(TextView(this).apply { text = "Shape of the keyboard"; textSize = 15f; setTextColor(pal.text); setPadding(0, dp(6), 0, 0) })
+        panel.addView(FlowRow(this).apply {
+            for ((n, st) in styles) addView(chip(n, lay.style == st) { change(lay.copy(style = st), "style", rebuild = true) })
+        })
+        note("The editor draws keys flat so they're easy to grab. Arc's curve and Split's halves show on the keyboard itself.")
+        if (lay.style == LayoutStyle.ARC || lay.style == null) {
+            dialNote()
+            val g = DialGrid(this); panel.addView(g)
+            dial(g, "Arc bend", 0f, 40f, 1f, lay.bendDp.toFloat(), "dp") { v -> change(lay.copy(bendDp = Math.round(v)), "bend") }
+        }
+        panel.addView(TextView(this).apply { text = "Start from a design"; textSize = 15f; setTextColor(pal.text); setPadding(0, dp(10), 0, 0) })
+        panel.addView(FlowRow(this).apply {
+            for ((label, file) in VaultActivity.DESIGNS) addView(chip("⭐ $label") {
+                design(file)?.let { picked = null; change(it, "design", rebuild = true) }
+            })
+            prefs.labFor(big).takeIf { it.isNotBlank() }?.let { code -> LabLayout.parse(code).getOrNull() }?.let { mine ->
+                addView(chip("💾 My saved layout") { picked = null; change(mine, "design", rebuild = true) })
+            }
+        })
+        note("↶ Undo brings back the layout you had before.")
+    }
+
+    private fun rowPanel(r: Int) {
+        val keys = lay.rows[r]
+        val free = keys.filter { !it.locked }
+        heading("Row ${r + 1} · ${keys.size} keys" + if (free.size < keys.size) " (${keys.size - free.size} locked 🔒, left as they are)" else "")
+        dialNote()
+        val g = DialGrid(this); panel.addView(g)
+        dial(g, "Row height", 28f, 80f, 1f, lay.heightsDp[r].toFloat(), "dp") { v -> change(LayoutEdit.rowHeight(lay, r, Math.round(v)), "rowh$r") }
+        if (free.isNotEmpty()) {
+            val avgW = free.map { it.weight }.average().toFloat()
+            dial(g, "Every key's width", LayoutEdit.MIN_W, LayoutEdit.MAX_W, 0.05f, avgW, "keys") { v ->
+                change(LayoutEdit.editRow(lay, r) { it.copy(weight = v) }, "roww$r")
+            }
+            val avgG = free.map { it.gap }.average().toFloat()
+            dial(g, "Space before each key", 0f, 1.5f, 0.05f, avgG, "keys") { v ->
+                change(LayoutEdit.editRow(lay, r) { it.copy(gap = v) }, "rowg$r")
+            }
+        }
+        panel.addView(FlowRow(this).apply {
+            addView(chip("↔ Same width for all") {
+                val w = free.map { it.weight }.average().toFloat()
+                change(LayoutEdit.editRow(lay, r) { it.copy(weight = w) }, "roweven$r", rebuild = true)
+            })
+            addView(chip("✕ No space between") { change(LayoutEdit.editRow(lay, r) { it.copy(gap = 0f) }, "rownogap$r", rebuild = true) })
+        })
+    }
+
+    private fun keyPanel(r: Int, i: Int) {
+        val k = lay.rows[r][i]
+        heading("Key \"${k.label.lineSequence().first()}\" · row ${r + 1}, key ${i + 1}")
+        if (k.locked) {
+            note("🔒 Locked in place. Hold it on the keyboard above for 2 seconds to unlock it, then you can change and move it.")
+            return
+        }
+        note("Drag it on the keyboard above to move it. Hold it 2 seconds to lock it.")
+        dialNote()
+        val g = DialGrid(this); panel.addView(g)
+        fun key(group: String, f: (Key) -> Key) = change(LayoutEdit.editKey(lay, r, i, f), "$group$r.$i")
+        dial(g, "Width", LayoutEdit.MIN_W, LayoutEdit.MAX_W, 0.05f, k.weight, "keys") { v -> key("w") { it.copy(weight = v) } }
+        dial(g, "Space before it", 0f, 3f, 0.05f, k.gap, "keys") { v -> key("g") { it.copy(gap = v) } }
+        dial(g, "Height", 1f, 3f, 0.1f, k.tall, "rows") { v -> key("s") { it.copy(tall = v) } }
+        dial(g, "Turn", -45f, 45f, 1f, k.turn, "°") { v -> key("t") { it.copy(turn = v) } }
+        dial(g, "Nudge across", -2f, 2f, 0.05f, k.dx, "keys") { v -> key("x") { it.copy(dx = v) } }
+        dial(g, "Nudge down", -2f, 2f, 0.05f, k.dy, "rows") { v -> key("y") { it.copy(dy = v) } }
+        panel.addView(TextView(this).apply { text = "Shape"; textSize = 15f; setTextColor(pal.text); setPadding(0, dp(8), 0, 0) })
+        val shapes = listOf<Pair<String, String?>>("▭ Plain" to null, "▙ Cut top left" to "tl", "▟ Cut top right" to "tr", "▛ Cut bottom left" to "bl", "▜ Cut bottom right" to "br")
+        panel.addView(FlowRow(this).apply {
+            for ((n, c) in shapes) addView(chip(n, k.notchAt == c) {
+                key("n") { it.copy(notchAt = c, notchW = if (c == null) 0f else it.notchW.takeIf { w -> w > 0f } ?: (it.weight / 2), tall = if (c != null && it.tall < 2f) 2f else it.tall) }
+                show()
+            })
+        })
+        if (k.notchAt != null) {
+            note("An L-shaped key needs to be at least 2 rows tall. The cut is the corner taken away.")
+            val g2 = DialGrid(this); panel.addView(g2)
+            dial(g2, "Cut width", 0f, 5f, 0.05f, k.notchW, "keys") { v -> key("nw") { it.copy(notchW = v) } }
+            dial(g2, "Cut depth (0 = one row)", 0f, 3f, 0.05f, k.notchH, "rows") { v -> key("nh") { it.copy(notchH = v) } }
+        }
+        panel.addView(FlowRow(this).apply {
+            addView(chip("↺ Reset this key's size and place") {
+                key("reset") { it.copy(weight = 1f, gap = 0f, tall = 1f, turn = 0f, dx = 0f, dy = 0f, notchAt = null, notchW = 0f, notchH = 0f) }
+                show()
+            })
+        })
+    }
+
+    // ---- Small parts ----
+
+    private fun dial(grid: DialGrid, name: String, min: Float, max: Float, step: Float, value: Float, unit: String, set: (Float) -> Unit) {
+        fun fmt(v: Float) = (if (step >= 1f) Math.round(v).toString() else "%.2f".format(v).trimEnd('0').trimEnd('.')) + if (unit.isNotEmpty()) " $unit" else ""
+        val cell = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; setPadding(dp(2), dp(4), dp(2), dp(2))
+            background = KeyLook.keyBackground(this@LayoutEditorActivity, pal.surface, 0, edge = pal.border, edgeDp = 1)
+        }
+        cell.addView(TextView(this).apply { text = name; textSize = 12f; setTextColor(pal.text); gravity = Gravity.CENTER; maxLines = 2
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO })
+        val num = TextView(this).apply { textSize = 20f; setTypeface(typeface, Typeface.BOLD); setTextColor(pal.text); gravity = Gravity.CENTER; minHeight = dp(36) }
+        val v0 = value.coerceIn(min, max)
+        val dv = DialView(this, min, max, step, v0, unit, pal, v0) { v -> num.text = fmt(v); set(v) }
+        dv.contentDescription = name
+        num.text = fmt(dv.value)
+        cell.addView(dv); cell.addView(num)
+        grid.addView(cell)
+    }
+
+    private fun button(s: String, picked: Boolean = false, onClick: () -> Unit) = Button(this).apply {
+        text = s; isAllCaps = false; textSize = 14f; stateListAnimator = null
+        setTextColor(if (picked) pal.onAccent else pal.text)
+        background = KeyLook.keyBackground(this@LayoutEditorActivity, if (picked) pal.accent else pal.surface, 0, edge = pal.border, edgeDp = 1)
+        minWidth = 0; minimumWidth = 0; minHeight = dp(44); minimumHeight = dp(44); setPadding(dp(12), 0, dp(12), 0)
+        setOnClickListener { onClick() }
+        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(dp(3), 0, dp(3), 0) }
+    }
+
+    private fun chip(s: String, on: Boolean = false, onClick: () -> Unit) = button((if (on) "✓ " else "") + s, on, onClick).apply {
+        textSize = 13f; minHeight = dp(48); minimumHeight = dp(48)
+        layoutParams = ViewGroup.MarginLayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(dp(3), dp(3), dp(3), dp(3)) }
+    }
+
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+}

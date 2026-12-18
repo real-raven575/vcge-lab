@@ -176,6 +176,7 @@ data class LabLayout(
                         hold = (k["h"] as? String)?.take(12),
                         dx = ((k["x"] as? Double) ?: 0.0).toFloat().coerceIn(-2f, 2f),
                         dy = ((k["y"] as? Double) ?: 0.0).toFloat().coerceIn(-2f, 2f),
+                        locked = k["lk"] == true,
                     )
                 }
             }

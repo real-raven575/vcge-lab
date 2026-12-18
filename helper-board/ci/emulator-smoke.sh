@@ -99,6 +99,21 @@ if [[ "$RESULT" != *"box_ok=true"* || "$DROPPED" != "0" ]]; then
   exit 1
 fi
 
+# The layout editor (raven575 12-18): open it, pick a key, hold one 2.6 s to lock it, pick a row, drag a key.
+# Pictures only; a crash here fails the crash check below.
+adb shell input keyevent KEYCODE_BACK || true
+adb shell am start -W -n "$PKG/com.herdofhelpers.helperboard.VaultActivity" --ez editor true || true
+sleep 3; shot 5-editor-open
+DENS=$( (adb shell wm density | tr -d '\r' | grep -oE '[0-9]+' | tail -1) || true); DENS=${DENS:-420}
+SIZE=$( (adb shell wm size | tr -d '\r' | grep -oE '[0-9]+x[0-9]+' | tail -1) || true); W=${SIZE%x*}; W=${W:-1080}
+px() { echo $(( $1 * DENS / 160 )); }
+R1=$(px 185); R2=$(px 235)
+adb shell input tap $((W / 2)) "$R1" || true; sleep 1; shot 6-editor-key
+adb shell input swipe $((W / 2)) "$R1" $((W / 2)) "$R1" 2600 || true; sleep 1; shot 7-editor-locked
+adb shell input tap "$(px 17)" "$R2" || true; sleep 1; shot 8-editor-row
+adb shell input swipe $((W * 3 / 10)) "$R2" $((W * 7 / 10)) "$R1" 900 || true; sleep 1; shot 9-editor-dragged
+adb shell input keyevent KEYCODE_BACK || true; sleep 1; shot 10-editor-close
+
 step "7 of 7: check for crashes"
 if adb logcat -d | grep -E "FATAL EXCEPTION|AndroidRuntime: Process: $PKG" | grep -q .; then
   adb logcat -d | grep -A30 "FATAL EXCEPTION" | head -80
