@@ -254,6 +254,7 @@ class VaultActivity : Activity() {
         takesBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         nextColumn().addView(takesBox)
         refreshTakes()
+        voiceStorageSection()
         privacySection()
         testSection()
         crashHistorySection()
@@ -508,7 +509,7 @@ class VaultActivity : Activity() {
         val live = all.filter { it.trashedAtMs == null }
         val trash = all.filter { it.trashedAtMs != null }
         val mb = takes.totalBytes() / 1_048_576
-        section("🎙 Voice takes and storage", "${live.size} takes · ${trash.size} in Trash · $mb MB")
+        section("🎙 Voice takes", "${live.size} takes · ${trash.size} in Trash")
         text("Every take is saved as audio first. Keep it forever, toss it, or Re-listen to make the text again.")
         if (live.isEmpty()) text("No takes yet. Tap 🎙 on the keyboard and talk.")
         for (t in live) takeCard(t, inTrash = false)
@@ -516,6 +517,16 @@ class VaultActivity : Activity() {
             text("🗑 Trash (${trash.size}), emptied after ${prefs.trashDays} days")
             for (t in trash) takeCard(t, inTrash = true)
         }
+        text("How long takes are kept, and the voice options, are in 🎙 Voice storage and settings.")
+    }
+
+    /**
+     * Voice storage and the voice options, apart from the takes list (raven575 00:44 UTC 12-19: "separate voice takes
+     * and voice storage into two separate areas"). The takes list redraws by itself as takes come in; this part doesn't.
+     */
+    private fun voiceStorageSection() {
+        val mb = takes.totalBytes() / 1_048_576
+        section("🎙 Voice storage and settings", "$mb MB used · Trash after ${prefs.keepDays} days")
         // Days and limits as chips: a slider made round numbers hard to pick (CRTV-0119).
         text("Untouched takes move to Trash, then Trash empties. Kept takes are never removed. Using $mb MB.")
         fun withNow(list: List<Int>, now: Int) = (list + now).distinct().sorted()
@@ -1840,7 +1851,7 @@ class VaultActivity : Activity() {
         /** Opens this page on one card, by its heading without the "(…)" part, e.g. [TAKE_VAULT]. */
         const val EXTRA_OPEN = "open"
         const val EXTRA_EDITOR = "editor"
-        const val TAKE_VAULT = "🎙 Voice takes and storage"
+        const val TAKE_VAULT = "🎙 Voice takes"
         const val EXTRA_ROBOT_GAP = "robotGapMs"
     }
 }
