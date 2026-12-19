@@ -35,26 +35,80 @@ object CompassRing {
     const val RING1 = 1.8f
     const val RING_STEP = 1.05f
 
-    data class Slot(val index: Int, val ring: Int, val angle: Int)
-    data class Ring(val inner: Float, val outer: Float)
-
-    fun fits(count: Int) = count in 1..PER_RING * MAX_RINGS
-
-    fun slots(count: Int, rightThumb: Boolean = false): List<Slot> = (0 until count).map {
-        val a = SLOTS[it % PER_RING]; Slot(it, it / PER_RING, if (rightThumb) 180 - a else a)
+    /**
+     * One ring ("blade") of the fan, set in the layout editor (raven575 00:47 UTC 12-19): how many choices it holds,
+     * how far out it starts (from the finger for the first ring, from the ring before for the others), how deep it
+     * is, and its angles. [spacing] 0 = Auto: the choices spread over the top half, each slice at least [minWidth]
+     * degrees wide. [centre] is the middle of the ring's spread; [first] is where the first (default) choice sits,
+     * the rest go nearest to it first. Sizes in key units, angles in degrees (0 right, 90 up), for a left thumb.
+     */
+    data class FanRing(val count: Int = PER_RING, val gap: Float, val depth: Float, val spacing: Float = SPACING,
+                       val centre: Float = 90f, val first: Float = 55f, val minWidth: Float = 24f) {
+        /** Degrees between neighbouring choices in this ring. */
+        fun step(): Float = if (spacing > 0f) spacing else
+            if (count <= 1) 60f else min(60f, maxOf(minWidth, 140f / (count - 1)))
+        /** Angles of the choices in rank order (first choice first). */
+        fun angles(): List<Float> {
+            val sp = step()
+            val spots = (0 until count).map { (centre + (it - (count - 1) / 2f) * sp).coerceIn(-10f, 190f) }
+            return spots.sortedWith(compareBy({ abs(it - first) }, { abs(it - centre) }))
+        }
     }
 
-    fun rings(count: Int): List<Ring> {
-        val n = ceil(count / PER_RING.toDouble()).toInt().coerceAtLeast(1)
-        return (0 until n).map { r -> if (r == 0) Ring(INNER, RING1) else Ring(RING1 + 0.06f + (r - 1) * RING_STEP, RING1 + r * RING_STEP) }
+    /** The whole fan: its rings, nearest first. [DEFAULT] is the fan before 12-19 (5 + 5 + 5, 35° apart). */
+    data class FanShape(val rings: List<FanRing>) {
+        val total get() = rings.sumOf { it.count }
+        fun encode(): String = rings.joinToString("|") { r ->
+            listOf(r.count, r.gap, r.depth, r.spacing, r.centre, r.first, r.minWidth).joinToString(":")
+        }
+        companion object {
+            val DEFAULT = FanShape(listOf(FanRing(gap = INNER, depth = RING1 - INNER),
+                FanRing(gap = 0.06f, depth = RING_STEP - 0.06f), FanRing(gap = 0.06f, depth = RING_STEP - 0.06f)))
+            /** Reads [encode]'s text; anything unreadable gives [DEFAULT]. Values are kept in sane ranges. */
+            fun decode(text: String?): FanShape {
+                if (text.isNullOrBlank()) return DEFAULT
+                val rings = text.split("|").mapNotNull { part ->
+                    val v = part.split(":").map { it.toFloatOrNull() ?: return@mapNotNull null }
+                    if (v.size < 7) return@mapNotNull null
+                    FanRing(v[0].toInt().coerceIn(1, MAX_PER_RING), v[1].coerceIn(0f, 3f), v[2].coerceIn(0.4f, 3f),
+                        v[3].coerceIn(0f, 90f), v[4].coerceIn(0f, 180f), v[5].coerceIn(0f, 180f), v[6].coerceIn(8f, 60f))
+                }.take(MAX_RINGS)
+                return if (rings.isEmpty()) DEFAULT else FanShape(rings)
+            }
+        }
+    }
+    const val MAX_PER_RING = 9
+
+    data class Slot(val index: Int, val ring: Int, val angle: Int, val half: Float = SPACING / 2 - 1.5f)
+    data class Ring(val inner: Float, val outer: Float)
+
+    fun fits(count: Int, shape: FanShape = FanShape.DEFAULT) = count in 1..shape.total
+
+    /** Which ring choice [i] goes in, and its rank inside that ring. */
+    private fun place(i: Int, shape: FanShape): Pair<Int, Int> {
+        var left = i
+        shape.rings.forEachIndexed { r, ring -> if (left < ring.count) return r to left; left -= ring.count }
+        return shape.rings.lastIndex to 0
+    }
+
+    fun slots(count: Int, rightThumb: Boolean = false, shape: FanShape = FanShape.DEFAULT): List<Slot> = (0 until count).map {
+        val (r, k) = place(it, shape); val ring = shape.rings[r]
+        val a = ring.angles()[k].toInt()
+        Slot(it, r, if (rightThumb) 180 - a else a, ring.step() / 2 - 1.5f)
+    }
+
+    fun rings(count: Int, shape: FanShape = FanShape.DEFAULT): List<Ring> {
+        val used = if (count <= 0) 1 else place(count - 1, shape).first + 1
+        var at = 0f
+        return shape.rings.take(used).map { r -> val inner = at + r.gap; at = inner + r.depth; Ring(inner, at) }
     }
 
     /** Outer edge of the whole ring, in key units. */
-    fun outer(count: Int) = rings(count).last().outer
+    fun outer(count: Int, shape: FanShape = FanShape.DEFAULT) = rings(count, shape).last().outer
 
     /** How much to shrink the ring so it fits a frame of this size (key units), never more than 1. */
-    fun scaleToFit(count: Int, frameW: Float, frameH: Float): Float {
-        val r = outer(count) + 0.1f
+    fun scaleToFit(count: Int, frameW: Float, frameH: Float, shape: FanShape = FanShape.DEFAULT): Float {
+        val r = outer(count, shape) + 0.1f
         return min(1f, min(frameW / 2f, frameH - INNER) / r)
     }
 
@@ -65,22 +119,28 @@ object CompassRing {
         return clamp(px, radius, frameW - radius) to clamp(py, radius, frameH - below)
     }
 
+    /** Which ring a point [dist] key units out (at [scale]) falls in, for picking a ring in the editor. */
+    fun ringAt(count: Int, dist: Float, scale: Float = 1f, shape: FanShape = FanShape.DEFAULT): Int {
+        val rs = rings(count, shape); var ring = 0
+        for (r in 1 until rs.size) if (dist >= (rs[r].inner - 0.15f) * scale) ring = r
+        return ring
+    }
+
     /**
      * Which choice the finger points at: [dx], [dy] are how far it slid from where the ring opened, in key units at
      * the ring's [scale] (screen y down). Null inside the dead zone or when it points at an empty direction.
      */
-    fun pick(count: Int, dx: Float, dy: Float, scale: Float = 1f, deadZone: Float = DEAD_ZONE, rightThumb: Boolean = false): Int? {
+    fun pick(count: Int, dx: Float, dy: Float, scale: Float = 1f, deadZone: Float = DEAD_ZONE, rightThumb: Boolean = false,
+             shape: FanShape = FanShape.DEFAULT): Int? {
         if (count <= 0) return null
         val dist = hypot(dx, dy)
         if (dist < deadZone * scale) return null
-        val rs = rings(count)
-        var ring = 0
-        for (r in 1 until rs.size) if (dist >= (rs[r].inner - 0.15f) * scale) ring = r
+        val ring = ringAt(count, dist, scale, shape)
         val angle = Math.toDegrees(atan2(-dy.toDouble(), dx.toDouble()))
-        val inRing = slots(count, rightThumb).filter { it.ring == ring }
+        val inRing = slots(count, rightThumb, shape).filter { it.ring == ring }
         val best = inRing.minByOrNull { angleDiff(angle, it.angle.toDouble()) } ?: return null
         // A slide well away from every filled direction (e.g. straight down when only 3 choices) picks nothing.
-        return if (angleDiff(angle, best.angle.toDouble()) <= SPACING / 2 + 25) best.index else null
+        return if (angleDiff(angle, best.angle.toDouble()) <= shape.rings[ring].step() / 2 + 25) best.index else null
     }
 
     fun angleDiff(a: Double, b: Double): Double {

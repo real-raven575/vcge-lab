@@ -457,6 +457,19 @@ class HelperBoardIme : InputMethodService() {
         row.addView(chip("✕", false) { pasteDoneStamp = stamp; refreshSuggestions() })
     }
 
+    /**
+     * Voice words follow ⇧ like typed and swiped ones (raven575 17:20 UTC 12-18): caps lock = all capitals, ⇧ once =
+     * the first letter (then ⇧ lets go). A re-read keeps the capital its first word already had ([firstWasCap]).
+     */
+    private fun voiceCase(text: String, firstWasCap: Boolean? = null): String {
+        if (shift.state == com.herdofhelpers.helperboard.core.Shift.LOCKED) return text.uppercase()
+        if (firstWasCap == true) return text.replaceFirstChar { it.uppercase() }
+        if (firstWasCap == null && shift.state == com.herdofhelpers.helperboard.core.Shift.ONCE && text.isNotEmpty()) {
+            shift.afterLetter(); return text.replaceFirstChar { it.uppercase() }
+        }
+        return text
+    }
+
     /** Spoken lists become written ones, only where the box takes more than one line (a new line could send). */
     private fun spokenLists(text: String): String {
         val multi = (currentInputEditorInfo?.inputType ?: 0) and android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE != 0
@@ -669,7 +682,7 @@ class HelperBoardIme : InputMethodService() {
         if (mode == Mode.TAKES) r.addView(takesDrawer())
         // While searching emoji, the letter keys type into the search line instead of the text box.
         val rows = if (emojiQuery != null) Layouts.abc(NumberStyle.OFF, myRow = emptyList())
-        else Layouts.forMode(mode, prefs.numberStyle, pad = prefs.padLayout, multi = prefs.multiKeyItems, coder = prefs.coderKeys,
+        else Layouts.forMode(mode, prefs.numberStyle, myRow = prefs.myRow(), pad = prefs.padLayout, multi = prefs.multiKeyItems, coder = prefs.coderKeys,
             style = prefs.layoutStyle, spanish = prefs.language.startsWith("es"))
         face = com.herdofhelpers.helperboard.core.KeyFace()
         val lab = labNow
@@ -686,7 +699,13 @@ class HelperBoardIme : InputMethodService() {
             }
             arcing = labStyle == com.herdofhelpers.helperboard.core.LayoutStyle.ARC && lab.bendDp > 0
             arcDp = lab.bendDp
-            r.addView(labBoard(lab.rows, lab.heightsDp, lab.widest))
+            wingBox = null; wingLayer = null; wingOpen = 0; wingLatched = false; wingSelect = false; wingLab = false
+            val board = labBoard(lab.rows, lab.heightsDp, lab.widest)
+            r.addView(board)
+            // A drawn layout with ◆ or ◇ (Arc Wings): the wings slide over every row but the bottom one.
+            if (lab.rows.flatten().any { it.kind == KeyKind.WING_NUM || it.kind == KeyKind.WING_NAV }) {
+                wingBox = board as FrameLayout; wingLetters = board.getChildAt(0) as LinearLayout; wingLab = true
+            }
             if (arcing) r.post { applyArc(r) }
             refreshSuggestions(); return
         }
@@ -781,6 +800,8 @@ class HelperBoardIme : InputMethodService() {
     private var wingIgnoreUp = false
     /** ◎ on: arrows, Home and End select as they move. */
     private var wingSelect = false
+    /** The wing is over a drawn (Lab) board: it covers every row but the last, and leaves the bottom row free. */
+    private var wingLab = false
 
     /** Hold ◆ or ◇: the wing opens while held and closes on letting go. A quick tap with nothing pressed keeps it open. */
     private fun wingTouch(v: View, e: MotionEvent, which: Int, k: Key, p: com.herdofhelpers.helperboard.core.HerdPalette) {
@@ -808,23 +829,25 @@ class HelperBoardIme : InputMethodService() {
         wingOpen = which
         val keys = if (which == 1) Layouts.wingPad() else Layouts.wingNav()
         val layerW = (box.width * prefs.wingWidthPct / 100f).toInt()
-        val rowDp = Math.round(box.height / keys.size / resources.displayMetrics.density)
+        val layerH = if (wingLab) (box.height - (letters.getChildAt(letters.childCount - 1)?.height ?: 0)).coerceAtLeast(1) else box.height
+        val rowDp = Math.round(layerH / keys.size / resources.displayMetrics.density)
         val layer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         keys.forEach { layer.addView(keyRow(it, rowDp)) }
-        box.addView(layer, FrameLayout.LayoutParams(layerW, box.height, if (which == 1) Gravity.END else Gravity.START))
+        box.addView(layer, FrameLayout.LayoutParams(layerW, layerH, Gravity.TOP or if (which == 1) Gravity.END else Gravity.START))
         wingLayer = layer
         val ms = prefs.wingMs.toLong()
         // R Reshuffle (default): the wing grows out from its edge while the letters under it shrink away.
         // F Fade over: the letters stay, dimmed to a quarter, and the wing fades in on top.
         val fade = prefs.wingFade
         layer.alpha = 0f
-        if (!fade) { layer.pivotX = if (which == 1) layerW.toFloat() else 0f; layer.pivotY = box.height / 2f; layer.scaleX = 0.6f }
+        if (!fade) { layer.pivotX = if (which == 1) layerW.toFloat() else 0f; layer.pivotY = layerH / 2f; layer.scaleX = 0.6f }
         layer.animate().alpha(1f).scaleX(1f).setDuration(ms).setInterpolator(android.view.animation.AccelerateDecelerateInterpolator()).start()
         val edge = if (which == 1) box.width - layerW else layerW
         forEachKey(letters) { v ->
             val at = IntArray(2); v.getLocationInWindow(at); val boxAt = IntArray(2); box.getLocationInWindow(boxAt)
             val cx = at[0] - boxAt[0] + v.width / 2
-            val under = if (which == 1) cx > edge else cx < edge
+            val cy = at[1] - boxAt[1] + v.height / 2
+            val under = (if (which == 1) cx > edge else cx < edge) && cy < layerH
             if (under) {
                 if (!fade) { v.pivotX = if (which == 1) v.width.toFloat() else 0f }
                 v.animate().alpha(if (fade) 0.25f else 0f).scaleX(if (fade) 1f else 0.4f).setDuration(ms).start()
@@ -1092,7 +1115,7 @@ class HelperBoardIme : InputMethodService() {
             timedNotice("🎙 ${MicChoice.label(v)} from the next recording" +
                 (if (v == MicChoice.BLUETOOTH_MIC) " (music pauses: a headset mic puts the headset in call mode)" else ""), 6000) } }
         actions["⚙"] = { startActivity(Intent(this, VaultActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            .putExtra(VaultActivity.EXTRA_OPEN, VaultActivity.TAKE_VAULT)) }
+            .putExtra(VaultActivity.EXTRA_OPEN, VaultActivity.VOICE_SETTINGS)) }
         music("⏸ pause", 0); music("🔉 lower", 1); music("🎵 keep", 2)
         mic(MicChoice.PHONE)
         if (prefs.recMic == MicChoice.BLUETOOTH_MIC || MicChoice.has(this, MicChoice.BLUETOOTH)) mic(MicChoice.BLUETOOTH_MIC)
@@ -1120,21 +1143,27 @@ class HelperBoardIme : InputMethodService() {
             isHorizontalScrollBarEnabled = false
             addView(row)
         }
-        val h = KeyLook.dp(this, 30)
+        val h = KeyLook.dp(this, prefs.stripHeightDp)
         // v2.2 layouts have no ↶ or 🎙 in the bottom row: they sit at the right end of this strip instead.
         // A Lab layout with its own ↶ and 🎙 (raven575's, by the space bar) leaves the strip whole for suggestions.
-        val onBoard = labNow?.rows?.flatten()?.map { it.kind }?.toSet() ?: emptySet()
-        val extras = listOf(Key("↶", kind = KeyKind.UNDO) to 40, Key("🎙", kind = KeyKind.MIC) to 64).filter { it.first.kind !in onBoard }
+        // Any built-in layout with its own 🎙 or ↶ (Layer Wings has 🎙 by the space bar) doesn't repeat it up here either
+        // (raven575 12-17: two mic buttons on Wings).
+        val onBoard = (labNow?.rows ?: Layouts.forMode(mode, prefs.numberStyle, myRow = prefs.myRow(), multi = prefs.multiKeyItems,
+            coder = prefs.coderKeys, style = prefs.layoutStyle)).flatten().map { it.kind }.toSet()
+        val extras = listOf(Key("↶", kind = KeyKind.UNDO) to 40, Key("🎙", kind = KeyKind.MIC) to prefs.stripMicWidthDp).filter { it.first.kind !in onBoard }
         if (prefs.layoutStyle == com.herdofhelpers.helperboard.core.LayoutStyle.CLASSIC || mode != Mode.ABC || extras.isEmpty())
             return scroll.apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, h) }
         return LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, h)
             addView(scroll, LinearLayout.LayoutParams(0, h, 1f))
-            for ((k, w) in extras)
-                addView(keyView(k), LinearLayout.LayoutParams(KeyLook.dp(this@HelperBoardIme, w), h).apply {
+            for ((k, w) in extras) {
+                val lp = LinearLayout.LayoutParams(KeyLook.dp(this@HelperBoardIme, w), h).apply {
                     setMargins(KeyLook.dp(this@HelperBoardIme, 2), 0, KeyLook.dp(this@HelperBoardIme, 2), 0)
-                })
+                }
+                // 🎙 at the left end when set in the layout editor (raven575 03:20 UTC 12-19).
+                if (k.kind == KeyKind.MIC && prefs.stripMicLeft) addView(keyView(k), 0, lp) else addView(keyView(k), lp)
+            }
         }
     }
 
@@ -1808,7 +1837,9 @@ class HelperBoardIme : InputMethodService() {
                 KeyKind.MIC -> { showMicMenu(tv, p); true }
                 KeyKind.CHAR, KeyKind.MULTI -> {
                     val upper = shift.state != Shift.OFF
-                    val options = if (k.kind == KeyKind.MULTI) k.items ?: prefs.multiKeyItems else Alternates.forKey(k.label, upper, k.hold)
+                    val options = if (k.kind == KeyKind.MULTI) k.items ?: prefs.multiKeyItems
+                        // A key's own hold list from the layout editor, in its order (raven575 03:20 UTC 12-19).
+                        else k.items?.map { if (upper && it.length == 1) it.uppercase() else it } ?: Alternates.forKey(k.label, upper, k.hold)
                     if (options.isEmpty() || emojiQuery != null) false
                     else { hidePreview(); showAlternates(tv, options, p); buzz(tv); true }
                 }
@@ -2068,7 +2099,11 @@ class HelperBoardIme : InputMethodService() {
         val k = IntArray(2); key.getLocationInWindow(k)
         val f = IntArray(2); ((altBar?.parent as? View) ?: key).getLocationInWindow(f)
         val frameW = (altBar?.parent as? View)?.width ?: 0
-        if (prefs.holdCompass && options0.size >= 2 && com.herdofhelpers.helperboard.core.CompassRing.fits(options0.size)) {
+        // Menus of words (hold 🎙: "⏸ pause", "🎵 keep", "auto"...) open as a straight list: in the fan their labels
+        // piled on top of each other in the corner (raven575 shot 00:45 UTC 12-19). Letters and marks keep the fan.
+        val wordy = options0.any { it.codePointCount(0, it.length) > 4 }
+        val keyLabel = (key as? TextView)?.text?.toString().orEmpty()
+        if (prefs.holdCompass && !wordy && options0.size >= 2 && com.herdofhelpers.helperboard.core.CompassRing.fits(options0.size, prefs.fanShape(keyLabel.lowercase()))) {
             showCompass(key, options0, p); return
         }
         val options = if (k[0] - f[0] + key.width / 2 > frameW / 2) com.herdofhelpers.helperboard.core.Alternates.mirrorPairs(options0) else options0
@@ -2234,6 +2269,7 @@ class HelperBoardIme : InputMethodService() {
             // Choices a few points bigger than the keys' letters (keys use 20 sp). All adjustable in Settings > 🪭 Fan.
             val textPx = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, prefs.fanTextSp.toFloat(), resources.displayMetrics)
             ring.look = CompassView.Look(prefs.fanDim / 100f, prefs.fanGrowMs.toLong(), prefs.fanTraceMs.toLong(), prefs.fanRestPct / 100f, prefs.fanGlow)
+            ring.shape = prefs.fanShape(label.lowercase()); ring.markRing = null
             // Small screen held upright = usually one thumb: use the hand set in Settings (Auto guesses by side).
             val hand = if (!prefs.screenName.startsWith("big") && !prefs.sideways) prefs.thumbHand else 0
             ring.show(options, key.height.toFloat(), fx - loc[0], fy - loc[1], p, pushes, textPx, fitH, hand)
@@ -2489,6 +2525,8 @@ class HelperBoardIme : InputMethodService() {
         if (centres.isEmpty()) return
         val keyWidth = widths / centres.size
         val caps = shift.state != com.herdofhelpers.helperboard.core.Shift.OFF
+        // Caps lock = the whole swiped word in capitals; ⇧ once = just its first letter (raven575 17:20 UTC 12-18).
+        val locked = shift.state == com.herdofhelpers.helperboard.core.Shift.LOCKED
         val taught = prefs.swipeTaught
         val offset = prefs.swipeOffset
         Thread {
@@ -2500,7 +2538,7 @@ class HelperBoardIme : InputMethodService() {
                 if (testing) TypingTest.log.swiped(found)
                 val ic = currentInputConnection ?: return@post
                 if (found.isEmpty()) { timedNotice("Swipe not recognised. Try again, or tap the letters.", 4000); refreshSuggestions(); return@post }
-                fun style(w: String) = if (caps) w.replaceFirstChar { it.uppercase() } else w
+                fun style(w: String) = if (locked) w.uppercase() else if (caps) w.replaceFirstChar { it.uppercase() } else w
                 val word = style(found[0])
                 val before = ic.getTextBeforeCursor(1, 0)
                 val gap = if (!before.isNullOrEmpty() && !before.last().isWhitespace()) " " else ""
@@ -2702,6 +2740,9 @@ class HelperBoardIme : InputMethodService() {
         // Taught spellings ("say it, spell it once"): sure matches are typed your way, close ones are asked about.
         val spell = com.herdofhelpers.helperboard.core.SpellOnce(com.herdofhelpers.helperboard.core.SpellOnce.parse(prefs.spellOnce)).apply(clean) { w -> (words?.rankOf(w) ?: Int.MAX_VALUE) < WordList.CORE }
         clean = spell.text
+        // Times and dates the way you like them (Settings, 🕐 Time and date; raven575 12-17).
+        clean = com.herdofhelpers.helperboard.core.TimeFormat.apply(clean, prefs.timeStyle)
+        clean = voiceCase(clean)
         if (!hold) clean = spokenLists(clean)
         val gap = if (before.isNotEmpty() && !before.last().isWhitespace()) " " else ""
         ic.commitText(gap + clean + " ", 1)
@@ -2825,10 +2866,13 @@ class HelperBoardIme : InputMethodService() {
         if (!Whisper.canRead(this, take.language, audio)) { if (!keep) audio.delete(); return }
         val spellings = runCatching { com.herdofhelpers.helperboard.core.SpellOnce.parse(prefs.spellOnce).map { it.second }.distinct().take(40) }.getOrDefault(emptyList())
         val fix = if (start != null && endBefore != null && endBefore.startsWith(start)) PendingFix(start, endBefore).also { pendingFixes += it } else null
+        // The words already in the box before this take go in as Whisper's lead-in, so its capitals and punctuation
+        // carry on your message instead of starting fresh (raven575 17:20 UTC 12-18). Private boxes never do.
+        val lead = fix?.start?.takeIf { !policy.isPrivate }?.takeLast(200)
         notice = WHISPER_READING; refreshSuggestions()
         Thread({
             val began = SystemClock.uptimeMillis()
-            val text = Whisper.read(this, audio, spellings)
+            val text = Whisper.read(this, audio, spellings, lead = lead)
             val secs = "%.1f".format((SystemClock.uptimeMillis() - began) / 1000.0)
             main.post {
                 pendingFixes.remove(fix)
@@ -2852,6 +2896,8 @@ class HelperBoardIme : InputMethodService() {
                 val span = end.substring(start.length)
                 var clean = com.herdofhelpers.helperboard.core.DictationJoin.clean(text, start.takeLast(60))
                 clean = com.herdofhelpers.helperboard.core.SpellOnce(com.herdofhelpers.helperboard.core.SpellOnce.parse(prefs.spellOnce)).apply(clean) { w -> (words?.rankOf(w) ?: Int.MAX_VALUE) < WordList.CORE }.text
+                clean = com.herdofhelpers.helperboard.core.TimeFormat.apply(clean, prefs.timeStyle)
+                clean = voiceCase(clean, span.trimStart().firstOrNull()?.isUpperCase() ?: false)
                 clean = spokenLists(clean)
                 val gap = if (start.isNotEmpty() && !start.last().isWhitespace()) " " else ""
                 val fixed = gap + clean + " "
@@ -2945,6 +2991,8 @@ class HelperBoardIme : InputMethodService() {
         // Mid-sentence pause: Whisper's closing "." would be wrong, the next words carry on the sentence.
         if (!keepEnd) clean = com.herdofhelpers.helperboard.core.DictationJoin.holdEnd(clean).first
         clean = com.herdofhelpers.helperboard.core.SpellOnce(com.herdofhelpers.helperboard.core.SpellOnce.parse(prefs.spellOnce)).apply(clean) { w -> (words?.rankOf(w) ?: Int.MAX_VALUE) < WordList.CORE }.text
+        clean = com.herdofhelpers.helperboard.core.TimeFormat.apply(clean, prefs.timeStyle)
+        clean = voiceCase(clean, span.trimStart().firstOrNull()?.isUpperCase() ?: false)
         if (clean.isEmpty()) return false
         val gap = if (start.isNotEmpty() && !start.last().isWhitespace()) " " else ""
         val fixed = gap + clean + " "

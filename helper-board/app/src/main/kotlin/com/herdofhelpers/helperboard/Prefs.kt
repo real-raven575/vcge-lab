@@ -138,6 +138,16 @@ class Prefs(context: Context) {
     var wingFade: Boolean
         get() = sp.getBoolean("wingFade", false)
         set(v) = sp.edit().putBoolean("wingFade", v).apply()
+    /** How spoken times and dates are written (raven575 18:21 UTC 12-17). */
+    var timeStyle: com.herdofhelpers.helperboard.core.TimeStyle
+        get() = com.herdofhelpers.helperboard.core.TimeStyle.decode(sp.getString("timeStyle", null))
+        set(v) = sp.edit().putString("timeStyle", v.encode()).apply()
+    /** The @ .com caps pad row above the letters: off by default, an extra row to turn on (raven575 18:19 UTC 12-17). */
+    var topRow: Boolean
+        get() = sp.getBoolean("topRow", false)
+        set(v) = sp.edit().putBoolean("topRow", v).apply()
+    fun myRow(): List<com.herdofhelpers.helperboard.core.Key> =
+        if (topRow) com.herdofhelpers.helperboard.core.Layouts.DEFAULT_MY_ROW else emptyList()
     /** Letters on the fan's keys stay level as the keys turn (on), or turn with their keys (off). */
     var fanLettersUpright: Boolean
         get() = sp.getBoolean("fanLettersUpright", true)
@@ -246,6 +256,22 @@ class Prefs(context: Context) {
     var fanRestPct: Int get() = int("fanRestPct", 28); set(v) = put("fanRestPct", v)
     /** Highlight colour: 0 = amber (dark) / theme (light), 1 cyan, 2 pink, 3 theme accent. */
     var fanGlow: Int get() = int("fanGlow", 0); set(v) = put("fanGlow", v)
+    /** Top strip (suggestions, 🎙): its height, the 🎙's width there, and which end the 🎙 sits at (raven575 03:20 UTC 12-19). */
+    var stripHeightDp: Int get() = int("stripHeightDp", 30); set(v) = put("stripHeightDp", v)
+    var stripMicWidthDp: Int get() = int("stripMicWidthDp", 64); set(v) = put("stripMicWidthDp", v)
+    var stripMicLeft: Boolean get() = sp.getBoolean("stripMicLeft", false); set(v) = sp.edit().putBoolean("stripMicLeft", v).apply()
+    /**
+     * The fan's rings (choices per ring, distance out, depth, angles), set in the layout editor (raven575 00:47 UTC
+     * 12-19). Each key can have its own ("fanShape.key.<label>"); otherwise every key uses "fanShape".
+     */
+    fun fanShape(key: String? = null): com.herdofhelpers.helperboard.core.CompassRing.FanShape =
+        com.herdofhelpers.helperboard.core.CompassRing.FanShape.decode(
+            key?.let { sp.getString("fanShape.key.$it", null) } ?: sp.getString("fanShape", null))
+    fun hasOwnFan(key: String) = sp.contains("fanShape.key.$key")
+    fun setFanShape(key: String?, shape: com.herdofhelpers.helperboard.core.CompassRing.FanShape?) {
+        val k = if (key == null) "fanShape" else "fanShape.key.$key"
+        sp.edit().apply { if (shape == null) remove(k) else putString(k, shape.encode()) }.apply()
+    }
     var holdCompass: Boolean
         get() = sp.getBoolean("holdCompass", true)
         set(v) = sp.edit().putBoolean("holdCompass", v).apply()
@@ -429,6 +455,30 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putString(labKey(), v).apply()
     /** Puts the same Lab code on both screen sizes. */
     fun setLabLayoutEverywhere(v: String) = sp.edit().putString("labLayout.small_screen", v).putString("labLayout.big_screen", v).apply()
+    /** The own (Lab) layout of the small or big screen, "" = none: the picked style is used. */
+    fun labFor(big: Boolean): String = sp.getString("labLayout." + (if (big) "big_screen" else "small_screen"), "")!!
+    fun setLabFor(big: Boolean, v: String) = sp.edit().putString("labLayout." + (if (big) "big_screen" else "small_screen"), v).apply()
+    /**
+     * Every design saved in the layout editor, newest first, never replaced (raven575 19:58 UTC 12-18: a design was
+     * lost when the one saved layout per screen was replaced). Key "myDesign.<time>.<small|big>" = the layout file text.
+     * Settings exports carry them, since they are ordinary settings.
+     */
+    data class MyDesign(val key: String, val at: Long, val big: Boolean, val code: String)
+    fun myDesigns(): List<MyDesign> = sp.all.mapNotNull { (k, v) ->
+        if (!k.startsWith("myDesign.")) return@mapNotNull null
+        val parts = k.split('.')
+        val at = parts.getOrNull(1)?.toLongOrNull() ?: return@mapNotNull null
+        MyDesign(k, at, parts.getOrNull(2) == "big", v as? String ?: return@mapNotNull null)
+    }.sortedByDescending { it.at }
+    /** Keeps [code] in the list (unless the newest one for that screen is the same) and returns its key. */
+    fun addMyDesign(big: Boolean, code: String): String {
+        myDesigns().firstOrNull { it.big == big }?.takeIf { it.code.trim() == code.trim() }?.let { return it.key }
+        val key = "myDesign.${System.currentTimeMillis()}." + if (big) "big" else "small"
+        sp.edit().putString(key, code).commit()
+        return key
+    }
+    fun removeMyDesign(key: String) { if (key.startsWith("myDesign.")) sp.edit().remove(key).apply() }
+
     private fun labKey() = "labLayout." + screenName.substringBefore(",").replace(" ", "_")
 
     val themePhoto: File get() = File(app.filesDir, "theme-photo")

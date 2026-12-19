@@ -1,5 +1,8 @@
 package com.herdofhelpers.helperboard
 
+import com.herdofhelpers.helperboard.core.TimeFormat
+import com.herdofhelpers.helperboard.core.TimeStyle
+
 import android.Manifest
 import android.app.Activity
 import android.content.ClipData
@@ -127,6 +130,11 @@ class VaultActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        // The emulator test opens the layout editor this way (it isn't reachable from outside the app).
+        if (intent.getBooleanExtra(EXTRA_EDITOR, false)) {
+            intent.removeExtra(EXTRA_EDITOR)
+            startActivity(android.content.Intent(this, LayoutEditorActivity::class.java))
+        }
         watchTakes()
         takes.applyRetention(prefs)
         if (intent.hasExtra(EXTRA_OPEN)) savedScroll = null  // a link to a part wins over the old spot
@@ -236,6 +244,7 @@ class VaultActivity : Activity() {
         layoutSection()
         keyboardSection()
         typingSection()
+        timeDateSection()
         dictionarySection()
         fanSection()
         themeSection()
@@ -245,6 +254,7 @@ class VaultActivity : Activity() {
         takesBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         nextColumn().addView(takesBox)
         refreshTakes()
+        voiceStorageSection()
         privacySection()
         testSection()
         crashHistorySection()
@@ -381,10 +391,16 @@ class VaultActivity : Activity() {
         page.addView(tabs)
         if (!big && !side) choice("I type with my: the hold fan opens away from that thumb", listOf("Right thumb" to 1, "Left thumb" to 2, "Either (guess by side)" to 0),
             prefs.thumbHand) { prefs.thumbHand = it }
+        toggle("Extra top row: @  .com  caps  pad (off by default, more room for letters)", prefs.topRow) { prefs.topRow = it; build() }
         val own = !side || prefs.sidewaysOwn(big)
         if (side) toggle("Use a different layout when sideways", prefs.sidewaysOwn(big)) { prefs.setSidewaysOwn(big, it); build() }
         if (!own) { text("Sideways uses the ${name(big, false).lowercase()} layout: ${prefs.styleFor(big, false).label}. One thumb needs its own pick."); return }
         val picked = prefs.styleFor(big, side, own = false)
+        // An own (Lab) layout wins over the picked style on its screen size, so say so and let a tap on any card switch
+        // (raven575 17:47 UTC 12-17: picking a style "doesn't change at all" while a saved layout was on).
+        val ownCode = prefs.labFor(big)
+        val ownLab = ownCode.takeIf { it.isNotBlank() }?.let { com.herdofhelpers.helperboard.core.LabLayout.parse(it).getOrNull() }
+        if (ownLab != null) text("Your own layout \"${ownLab.name}\" is on for the ${if (big) "big" else "small"} screen. Tap any layout below to use that one instead.")
         // Every layout as a picture; tap one to use it on this screen. Wide-only Split says so on small screens.
         val grid = FlowRow(this)
         val cardW = ((resources.displayMetrics.widthPixels / resources.displayMetrics.density - 48) / 2).toInt().coerceIn(140, 220)
@@ -392,24 +408,62 @@ class VaultActivity : Activity() {
         for (st in styles) {
             val card = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL; setPadding(dp(3), dp(3), dp(3), dp(3))
-                contentDescription = "${st.label} layout" + if (st == picked) ", picked" else ""
-                setOnClickListener { prefs.setStyleFor(big, side, st); build() }
+                contentDescription = "${st.label} layout" + if (st == picked && ownLab == null) ", picked" else ""
+                setOnClickListener { prefs.setStyleFor(big, side, st); prefs.setLabFor(big, ""); build() }
             }
-            card.addView(LayoutPicture(this, pal, prefs).apply { style = st; sideways = side; wide = big || side; this.picked = st == picked
+            card.addView(LayoutPicture(this, pal, prefs).apply { style = st; sideways = side; wide = big || side; this.picked = st == picked && ownLab == null
                 isClickable = false; isFocusable = false })
             val wideOnly = st == com.herdofhelpers.helperboard.core.LayoutStyle.SPLIT && !big && !side
             card.addView(TextView(this).apply {
-                text = (if (st == picked) "✓ " else "") + st.label + if (wideOnly) " (wide screens; Compact here)" else ""
-                textSize = 13f; setTextColor(if (st == picked) pal.accentText() else pal.text); gravity = Gravity.CENTER
+                text = (if (st == picked && ownLab == null) "✓ " else "") + st.label + if (wideOnly) " (wide screens; Compact here)" else ""
+                textSize = 13f; setTextColor(if (st == picked && ownLab == null) pal.accentText() else pal.text); gravity = Gravity.CENTER
+            })
+            grid.addView(card, ViewGroup.LayoutParams(dp(cardW), ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+        // Designs saved in the layout editor (raven575 19:58 UTC 12-18), newest first; a tap uses one on this screen.
+        for (dsg in prefs.myDesigns()) {
+            val lab = com.herdofhelpers.helperboard.core.LabLayout.parse(dsg.code).getOrNull() ?: continue
+            val on = ownCode.trim() == dsg.code.trim()
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL; setPadding(dp(3), dp(3), dp(3), dp(3))
+                contentDescription = "My design ${lab.name}" + if (on) ", picked" else ""
+                setOnClickListener { prefs.setLabFor(big, dsg.code); build() }
+            }
+            card.addView(LayoutPicture(this, pal, prefs).apply { style = lab.style ?: picked; labRows = lab.rows; sideways = side
+                wide = big || side; this.picked = on; isClickable = false; isFocusable = false })
+            card.addView(TextView(this).apply {
+                text = (if (on) "✓ " else "") + "🗂️ " + lab.name + " · " + java.text.SimpleDateFormat("MMM d, h:mm a", java.util.Locale.getDefault()).format(java.util.Date(dsg.at))
+                textSize = 13f; setTextColor(if (on) pal.accentText() else pal.text); gravity = Gravity.CENTER
+            })
+            grid.addView(card, ViewGroup.LayoutParams(dp(cardW), ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+        // raven575's own designs, built in so they're one tap away (raven575 18:19 UTC 12-17). Each is the layout file
+        // from their 12-17 settings export, made for that screen size; either works on either screen.
+        for ((label, file) in DESIGNS) {
+            val code = runCatching { assets.open(file).bufferedReader().use { it.readText() } }.getOrNull() ?: continue
+            val lab = com.herdofhelpers.helperboard.core.LabLayout.parse(code).getOrNull() ?: continue
+            val on = ownCode.trim() == code.trim()
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL; setPadding(dp(3), dp(3), dp(3), dp(3))
+                contentDescription = "$label layout" + if (on) ", picked" else ""
+                setOnClickListener { prefs.setLabFor(big, code); build() }
+            }
+            card.addView(LayoutPicture(this, pal, prefs).apply { style = lab.style ?: picked; labRows = lab.rows; sideways = side
+                wide = big || side; this.picked = on; isClickable = false; isFocusable = false })
+            card.addView(TextView(this).apply {
+                text = (if (on) "✓ " else "") + "⭐ " + label
+                textSize = 13f; setTextColor(if (on) pal.accentText() else pal.text); gravity = Gravity.CENTER
             })
             grid.addView(card, ViewGroup.LayoutParams(dp(cardW), ViewGroup.LayoutParams.WRAP_CONTENT))
         }
         page.addView(grid)
-        // Room for layouts on the way (Creative's Layer Wings, HQ-0513).
-        text("More layouts coming: Layer Wings (hold a key beside space for a number pad or arrows).")
+        // The full-window layout editor (raven575 17:34 UTC 12-18): starts from this screen's own layout, or v73.
+        button("✏️ Open the layout editor (full window): move, size, lock and shape keys") {
+            startActivity(android.content.Intent(this, LayoutEditorActivity::class.java))
+        }
         // The picked layout, big, with its own dials; it redraws as each dial turns.
-        page.addView(TextView(this).apply { text = "${picked.label}, live preview:"; textSize = 14f; setTextColor(pal.muted); setPadding(0, dp(8), 0, dp(2)) })
-        val big1 = LayoutPicture(this, pal, prefs).apply { style = picked; sideways = side; wide = big || side }
+        page.addView(TextView(this).apply { text = "${ownLab?.name ?: picked.label}, live preview:"; textSize = 14f; setTextColor(pal.muted); setPadding(0, dp(8), 0, dp(2)) })
+        val big1 = LayoutPicture(this, pal, prefs).apply { style = ownLab?.style ?: picked; labRows = ownLab?.rows; sideways = side; wide = big || side }
         page.addView(big1, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         when {
             picked.isThumb && side -> {
@@ -455,7 +509,7 @@ class VaultActivity : Activity() {
         val live = all.filter { it.trashedAtMs == null }
         val trash = all.filter { it.trashedAtMs != null }
         val mb = takes.totalBytes() / 1_048_576
-        section("🎙 Voice takes and storage", "${live.size} takes · ${trash.size} in Trash · $mb MB")
+        section("🎙 Voice takes", "${live.size} takes · ${trash.size} in Trash")
         text("Every take is saved as audio first. Keep it forever, toss it, or Re-listen to make the text again.")
         if (live.isEmpty()) text("No takes yet. Tap 🎙 on the keyboard and talk.")
         for (t in live) takeCard(t, inTrash = false)
@@ -463,6 +517,16 @@ class VaultActivity : Activity() {
             text("🗑 Trash (${trash.size}), emptied after ${prefs.trashDays} days")
             for (t in trash) takeCard(t, inTrash = true)
         }
+        text("How long takes are kept, and the voice options, are in 🎙 Voice storage and settings.")
+    }
+
+    /**
+     * Voice storage and the voice options, apart from the takes list (raven575 00:44 UTC 12-19: "separate voice takes
+     * and voice storage into two separate areas"). The takes list redraws by itself as takes come in; this part doesn't.
+     */
+    private fun voiceStorageSection() {
+        val mb = takes.totalBytes() / 1_048_576
+        section(VOICE_SETTINGS, "$mb MB used · Trash after ${prefs.keepDays} days")
         // Days and limits as chips: a slider made round numbers hard to pick (CRTV-0119).
         text("Untouched takes move to Trash, then Trash empties. Kept takes are never removed. Using $mb MB.")
         fun withNow(list: List<Int>, now: Int) = (list + now).distinct().sorted()
@@ -632,6 +696,7 @@ class VaultActivity : Activity() {
         val kx = keys.left + keys.width * (if (prefs.thumbHand == 1) 0.6f else 0.15f); val ky = keys.top + unit * 2.5f
         ring.look = CompassView.Look(prefs.fanDim / 100f, prefs.fanGrowMs.toLong(), prefs.fanTraceMs.toLong(), prefs.fanRestPct / 100f, prefs.fanGlow)
         val textPx = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, prefs.fanTextSp.toFloat(), resources.displayMetrics)
+        ring.shape = prefs.fanShape("s")
         ring.show(listOf("ß", "S", "ś", "š", "ş"), unit, kx, ky, KeyLook.palette(this, prefs),
             mapOf(0 to dp(prefs.fanDefaultPushDp).toFloat(), 1 to dp(prefs.fanCapitalPushDp).toFloat()), textPx, hand = prefs.thumbHand)
     }
@@ -655,6 +720,31 @@ class VaultActivity : Activity() {
         text("Autocorrect never touches dictation, passwords, or web and email addresses. Word lists: wordfreq by Robyn Speer, CC BY-SA 4.0, " +
             "built from Google Books Ngrams, Wikipedia, ParaCrawl, the Leeds Internet Corpus, OpenSubtitles (opensubtitles.org) " +
             "and the SUBTLEX word lists by Marc Brysbaert et al. (SUBTLEX is freely available data). Full notice: WORDS-NOTICE.txt in the app.")
+    }
+
+    /** Spoken times and dates, written your way (raven575 18:21 UTC 12-17). The sample line shows each change at once. */
+    private fun timeDateSection() {
+        val st = prefs.timeStyle
+        val sample = "Moved to tomorrow at 9.05 a.m. Lunch at 12:30 p.m. on 12/18/2026."
+        section("🕐 Time and date", TimeFormat.apply("9:05 a.m., 12/18/2026", st))
+        text("For voice typing. Example of what you say and what gets typed:")
+        page.addView(TextView(this).apply { text = TimeFormat.apply(sample, st); textSize = 17f; setTextColor(pal.accentText())
+            setPadding(0, dp(4), 0, dp(6)) })
+        fun set(n: TimeStyle) { prefs.timeStyle = n }
+        choice("Clock", listOf("12 hour (9:05 AM)" to 12, "24 hour (21:05)" to 24, "Military (2105)" to 0), st.clock) { set(st.copy(clock = it)) }
+        if (st.clock != 0) {
+            choice("Between hours and minutes", listOf("Colon  9:05" to ":", "Dot  9.05" to "."), st.sep) { set(st.copy(sep = it)) }
+            choice("Leading zero", listOf("9:05" to false, "09:05" to true), st.lead) { set(st.copy(lead = it)) }
+        }
+        if (st.clock == 12) {
+            choice("AM and PM", TimeStyle.AMPM.map { "$it / ${TimeStyle.pmOf(it)}" to it }, st.ampm) { set(st.copy(ampm = it)) }
+            choice("Space before AM/PM", listOf("9:05 AM" to true, "9:05AM" to false), st.ampmSpace) { set(st.copy(ampmSpace = it)) }
+        }
+        choice("Dates written in numbers", listOf("As spoken" to "", "Month Day Year" to "MDY", "Day Month Year" to "DMY", "Year Month Day" to "YMD"),
+            st.dateOrder) { set(st.copy(dateOrder = it)) }
+        if (st.dateOrder.isNotEmpty())
+            choice("Between date parts", listOf("12/18/2026" to "/", "12-18-2026" to "-", "12.18.2026" to "."), st.dateSep) { set(st.copy(dateSep = it)) }
+        button("↺ Reset time and date") { set(TimeStyle()); build() }
     }
 
     private fun soundSection() {
@@ -1720,6 +1810,14 @@ class VaultActivity : Activity() {
     private fun HerdPalette.accentText(): Int = if (HerdTheme.contrast(accent, bg) >= 4.5) accent else text
 
     companion object {
+        /** Built-in own designs (assets/designs): label to file. */
+        val DESIGNS = listOf(
+            "Wings (small screen)" to "designs/wings-small.hblayout.json",
+            "Wings (big screen)" to "designs/wings-big.hblayout.json",
+            "Arc reorg v73 (small screen)" to "designs/arc-reorg-v73-small.hblayout.json",
+            "Arc reorg v73 (big screen)" to "designs/arc-reorg-v73-big.hblayout.json",
+            "Arc Wings v1" to "designs/arc-wings-v1.hblayout.json",
+        )
         private const val SET_UP = "1. Set up"
         private const val PANE = "pane"
         private const val LAST_EXPORT = "lastExport"
@@ -1753,7 +1851,10 @@ class VaultActivity : Activity() {
         const val EXTRA_TEACH = "teach"
         /** Opens this page on one card, by its heading without the "(…)" part, e.g. [TAKE_VAULT]. */
         const val EXTRA_OPEN = "open"
-        const val TAKE_VAULT = "🎙 Voice takes and storage"
+        const val EXTRA_EDITOR = "editor"
+        const val TAKE_VAULT = "🎙 Voice takes"
+        /** The music, mic and storage choices (hold 🎙 ⚙ opens here). */
+        const val VOICE_SETTINGS = "🎙 Voice storage and settings"
         const val EXTRA_ROBOT_GAP = "robotGapMs"
     }
 }
