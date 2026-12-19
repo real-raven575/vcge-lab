@@ -1,6 +1,8 @@
 # 🔔 Ring a team's doorbell: posts a COMMENT review on that team's bell PR,
 # which wakes the team's 🔔 Doorbell thread. Run it from the Actions tab.
 # It can only post reviews; it never merges, closes or changes code.
+# PILOT (12-19): for 🐘 vCGE it also fires the vCGE poke button's API trigger,
+# if raven575 saved the secrets VCGE_FIRE_URL and VCGE_FIRE_TOKEN. No secrets = skipped.
 name: Ring a bell
 on:
   workflow_dispatch:
@@ -45,3 +47,21 @@ jobs:
           note="$(printf '%s' "$NOTE" | tr -d '\r' | head -c 200)"
           id="$(gh api -X POST "repos/${GITHUB_REPOSITORY}/pulls/${pr}/reviews" -f event=COMMENT -f body="🔔 Ring from raven575 (Actions): ${note:-check the Mailbox}" --jq .id)"
           echo "Rang bell #${pr} at $(date -u '+%Y-%m-%d %H:%M:%S UTC'), review ${id}" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Wake by API (vCGE pilot)
+        if: startsWith(inputs.team, '🐘 vCGE')
+        env:
+          FIRE_URL: ${{ secrets.VCGE_FIRE_URL }}
+          FIRE_TOKEN: ${{ secrets.VCGE_FIRE_TOKEN }}
+          NOTE: ${{ inputs.note }}
+        run: |
+          set -euo pipefail
+          if [ -z "${FIRE_URL:-}" ] || [ -z "${FIRE_TOKEN:-}" ]; then echo "No vCGE fire secrets yet; skipped" | tee -a "$GITHUB_STEP_SUMMARY"; exit 0; fi
+          case "$FIRE_URL" in https://api.anthropic.com/v1/claude_code/routines/trig_*/fire) ;; *) echo "VCGE_FIRE_URL is not a fire URL"; exit 1;; esac
+          note="$(printf '%s' "$NOTE" | tr -d '\r"\\' | head -c 200)"
+          code="$(curl -sS -o /tmp/fire.json -w '%{http_code}' -X POST "$FIRE_URL" \
+            -H "Authorization: Bearer $FIRE_TOKEN" \
+            -H "anthropic-version: 2026-10-21" \
+            -H "Content-Type: application/json" \
+            -d "{\"text\": \"Ring from raven575 (Actions): ${note:-check the Mailbox}\"}")"
+          if [ "$code" != "200" ]; then echo "Fire failed: HTTP $code" | tee -a "$GITHUB_STEP_SUMMARY"; exit 1; fi
+          echo "Fired vCGE poke button at $(date -u '+%Y-%m-%d %H:%M:%S UTC'), session $(jq -r .claude_code_session_id /tmp/fire.json)" | tee -a "$GITHUB_STEP_SUMMARY"
