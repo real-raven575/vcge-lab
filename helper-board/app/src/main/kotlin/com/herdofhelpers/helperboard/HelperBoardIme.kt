@@ -2097,7 +2097,8 @@ class HelperBoardIme : InputMethodService() {
         // Menus of words (hold 🎙: "⏸ pause", "🎵 keep", "auto"...) open as a straight list: in the fan their labels
         // piled on top of each other in the corner (raven575 shot 00:45 UTC 12-19). Letters and marks keep the fan.
         val wordy = options0.any { it.codePointCount(0, it.length) > 4 }
-        if (prefs.holdCompass && !wordy && options0.size >= 2 && com.herdofhelpers.helperboard.core.CompassRing.fits(options0.size)) {
+        val keyLabel = (key as? TextView)?.text?.toString().orEmpty()
+        if (prefs.holdCompass && !wordy && options0.size >= 2 && com.herdofhelpers.helperboard.core.CompassRing.fits(options0.size, prefs.fanShape(keyLabel.lowercase()))) {
             showCompass(key, options0, p); return
         }
         val options = if (k[0] - f[0] + key.width / 2 > frameW / 2) com.herdofhelpers.helperboard.core.Alternates.mirrorPairs(options0) else options0
@@ -2263,6 +2264,7 @@ class HelperBoardIme : InputMethodService() {
             // Choices a few points bigger than the keys' letters (keys use 20 sp). All adjustable in Settings > 🪭 Fan.
             val textPx = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, prefs.fanTextSp.toFloat(), resources.displayMetrics)
             ring.look = CompassView.Look(prefs.fanDim / 100f, prefs.fanGrowMs.toLong(), prefs.fanTraceMs.toLong(), prefs.fanRestPct / 100f, prefs.fanGlow)
+            ring.shape = prefs.fanShape(label.lowercase()); ring.markRing = null
             // Small screen held upright = usually one thumb: use the hand set in Settings (Auto guesses by side).
             val hand = if (!prefs.screenName.startsWith("big") && !prefs.sideways) prefs.thumbHand else 0
             ring.show(options, key.height.toFloat(), fx - loc[0], fy - loc[1], p, pushes, textPx, fitH, hand)

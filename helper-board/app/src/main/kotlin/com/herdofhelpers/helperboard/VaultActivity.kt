@@ -696,6 +696,7 @@ class VaultActivity : Activity() {
         val kx = keys.left + keys.width * (if (prefs.thumbHand == 1) 0.6f else 0.15f); val ky = keys.top + unit * 2.5f
         ring.look = CompassView.Look(prefs.fanDim / 100f, prefs.fanGrowMs.toLong(), prefs.fanTraceMs.toLong(), prefs.fanRestPct / 100f, prefs.fanGlow)
         val textPx = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, prefs.fanTextSp.toFloat(), resources.displayMetrics)
+        ring.shape = prefs.fanShape("s")
         ring.show(listOf("ß", "S", "ś", "š", "ş"), unit, kx, ky, KeyLook.palette(this, prefs),
             mapOf(0 to dp(prefs.fanDefaultPushDp).toFloat(), 1 to dp(prefs.fanCapitalPushDp).toFloat()), textPx, hand = prefs.thumbHand)
     }

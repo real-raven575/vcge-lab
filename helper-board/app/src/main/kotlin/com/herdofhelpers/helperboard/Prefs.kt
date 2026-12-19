@@ -256,6 +256,18 @@ class Prefs(context: Context) {
     var fanRestPct: Int get() = int("fanRestPct", 28); set(v) = put("fanRestPct", v)
     /** Highlight colour: 0 = amber (dark) / theme (light), 1 cyan, 2 pink, 3 theme accent. */
     var fanGlow: Int get() = int("fanGlow", 0); set(v) = put("fanGlow", v)
+    /**
+     * The fan's rings (choices per ring, distance out, depth, angles), set in the layout editor (raven575 00:47 UTC
+     * 12-19). Each key can have its own ("fanShape.key.<label>"); otherwise every key uses "fanShape".
+     */
+    fun fanShape(key: String? = null): com.herdofhelpers.helperboard.core.CompassRing.FanShape =
+        com.herdofhelpers.helperboard.core.CompassRing.FanShape.decode(
+            key?.let { sp.getString("fanShape.key.$it", null) } ?: sp.getString("fanShape", null))
+    fun hasOwnFan(key: String) = sp.contains("fanShape.key.$key")
+    fun setFanShape(key: String?, shape: com.herdofhelpers.helperboard.core.CompassRing.FanShape?) {
+        val k = if (key == null) "fanShape" else "fanShape.key.$key"
+        sp.edit().apply { if (shape == null) remove(k) else putString(k, shape.encode()) }.apply()
+    }
     var holdCompass: Boolean
         get() = sp.getBoolean("holdCompass", true)
         set(v) = sp.edit().putBoolean("holdCompass", v).apply()

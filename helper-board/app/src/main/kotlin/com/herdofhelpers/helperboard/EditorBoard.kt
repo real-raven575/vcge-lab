@@ -86,6 +86,14 @@ class EditorBoard(context: Context, private val pal: HerdPalette, private val ho
         setMeasuredDimension(width, (maxOf(rowsDp.toFloat(), reach) * d + 2 * pad + arcDp * d).toInt())
     }
 
+    /** Where key (r, i) sits on this view (its middle, Arc's rise counted) and its height in px, for the fan picture. */
+    fun keySpot(r: Int, i: Int): Triple<Float, Float, Float>? {
+        val l = lay ?: return null
+        val b = LayoutEdit.boxes(l).firstOrNull { it.row == r && it.index == i } ?: return null
+        val u = unit(l); val rc = rect(b, u)
+        return Triple(rc.centerX(), rc.centerY() + arcOf(l, b, u).first, (l.heightsDp.getOrNull(r) ?: 48) * d)
+    }
+
     private fun rect(b: LayoutEdit.Box, u: Float) =
         RectF(gutter + b.x * u, top0 + b.y * d, gutter + (b.x + b.w) * u, top0 + (b.y + b.h) * d)
 

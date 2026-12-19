@@ -49,6 +49,10 @@ class CompassView(context: Context) : View(context) {
     /** The adjustable look (Settings > 🪭 Fan). */
     data class Look(val dim: Float = 0.42f, val growMs: Long = 850, val traceMs: Long = 560, val rest: Float = 0.28f, val glow: Int = 0)
     var look = Look()
+    /** The fan's rings: how many choices each, how far out, angles (layout editor, raven575 12-19). */
+    var shape = CompassRing.FanShape.DEFAULT
+    /** Layout editor: this ring gets a thick outline (the one being changed). */
+    var markRing: Int? = null
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeJoin = Paint.Join.ROUND; strokeCap = Paint.Cap.ROUND }
@@ -70,8 +74,8 @@ class CompassView(context: Context) : View(context) {
         // Highlight = a light complement of the keyboard: warm amber on dark keyboards (Creative's default).
         glow = when (look.glow) { 1 -> 0xFF5FE8FF.toInt(); 2 -> 0xFFFF6AD5.toInt(); 3 -> p.accent; else -> if (p.dark) 0xFFFFC85A.toInt() else p.accent }
         val extra = (pushes.values.maxOrNull() ?: 0f) / unit
-        scale = CompassRing.scaleToFit(options.size, width / unit - extra, fitH / unit - extra)
-        val (x, y) = CompassRing.centre(anchorX / unit, anchorY / unit, CompassRing.outer(options.size) * scale + extra + 0.08f, width / unit, fitH / unit)
+        scale = CompassRing.scaleToFit(options.size, width / unit - extra, fitH / unit - extra, shape)
+        val (x, y) = CompassRing.centre(anchorX / unit, anchorY / unit, CompassRing.outer(options.size, shape) * scale + extra + 0.08f, width / unit, fitH / unit)
         cx = x * unit; cy = y * unit
         shownAt = SystemClock.uptimeMillis()
         visibility = VISIBLE; invalidate()
@@ -86,18 +90,24 @@ class CompassView(context: Context) : View(context) {
     }
 
     /** The choice the finger points at, measured from where the ring opened. */
-    fun pickAt(x: Float, y: Float): Int? = CompassRing.pick(options.size, (x - anchorX) / unit, (y - anchorY) / unit, scale, rightThumb = rightThumb)
+    fun pickAt(x: Float, y: Float): Int? = CompassRing.pick(options.size, (x - anchorX) / unit, (y - anchorY) / unit, scale, rightThumb = rightThumb, shape = shape)
 
-    private class Slot(val index: Int, val ring: Int, val angle: Float, val r0: Float, val r1: Float)
+    /** Layout editor: true when (x, y) is on the open fan (inside its outer edge). */
+    fun onFan(x: Float, y: Float) = options.isNotEmpty() &&
+        kotlin.math.hypot(x - cx, y - cy) <= CompassRing.outer(options.size, shape) * scale * unit + (pushes.values.maxOrNull() ?: 0f)
+    /** Layout editor: which ring a tap at (x, y) is on. */
+    fun ringAt(x: Float, y: Float): Int = CompassRing.ringAt(options.size, kotlin.math.hypot(x - cx, y - cy) / unit, scale, shape)
+
+    private class Slot(val index: Int, val ring: Int, val angle: Float, val r0: Float, val r1: Float, val half: Float)
 
     override fun onDraw(c: Canvas) {
         val p = palette ?: return
         if (options.isEmpty()) return
         val now = SystemClock.uptimeMillis()
-        val rings = CompassRing.rings(options.size)
-        val slots = CompassRing.slots(options.size, rightThumb).map { s ->
+        val rings = CompassRing.rings(options.size, shape)
+        val slots = CompassRing.slots(options.size, rightThumb, shape).map { s ->
             val r = rings[s.ring]; val push = pushes[s.index] ?: 0f
-            Slot(s.index, s.ring, s.angle.toFloat(), r.inner * scale * unit + push, r.outer * scale * unit + push)
+            Slot(s.index, s.ring, s.angle.toFloat(), r.inner * scale * unit + push, r.outer * scale * unit + push, s.half)
         }
         var busy = lit != null  // the picked slot breathes for as long as it is picked
         val stroke = unit * 0.035f
@@ -128,10 +138,10 @@ class CompassView(context: Context) : View(context) {
             // Lead line from the thumb: straight out for the first ring; for outer rings along the gap between the
             // inner slots, so no line ever runs under a letter (dimmer at rest).
             lead.reset()
-            val leadAngle = if (s.ring == 0) s.angle else s.angle + CompassRing.SPACING / 2
+            val leadAngle = if (s.ring == 0) s.angle else s.angle + s.half + 1.5f
             val start = CompassRing.DEAD_ZONE * scale * unit
             lead.moveTo(px(start, leadAngle), py(start, leadAngle)); lead.lineTo(px(s.r0, leadAngle), py(s.r0, leadAngle))
-            if (s.ring > 0) lead.arcTo(innerBox.apply { set(cx - s.r0, cy - s.r0, cx + s.r0, cy + s.r0) }, -leadAngle, CompassRing.SPACING / 2)
+            if (s.ring > 0) lead.arcTo(innerBox.apply { set(cx - s.r0, cy - s.r0, cx + s.r0, cy + s.r0) }, -leadAngle, s.half + 1.5f)
             measure.setPath(lead, false); val leadLen = measure.length
             measure.setPath(frame, true); val frameLen = measure.length
             val done = t * (leadLen + frameLen)
@@ -146,7 +156,7 @@ class CompassView(context: Context) : View(context) {
             if (done > leadLen) segment(c, frame, done - leadLen, closed = true)
             if (t >= 1f) {
                 dot.color = glow; dot.alpha = line.alpha
-                for (a in listOf(s.angle - HALF, s.angle + HALF)) for (r in listOf(s.r0, s.r1)) c.drawCircle(px(r, a), py(r, a), stroke * 1.4f, dot)
+                for (a in listOf(s.angle - s.half, s.angle + s.half)) for (r in listOf(s.r0, s.r1)) c.drawCircle(px(r, a), py(r, a), stroke * 1.4f, dot)
             }
             // The racing point of light at the head of the line.
             if (t in 0.001f..0.999f) {
@@ -164,6 +174,10 @@ class CompassView(context: Context) : View(context) {
             label.setShadowLayer(unit * 0.08f, 0f, 0f, Color.BLACK)
             c.drawText(text, px(mid, s.angle), py(mid, s.angle) + label.textSize * 0.35f, label)
         }
+        markRing?.let { m ->
+            line.color = Color.WHITE; line.alpha = 255; line.strokeWidth = stroke * 3f
+            for (s in slots) if (s.ring == m) { wedge(s, frame); c.drawPath(frame, line) }
+        }
         // The dead zone round the finger: lifting inside it cancels.
         line.color = glow; line.alpha = 90; line.strokeWidth = stroke
         c.drawCircle(anchorX, anchorY, CompassRing.DEAD_ZONE * scale * unit, line)
@@ -179,14 +193,14 @@ class CompassView(context: Context) : View(context) {
 
     /** A slot's outline, starting at the middle of its inner edge (where the lead line arrives). */
     private fun wedge(s: Slot, into: Path) {
-        val a0 = -(s.angle - HALF); val a1 = -(s.angle + HALF)  // canvas angles run clockwise from 3 o'clock
+        val a0 = -(s.angle - s.half); val a1 = -(s.angle + s.half)  // canvas angles run clockwise from 3 o'clock
         outerBox.set(cx - s.r1, cy - s.r1, cx + s.r1, cy + s.r1); innerBox.set(cx - s.r0, cy - s.r0, cx + s.r0, cy + s.r0)
         into.reset()
         into.moveTo(px(s.r0, s.angle), py(s.r0, s.angle))
         into.arcTo(innerBox, -s.angle, a1 + s.angle)
-        into.lineTo(px(s.r1, s.angle + HALF), py(s.r1, s.angle + HALF))
+        into.lineTo(px(s.r1, s.angle + s.half), py(s.r1, s.angle + s.half))
         into.arcTo(outerBox, a1, a0 - a1)
-        into.lineTo(px(s.r0, s.angle - HALF), py(s.r0, s.angle - HALF))
+        into.lineTo(px(s.r0, s.angle - s.half), py(s.r0, s.angle - s.half))
         into.arcTo(innerBox, a0, -s.angle - a0)
         into.close()
     }
@@ -203,8 +217,8 @@ class CompassView(context: Context) : View(context) {
         if (e.actionMasked == MotionEvent.ACTION_DOWN) {
             // Tap picks by place: which slice the tap landed in, measured from the ring's own centre.
             val dx = (e.x - cx) / unit; val dy = (e.y - cy) / unit
-            val far = kotlin.math.hypot(dx, dy) > CompassRing.outer(options.size) * scale + (pushes.values.maxOrNull() ?: 0f) / unit
-            tap(if (far) null else CompassRing.pick(options.size, dx, dy, scale, deadZone = CompassRing.INNER, rightThumb = rightThumb))
+            val far = kotlin.math.hypot(dx, dy) > CompassRing.outer(options.size, shape) * scale + (pushes.values.maxOrNull() ?: 0f) / unit
+            tap(if (far) null else CompassRing.pick(options.size, dx, dy, scale, deadZone = CompassRing.INNER, rightThumb = rightThumb, shape = shape))
         }
         return true
     }
