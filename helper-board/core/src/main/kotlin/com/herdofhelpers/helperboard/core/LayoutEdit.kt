@@ -136,6 +136,41 @@ object LayoutEdit {
         return lay.copy(rows = newRows, both = both, cuts = cuts)
     }
 
+    /**
+     * Adds [k] into row [r] at [at] (raven575 03:20 UTC 12-19: add keys in the editor). Locked keys stay where they
+     * are; the row's other keys make room. Null when the row is full (20 keys).
+     */
+    fun addKey(lay: LabLayout, r: Int, at: Int, k: Key): LabLayout? {
+        val row = lay.rows.getOrNull(r) ?: return null
+        if (row.size >= 20) return null
+        val bothKeys = lay.both.mapNotNull { (rr, i) -> lay.rows.getOrNull(rr)?.getOrNull(i) }
+        val starts = lockedStarts(row)
+        val next = row.toMutableList().apply { add(at.coerceIn(0, size), clean(k.copy(locked = false))) }
+        val rows = lay.rows.toMutableList().apply { this[r] = keepLocked(next, starts) }
+        return lay.copy(rows = rows, both = remapBoth(rows, bothKeys), cuts = lay.cuts.mapIndexed { i, c -> if (i == r) null else c })
+    }
+
+    /**
+     * Takes key (r, i) away. Null (and why) when it can't go: it is locked, the row's only key, or the layout's
+     * last ⌫, ⏎ or space bar.
+     */
+    fun removeKey(lay: LabLayout, r: Int, i: Int): Pair<LabLayout?, String?> {
+        val row = lay.rows.getOrNull(r) ?: return null to "No such key."
+        val k = row.getOrNull(i) ?: return null to "No such key."
+        if (k.locked) return null to "It is locked. Hold it 2 seconds to unlock it first."
+        if (row.size <= 1) return null to "It is the only key in its row."
+        val needed = mapOf(KeyKind.BACKSPACE to "⌫", KeyKind.ENTER to "⏎", KeyKind.SPACE to "space bar")
+        needed[k.kind]?.let { name -> if (lay.rows.flatten().count { it.kind == k.kind } <= 1) return null to "The keyboard needs its $name." }
+        val bothKeys = lay.both.mapNotNull { (rr, j) -> lay.rows.getOrNull(rr)?.getOrNull(j) }.filter { it !== k }
+        val starts = lockedStarts(row)
+        val rows = lay.rows.toMutableList().apply { this[r] = keepLocked(row.filterIndexed { j, _ -> j != i }, starts) }
+        return lay.copy(rows = rows, both = remapBoth(rows, bothKeys), cuts = lay.cuts.mapIndexed { j, c -> if (j == r) null else c }) to null
+    }
+
+    private fun remapBoth(rows: List<List<Key>>, keys: List<Key>) = keys.mapNotNull { b ->
+        rows.withIndex().firstNotNullOfOrNull { (r, row) -> row.indexOfFirst { it === b }.takeIf { it >= 0 }?.let { r to it } }
+    }.toSet()
+
     /** Each locked key in [row] (by identity) and where it starts, in letter widths. */
     private fun lockedStarts(row: List<Key>): List<Pair<Key, Float>> {
         var x = 0f

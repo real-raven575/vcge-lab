@@ -256,6 +256,10 @@ class Prefs(context: Context) {
     var fanRestPct: Int get() = int("fanRestPct", 28); set(v) = put("fanRestPct", v)
     /** Highlight colour: 0 = amber (dark) / theme (light), 1 cyan, 2 pink, 3 theme accent. */
     var fanGlow: Int get() = int("fanGlow", 0); set(v) = put("fanGlow", v)
+    /** Top strip (suggestions, 🎙): its height, the 🎙's width there, and which end the 🎙 sits at (raven575 03:20 UTC 12-19). */
+    var stripHeightDp: Int get() = int("stripHeightDp", 30); set(v) = put("stripHeightDp", v)
+    var stripMicWidthDp: Int get() = int("stripMicWidthDp", 64); set(v) = put("stripMicWidthDp", v)
+    var stripMicLeft: Boolean get() = sp.getBoolean("stripMicLeft", false); set(v) = sp.edit().putBoolean("stripMicLeft", v).apply()
     /**
      * The fan's rings (choices per ring, distance out, depth, angles), set in the layout editor (raven575 00:47 UTC
      * 12-19). Each key can have its own ("fanShape.key.<label>"); otherwise every key uses "fanShape".

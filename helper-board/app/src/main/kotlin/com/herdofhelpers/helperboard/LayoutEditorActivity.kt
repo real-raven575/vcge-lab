@@ -48,6 +48,8 @@ class LayoutEditorActivity : Activity(), EditorBoard.Host {
     private var fanRing = 0
     private lateinit var fanView: CompassView
     private lateinit var fanRoom: View
+    /** A picture of the top strip (suggestions + 🎙) at its set height, 🎙 size and side. */
+    private lateinit var strip: LinearLayout
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -77,6 +79,8 @@ class LayoutEditorActivity : Activity(), EditorBoard.Host {
         pickers = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(6), 0, dp(6), dp(4)) }
         outer.addView(pickers)
         board = EditorBoard(this, pal, this)
+        strip = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(6), dp(2), dp(6), dp(2)); setBackgroundColor(pal.sunk) }
+        outer.addView(strip)
         // The board, with room above it for the fan picture in fan mode, and the fan drawn over both.
         val boardFrame = android.widget.FrameLayout(this)
         val stack = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -225,6 +229,7 @@ class LayoutEditorActivity : Activity(), EditorBoard.Host {
 
     private fun show() {
         showPickers()
+        drawStrip()
         board.arcDp = if ((lay.style ?: prefs.layoutStyle) == LayoutStyle.ARC) lay.bendDp else 0
         board.lay = lay
         board.picked = picked
@@ -270,7 +275,37 @@ class LayoutEditorActivity : Activity(), EditorBoard.Host {
             .setNegativeButton("Cancel", null).show()
     }
 
+    private fun drawStrip() {
+        strip.removeAllViews()
+        val h = dp(prefs.stripHeightDp)
+        val words = TextView(this).apply { text = "suggestions · words · notes"; textSize = 13f; setTextColor(pal.muted); gravity = Gravity.CENTER_VERTICAL }
+        val micOnBoard = lay.rows.flatten().any { it.kind == com.herdofhelpers.helperboard.core.KeyKind.MIC }
+        val mic = TextView(this).apply {
+            text = "🎙"; textSize = 16f; gravity = Gravity.CENTER; setTextColor(pal.onAccent)
+            background = KeyLook.keyBackground(this@LayoutEditorActivity, pal.accent, 0)
+        }
+        val micLp = LinearLayout.LayoutParams(dp(prefs.stripMicWidthDp), h).apply { setMargins(dp(2), 0, dp(2), 0) }
+        strip.addView(words, LinearLayout.LayoutParams(0, h, 1f))
+        if (!micOnBoard) { if (prefs.stripMicLeft) strip.addView(mic, 0, micLp) else strip.addView(mic, micLp) }
+    }
+
+    private fun stripPanel() {
+        heading("Top strip (suggestions and 🎙)")
+        val micOnBoard = lay.rows.flatten().any { it.kind == com.herdofhelpers.helperboard.core.KeyKind.MIC }
+        note(if (micOnBoard) "This layout has a 🎙 key on the keyboard, so the strip has none. To have it in the strip again, remove that key." else
+            "The 🎙 sits in the strip. To put it on the keyboard instead, tap a key, then + Add a key, and pick 🎙 Mic for what it does.")
+        val g = DialGrid(this); panel.addView(g)
+        dial(g, "Strip height", 24f, 60f, 1f, prefs.stripHeightDp.toFloat(), "dp") { v -> prefs.stripHeightDp = Math.round(v); drawStrip() }
+        if (!micOnBoard) dial(g, "🎙 width", 40f, 140f, 1f, prefs.stripMicWidthDp.toFloat(), "dp") { v -> prefs.stripMicWidthDp = Math.round(v); drawStrip() }
+        if (!micOnBoard) panel.addView(FlowRow(this).apply {
+            addView(chip("🎙 at the left end", prefs.stripMicLeft) { prefs.stripMicLeft = true; show() })
+            addView(chip("🎙 at the right end", !prefs.stripMicLeft) { prefs.stripMicLeft = false; show() })
+        })
+        note("These are kept as you change them (not part of Save) and the keyboard uses them next time it opens.")
+    }
+
     private fun layoutPanel() {
+        stripPanel()
         heading("Whole keyboard")
         panel.addView(FlowRow(this).apply { addView(chip("✏️ Name: ${lay.name}") { rename() }) })
         note("Nothing picked. Tap a key or a row's ≡ to change it.")
@@ -334,6 +369,72 @@ class LayoutEditorActivity : Activity(), EditorBoard.Host {
                 change(LayoutEdit.editRow(lay, r) { it.copy(weight = w) }, "roweven$r", rebuild = true)
             })
             addView(chip("✕ No space between") { change(LayoutEdit.editRow(lay, r) { it.copy(gap = 0f) }, "rownogap$r", rebuild = true) })
+            addView(chip("+ Add a key at the end") { addKeyAt(r, lay.rows[r].size) })
+        })
+    }
+
+    // ---- Adding keys and what a key does (raven575 03:20 UTC 12-19) ----
+
+    private fun addKeyAt(r: Int, at: Int) {
+        val next = LayoutEdit.addKey(lay, r, at, Key("?", "?", 1f, com.herdofhelpers.helperboard.core.KeyKind.CHAR))
+            ?: return Unit.also { Toast.makeText(this, "That row is full (20 keys).", Toast.LENGTH_SHORT).show() }
+        picked = r to at.coerceAtMost(next.rows[r].lastIndex); fanFor = null
+        change(next, "add", rebuild = true)
+        Toast.makeText(this, "Added a ? key. Pick what it does below.", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun removeKeyAt(r: Int, i: Int) {
+        val (next, why) = LayoutEdit.removeKey(lay, r, i)
+        if (next == null) { Toast.makeText(this, why, Toast.LENGTH_LONG).show(); return }
+        picked = null; fanFor = null
+        change(next, "remove", rebuild = true)
+    }
+
+    /** Every thing a key can do, with the label it gets when picked. */
+    private val KINDS = listOf(
+        "Types text" to com.herdofhelpers.helperboard.core.KeyKind.CHAR, "🎙 Mic" to com.herdofhelpers.helperboard.core.KeyKind.MIC,
+        "⌫ Delete" to com.herdofhelpers.helperboard.core.KeyKind.BACKSPACE, "⏎ Enter" to com.herdofhelpers.helperboard.core.KeyKind.ENTER,
+        "space" to com.herdofhelpers.helperboard.core.KeyKind.SPACE, "⇧ Shift" to com.herdofhelpers.helperboard.core.KeyKind.SHIFT,
+        "⇪ Caps lock" to com.herdofhelpers.helperboard.core.KeyKind.CAPS_LOCK, "⇥ Tab" to com.herdofhelpers.helperboard.core.KeyKind.TAB,
+        "↶ Undo" to com.herdofhelpers.helperboard.core.KeyKind.UNDO, "↷ Redo" to com.herdofhelpers.helperboard.core.KeyKind.REDO,
+        "◀ Left" to com.herdofhelpers.helperboard.core.KeyKind.LEFT, "▶ Right" to com.herdofhelpers.helperboard.core.KeyKind.RIGHT,
+        "▲ Up" to com.herdofhelpers.helperboard.core.KeyKind.UP, "▼ Down" to com.herdofhelpers.helperboard.core.KeyKind.DOWN,
+        "123 Numbers" to com.herdofhelpers.helperboard.core.KeyKind.MODE_NUMBERS, "#+= Symbols" to com.herdofhelpers.helperboard.core.KeyKind.MODE_SYMBOLS,
+        "ABC Letters" to com.herdofhelpers.helperboard.core.KeyKind.MODE_ABC, "😀 Emoji" to com.herdofhelpers.helperboard.core.KeyKind.MODE_EMOJI,
+        "🎧 Takes" to com.herdofhelpers.helperboard.core.KeyKind.MODE_TAKES, "✦ List key" to com.herdofhelpers.helperboard.core.KeyKind.MULTI,
+        "⚙ Settings" to com.herdofhelpers.helperboard.core.KeyKind.SETTINGS,
+        "◆ Number wing" to com.herdofhelpers.helperboard.core.KeyKind.WING_NUM, "◇ Arrow wing" to com.herdofhelpers.helperboard.core.KeyKind.WING_NAV,
+    )
+
+    private fun ask(title: String, now: String, use: (String) -> Unit) {
+        val box = android.widget.EditText(this).apply { setText(now); setSelectAllOnFocus(true) }
+        AlertDialog.Builder(this).setTitle(title).setView(box)
+            .setPositiveButton("Use") { _, _ -> use(box.text.toString()) }
+            .setNegativeButton("Cancel", null).show()
+    }
+
+    private fun doesPanel(r: Int, i: Int) {
+        val k = lay.rows[r][i]
+        fun key(group: String, f: (Key) -> Key) = change(LayoutEdit.editKey(lay, r, i, f), "$group$r.$i", rebuild = true)
+        panel.addView(TextView(this).apply { text = "What it does"; textSize = 15f; setTextColor(pal.text); setPadding(0, dp(8), 0, 0) })
+        panel.addView(FlowRow(this).apply {
+            for ((n, kind) in KINDS) addView(chip(n, k.kind == kind) {
+                val label = if (kind == com.herdofhelpers.helperboard.core.KeyKind.CHAR) (k.output.takeIf { it.isNotBlank() && k.kind == kind } ?: "?") else n.substringBefore(' ')
+                key("kind") { it.copy(kind = kind, label = label, output = if (kind == com.herdofhelpers.helperboard.core.KeyKind.CHAR) label else it.output,
+                    items = if (kind == com.herdofhelpers.helperboard.core.KeyKind.MULTI) (it.items ?: listOf("@", ".com")) else it.items) }
+            })
+        })
+        panel.addView(FlowRow(this).apply {
+            addView(chip("✏️ Shows: ${k.label}") { ask("What the key shows (up to 12 letters)", k.label) { t -> t.take(12).takeIf { it.isNotEmpty() }?.let { v -> key("label") { it.copy(label = v) } } } })
+            if (k.kind == com.herdofhelpers.helperboard.core.KeyKind.CHAR) addView(chip("✏️ Types: ${k.output}") {
+                ask("What a tap types (up to 24 letters)", k.output) { t -> t.take(24).takeIf { it.isNotEmpty() }?.let { v -> key("out") { it.copy(output = v) } } }
+            })
+        })
+        note("Its hold choices (the fan) and their order are in 🪭 Change this key's hold fan.")
+        panel.addView(FlowRow(this).apply {
+            addView(chip("+ Add a key after this") { addKeyAt(r, i + 1) })
+            addView(chip("+ Add a key before this") { addKeyAt(r, i) })
+            addView(chip("🗑 Remove this key") { removeKeyAt(r, i) })
         })
     }
 
@@ -343,6 +444,7 @@ class LayoutEditorActivity : Activity(), EditorBoard.Host {
         panel.addView(FlowRow(this).apply {
             addView(chip("🪭 Change this key's hold fan") { fanFor = r to i; fanRing = 0; fanAll = false; show() })
         })
+        if (!k.locked) doesPanel(r, i)
         if (k.locked) {
             note("🔒 Locked in place. Hold it on the keyboard above for 2 seconds to unlock it, then you can change and move it.")
             return
@@ -415,6 +517,23 @@ class LayoutEditorActivity : Activity(), EditorBoard.Host {
             addView(chip("This key only", !fanAll) { fanAll = false; show() })
             addView(chip("Every key", fanAll) { fanAll = true; show() })
         })
+        val fk = lay.rows[r][i]
+        if (fk.kind == com.herdofhelpers.helperboard.core.KeyKind.CHAR || fk.kind == com.herdofhelpers.helperboard.core.KeyKind.MULTI) {
+            val list = fk.items ?: com.herdofhelpers.helperboard.core.Alternates.forKey(fk.label, hold = fk.hold)
+            panel.addView(TextView(this).apply { text = "Choices when held, in order: " + list.joinToString("  ").ifEmpty { "none" }; textSize = 15f; setTextColor(pal.text); setPadding(0, dp(8), 0, 0) })
+            panel.addView(FlowRow(this).apply {
+                addView(chip("✏️ Change the choices") {
+                    ask("Choices, in order, with a space between (first = straight out)", list.joinToString(" ")) { t ->
+                        val items = t.split(Regex("\\s+")).map { it.take(12) }.filter { it.isNotEmpty() }.take(12)
+                        if (items.isNotEmpty()) change(LayoutEdit.editKey(lay, r, i) { it.copy(items = items) }, "items$r.$i", rebuild = true)
+                    }
+                })
+                if (fk.items != null && fk.kind == com.herdofhelpers.helperboard.core.KeyKind.CHAR) addView(chip("↺ Built-in choices") {
+                    change(LayoutEdit.editKey(lay, r, i) { it.copy(items = null) }, "items$r.$i", rebuild = true)
+                })
+            })
+            note("The choice list is part of the layout: press 💾 Save to keep it. The fan's shape below is kept as you go.")
+        }
         if (!fanAll) note(if (prefs.hasOwnFan(fanKeyName(r, i))) "This key has its own fan." else "This key uses the fan for every key. Changing it here gives it its own.")
         val shape = fanShapeNow(r, i)
         fanRing = fanRing.coerceIn(0, shape.rings.lastIndex)

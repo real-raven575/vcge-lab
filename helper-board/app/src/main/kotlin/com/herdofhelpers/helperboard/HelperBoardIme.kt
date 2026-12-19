@@ -1143,24 +1143,27 @@ class HelperBoardIme : InputMethodService() {
             isHorizontalScrollBarEnabled = false
             addView(row)
         }
-        val h = KeyLook.dp(this, 30)
+        val h = KeyLook.dp(this, prefs.stripHeightDp)
         // v2.2 layouts have no ↶ or 🎙 in the bottom row: they sit at the right end of this strip instead.
         // A Lab layout with its own ↶ and 🎙 (raven575's, by the space bar) leaves the strip whole for suggestions.
         // Any built-in layout with its own 🎙 or ↶ (Layer Wings has 🎙 by the space bar) doesn't repeat it up here either
         // (raven575 12-17: two mic buttons on Wings).
         val onBoard = (labNow?.rows ?: Layouts.forMode(mode, prefs.numberStyle, myRow = prefs.myRow(), multi = prefs.multiKeyItems,
             coder = prefs.coderKeys, style = prefs.layoutStyle)).flatten().map { it.kind }.toSet()
-        val extras = listOf(Key("↶", kind = KeyKind.UNDO) to 40, Key("🎙", kind = KeyKind.MIC) to 64).filter { it.first.kind !in onBoard }
+        val extras = listOf(Key("↶", kind = KeyKind.UNDO) to 40, Key("🎙", kind = KeyKind.MIC) to prefs.stripMicWidthDp).filter { it.first.kind !in onBoard }
         if (prefs.layoutStyle == com.herdofhelpers.helperboard.core.LayoutStyle.CLASSIC || mode != Mode.ABC || extras.isEmpty())
             return scroll.apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, h) }
         return LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, h)
             addView(scroll, LinearLayout.LayoutParams(0, h, 1f))
-            for ((k, w) in extras)
-                addView(keyView(k), LinearLayout.LayoutParams(KeyLook.dp(this@HelperBoardIme, w), h).apply {
+            for ((k, w) in extras) {
+                val lp = LinearLayout.LayoutParams(KeyLook.dp(this@HelperBoardIme, w), h).apply {
                     setMargins(KeyLook.dp(this@HelperBoardIme, 2), 0, KeyLook.dp(this@HelperBoardIme, 2), 0)
-                })
+                }
+                // 🎙 at the left end when set in the layout editor (raven575 03:20 UTC 12-19).
+                if (k.kind == KeyKind.MIC && prefs.stripMicLeft) addView(keyView(k), 0, lp) else addView(keyView(k), lp)
+            }
         }
     }
 
@@ -1834,7 +1837,9 @@ class HelperBoardIme : InputMethodService() {
                 KeyKind.MIC -> { showMicMenu(tv, p); true }
                 KeyKind.CHAR, KeyKind.MULTI -> {
                     val upper = shift.state != Shift.OFF
-                    val options = if (k.kind == KeyKind.MULTI) k.items ?: prefs.multiKeyItems else Alternates.forKey(k.label, upper, k.hold)
+                    val options = if (k.kind == KeyKind.MULTI) k.items ?: prefs.multiKeyItems
+                        // A key's own hold list from the layout editor, in its order (raven575 03:20 UTC 12-19).
+                        else k.items?.map { if (upper && it.length == 1) it.uppercase() else it } ?: Alternates.forKey(k.label, upper, k.hold)
                     if (options.isEmpty() || emojiQuery != null) false
                     else { hidePreview(); showAlternates(tv, options, p); buzz(tv); true }
                 }

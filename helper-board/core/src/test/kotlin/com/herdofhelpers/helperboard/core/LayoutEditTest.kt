@@ -93,4 +93,25 @@ class LayoutEditTest {
         assertEquals(80, LayoutEdit.rowHeight(l, 0, 200).heightsDp[0])
         assertEquals(0.5f, LayoutEdit.editKey(l, 0, 0) { it.copy(weight = 0.1f) }.rows[0][0].weight)
     }
+
+    @Test fun addAndRemoveKeys() {
+        val sp = Key("space", " ", 4f, KeyKind.SPACE)
+        val l = lay(listOf(k("a"), k("b", locked = true), k("c")), listOf(sp, Key("⌫", kind = KeyKind.BACKSPACE), Key("⏎", kind = KeyKind.ENTER)))
+        val added = assertNotNull(LayoutEdit.addKey(l, 0, 1, k("x")))
+        assertEquals("axbc", labels(added, 0))
+        // The locked b stays where it was (starts at 1): the keys before it shrink to make room.
+        assertEquals(1f, added.rows[0].take(2).sumOf { (it.gap + it.weight).toDouble() }.toFloat() + added.rows[0][2].gap, 0.01f)
+        assertEquals("ac", labels(assertNotNull(LayoutEdit.removeKey(l, 0, 1).first ?: LayoutEdit.removeKey(LayoutEdit.toggleLock(l, 0, 1), 0, 1).first), 0))
+        assertNull(LayoutEdit.removeKey(l, 0, 1).first, "locked keys can't go")
+        assertNull(LayoutEdit.removeKey(l, 1, 0).first, "the only space bar can't go")
+        assertEquals("ab", labels(assertNotNull(LayoutEdit.removeKey(l, 0, 2).first), 0))
+    }
+
+    @Test fun letterKeyKeepsItsOwnHoldList() {
+        val sp = Key("space", " ", 4f, KeyKind.SPACE)
+        val l = lay(listOf(k("e").copy(items = listOf("3", "é", "E"))), listOf(sp, Key("⌫", kind = KeyKind.BACKSPACE), Key("⏎", kind = KeyKind.ENTER)))
+        val back = LabLayout.parse(LayoutEdit.toJson(l)).getOrThrow()
+        assertEquals(listOf("3", "é", "E"), back.rows[0][0].items)
+        assertEquals("e", back.rows[0][0].output, "a tap still types the letter")
+    }
 }
