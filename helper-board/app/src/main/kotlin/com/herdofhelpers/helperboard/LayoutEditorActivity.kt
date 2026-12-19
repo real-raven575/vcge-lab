@@ -37,7 +37,9 @@ class LayoutEditorActivity : Activity(), EditorBoard.Host {
     private var big = false
     private var lay: LabLayout = LabLayout("My layout", emptyList(), emptyList())
     private var saved = ""
-    private val undo = ArrayDeque<LabLayout>()
+    /** ↶ steps: an older layout, or a fan's older shape ([FanStep]). */
+    private val undo = ArrayDeque<Any>()
+    private data class FanStep(val key: String?, val prev: String?)
     private var lastGroup = ""
     private var lastAt = 0L
     private var picked: Pair<Int, Int>? = null
@@ -48,6 +50,12 @@ class LayoutEditorActivity : Activity(), EditorBoard.Host {
     private var fanRing = 0
     private lateinit var fanView: CompassView
     private lateinit var fanRoom: View
+    private lateinit var world: android.widget.FrameLayout
+    private lateinit var boardFrame: android.widget.FrameLayout
+    private lateinit var sv: ScrollView
+    /** Fan studio: the dials sheet is open; Try mode (hold and slide on the picture to test). */
+    private var dialsOpen = false
+    private var tryMode = false
     /** A picture of the top strip (suggestions + 🎙) at its set height, 🎙 size and side. */
     private lateinit var strip: LinearLayout
 
@@ -87,18 +95,18 @@ class LayoutEditorActivity : Activity(), EditorBoard.Host {
         fanRoom = View(this).apply { visibility = View.GONE }
         stack.addView(fanRoom, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(150)))
         stack.addView(board, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        boardFrame.addView(stack)
+        // "world" holds the keyboard picture and the fan, so pinching empty space zooms both together.
+        world = android.widget.FrameLayout(this).apply { pivotX = 0f; pivotY = 0f }
+        world.addView(stack, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         fanView = CompassView(this).apply { visibility = View.INVISIBLE }
-        boardFrame.addView(fanView, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        // Tap a ring of the fan to pick it; a tap off the fan goes to the keys underneath (pick another key).
-        fanView.setOnTouchListener { _, e ->
-            if (fanFor == null || !fanView.onFan(e.x, e.y)) return@setOnTouchListener false
-            if (e.actionMasked == android.view.MotionEvent.ACTION_DOWN) { fanRing = fanView.ringAt(e.x, e.y); show() }
-            true
-        }
+        world.addView(fanView, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        boardFrame.addView(world, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        boardFrame.clipChildren = true
+        fanView.setOnTouchListener { _, e -> fanTouch(e) }
+        this.boardFrame = boardFrame
         outer.addView(boardFrame, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(10), dp(6), dp(10), dp(16)) }
-        val sv = ScrollView(this).apply { addView(panel) }
+        sv = ScrollView(this).apply { addView(panel) }
         outer.addView(sv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         if (android.os.Build.VERSION.SDK_INT >= 30) outer.setOnApplyWindowInsetsListener { v, insets ->
             val i = insets.getInsets(android.view.WindowInsets.Type.systemBars())
@@ -128,6 +136,14 @@ class LayoutEditorActivity : Activity(), EditorBoard.Host {
 
     private fun showPickers() {
         pickers.removeAllViews()
+        if (fanFor != null) {
+            // Fan studio tools (raven575 05:52 UTC 12-19): the dials are a sheet that opens and closes.
+            pickers.addView(button(if (dialsOpen) "🎛 Hide dials ▴" else "🎛 Dials ▾", picked = dialsOpen) { dialsOpen = !dialsOpen; show() })
+            pickers.addView(button("🧪 Try", picked = tryMode) { tryMode = !tryMode; show() })
+            pickers.addView(button("⟲ Fit") { world.scaleX = 1f; world.scaleY = 1f; world.translationX = 0f; world.translationY = 0f })
+            pickers.addView(button("✓ Done") { fanFor = null; tryMode = false; show() })
+            return
+        }
         val wings = isWings(lay)
         pickers.addView(button("⌨ Keyboard: ${if (wings) "Wings" else "Standard"} ▾") {}.also { b ->
             b.setOnClickListener {
@@ -175,7 +191,9 @@ class LayoutEditorActivity : Activity(), EditorBoard.Host {
 
     private fun undoOnce() {
         val prev = undo.removeLastOrNull() ?: return
-        lay = prev; lastGroup = ""
+        lastGroup = ""
+        if (prev is FanStep) { prefs.setFanShapeRaw(prev.key, prev.prev); show(); return }
+        lay = prev as LabLayout
         if (picked?.let { (r, i) -> r >= lay.rows.size || (i >= 0 && i >= lay.rows[r].size) } == true) picked = null
         show()
     }
@@ -236,6 +254,14 @@ class LayoutEditorActivity : Activity(), EditorBoard.Host {
         showStatus()
         panel.removeAllViews()
         val p = picked
+        val studio = fanFor != null
+        (boardFrame.layoutParams as LinearLayout.LayoutParams).apply { height = if (studio) 0 else ViewGroup.LayoutParams.WRAP_CONTENT; weight = if (studio) 1f else 0f }
+        (fanRoom.layoutParams as LinearLayout.LayoutParams).apply { height = if (studio) 0 else dp(150); weight = if (studio) 1f else 0f }
+        (sv.layoutParams as LinearLayout.LayoutParams).apply { height = if (studio) (resources.displayMetrics.heightPixels * 0.38f).toInt() else 0; weight = if (studio) 0f else 1f }
+        sv.visibility = if (!studio || dialsOpen) View.VISIBLE else View.GONE
+        strip.visibility = if (studio) View.GONE else View.VISIBLE
+        if (!studio) { world.scaleX = 1f; world.scaleY = 1f; world.translationX = 0f; world.translationY = 0f }
+        boardFrame.requestLayout()
         drawFan()
         when {
             fanFor != null -> fanPanel(fanFor!!.first, fanFor!!.second)
@@ -249,7 +275,9 @@ class LayoutEditorActivity : Activity(), EditorBoard.Host {
         undoButton.isEnabled = undo.isNotEmpty(); undoButton.alpha = if (undo.isEmpty()) 0.45f else 1f
         val unsaved = LayoutEdit.toJson(lay) != saved
         status.text = "\"${lay.name}\" for the ${if (big) "big" else "small"} screen" + (if (unsaved) " · not saved yet" else " · saved") +
-            "\nTap a key, or ≡ for a whole row. Hold a key 2 s to lock it. Drag an unlocked key to move it."
+            if (fanFor != null) (if (tryMode) "\n🧪 Slide from the key across the fan to try it." else
+                "\nTap a ring · drag its edge in or out · twist 2 fingers to turn it · pinch it to spread · long-press a choice to change it · drag a choice onto another to swap · double-tap a ring for Auto · pinch empty space to zoom.")
+            else "\nTap a key, or ≡ for a whole row. Hold a key 2 s to lock it. Drag an unlocked key to move it."
     }
 
     private fun heading(s: String) = panel.addView(TextView(this).apply { text = s; textSize = 16f; setTypeface(typeface, Typeface.BOLD); setTextColor(pal.text); setPadding(0, dp(6), 0, dp(2)) })
@@ -442,7 +470,7 @@ class LayoutEditorActivity : Activity(), EditorBoard.Host {
         val k = lay.rows[r][i]
         heading("Key \"${k.label.lineSequence().first()}\" · row ${r + 1}, key ${i + 1}")
         panel.addView(FlowRow(this).apply {
-            addView(chip("🪭 Change this key's hold fan") { fanFor = r to i; fanRing = 0; fanAll = false; show() })
+            addView(chip("🪭 Change this key's hold fan (full screen)") { fanFor = r to i; fanRing = 0; fanAll = false; dialsOpen = false; tryMode = false; show() })
         })
         if (!k.locked) doesPanel(r, i)
         if (k.locked) {
@@ -537,9 +565,7 @@ class LayoutEditorActivity : Activity(), EditorBoard.Host {
         if (!fanAll) note(if (prefs.hasOwnFan(fanKeyName(r, i))) "This key has its own fan." else "This key uses the fan for every key. Changing it here gives it its own.")
         val shape = fanShapeNow(r, i)
         fanRing = fanRing.coerceIn(0, shape.rings.lastIndex)
-        fun keep(s: com.herdofhelpers.helperboard.core.CompassRing.FanShape) {
-            prefs.setFanShape(if (fanAll) null else fanKeyName(r, i), s); drawFan()
-        }
+        fun keep(s: com.herdofhelpers.helperboard.core.CompassRing.FanShape) = fanKeep(r, i, s, "fandial$fanRing")
         panel.addView(FlowRow(this).apply {
             shape.rings.forEachIndexed { n, ring -> addView(chip("Ring ${n + 1} (${ring.count})", n == fanRing) { fanRing = n; show() }) }
             if (shape.rings.size < com.herdofhelpers.helperboard.core.CompassRing.MAX_RINGS) addView(chip("+ Add a ring") {
@@ -564,15 +590,185 @@ class LayoutEditorActivity : Activity(), EditorBoard.Host {
         dial(g, "How far it reaches (depth)", 0.4f, 3f, 0.02f, ring.depth, "keys") { v -> edit { it.copy(depth = v) } }
         dial(g, "Spacing (0 = Auto)", 0f, 90f, 1f, ring.spacing, "°") { v -> edit { it.copy(spacing = v) } }
         dial(g, "Auto: smallest slice", 8f, 60f, 1f, ring.minWidth, "°") { v -> edit { it.copy(minWidth = v) } }
-        dial(g, "Middle of the ring", 0f, 180f, 1f, ring.centre, "°") { v -> edit { it.copy(centre = v) } }
-        dial(g, "First choice sits at", 0f, 180f, 1f, ring.first, "°") { v -> edit { it.copy(first = v) } }
-        note("Angles: 90° is straight up, 0° right, 180° left. This is for a left thumb; a right thumb gets the mirror image. Auto spreads the choices over the top, at least the smallest slice wide each, at most 60° apart.")
+        dial(g, "Middle of the ring", 0f, 359f, 1f, ring.centre, "°") { v -> edit { it.copy(centre = v) } }
+        dial(g, "First choice sits at", 0f, 359f, 1f, ring.first, "°") { v -> edit { it.copy(first = v) } }
+        note("Angles: 90° is straight up, 0° right, 180° left, 270° straight down. This is for a left thumb; a right thumb gets the mirror image. Auto spreads the choices round the middle, at least the smallest slice wide each, at most 60° apart.")
         panel.addView(FlowRow(this).apply {
             addView(chip("↺ Back to the standard fan") {
-                prefs.setFanShape(if (fanAll) null else fanKeyName(r, i), null); fanRing = 0; show()
+                rememberFan(r, i); prefs.setFanShape(fanPrefKey(r, i), null); fanRing = 0; show()
             })
-            addView(chip("✓ Done with the fan") { fanFor = null; show() })
         })
+    }
+
+    // ---- Fan studio touch (raven575 05:52 UTC 12-19) ----
+
+    private fun fanPrefKey(r: Int, i: Int) = if (fanAll) null else fanKeyName(r, i)
+
+    /** One ↶ step for the fan as it is now. */
+    private fun rememberFan(r: Int, i: Int) {
+        undo.addLast(FanStep(fanPrefKey(r, i), prefs.fanShapeRaw(fanPrefKey(r, i)))); if (undo.size > 60) undo.removeFirst()
+        lastGroup = ""; showStatus()
+    }
+
+    /** Keeps [s] as the fan; a dial turned on and off within 1.5 s is one ↶ step. */
+    private fun fanKeep(r: Int, i: Int, s: com.herdofhelpers.helperboard.core.CompassRing.FanShape, group: String) {
+        val now = SystemClock.uptimeMillis()
+        if (group != lastGroup || now - lastAt > 1500) rememberFan(r, i)
+        lastGroup = group; lastAt = now
+        prefs.setFanShape(fanPrefKey(r, i), s); drawFan()
+    }
+
+    private var gMode = 0  // 0 none, 1 outer edge, 2 inner edge, 3 slice, 4 two fingers (not yet sure), 5 turn, 6 pinch ring, 7 one finger off the fan, 9 zoom view, 8 try
+    private var gRing = 0
+    private var gSlice: Int? = null
+    private var gX = 0f; private var gY = 0f
+    private var gMoved = false
+    private var gRemembered = false
+    private var gShape0: com.herdofhelpers.helperboard.core.CompassRing.FanShape? = null
+    private var gAng0 = 0f; private var gDist0 = 1f; private var gMidX0 = 0f; private var gMidY0 = 0f
+    private var gScale0 = 1f; private var gTx0 = 0f; private var gTy0 = 0f
+    private var tapAt = 0L; private var tapRing = -1
+    private val longPress = Runnable {
+        if (gMode == 3 && !gMoved) { gMode = 0; gSlice?.let { s -> fanFor?.let { (r, i) -> editSlice(r, i, s) } } }
+    }
+
+    /** The choices the picked key's fan shows, in order (its own list, else the built-in one). */
+    private fun choicesOf(k: Key) = k.items ?: com.herdofhelpers.helperboard.core.Alternates.forKey(k.label, hold = k.hold)
+
+    private fun editSlice(r: Int, i: Int, s: Int) {
+        val k = lay.rows[r][i]
+        if (k.kind != com.herdofhelpers.helperboard.core.KeyKind.CHAR && k.kind != com.herdofhelpers.helperboard.core.KeyKind.MULTI) return
+        val list = choicesOf(k).toMutableList()
+        ask("Choice ${s + 1} (empty = take it away)", list.getOrNull(s) ?: "") { t ->
+            val v = t.trim().take(12)
+            when {
+                v.isEmpty() && s < list.size -> list.removeAt(s)
+                v.isEmpty() -> return@ask
+                s < list.size -> list[s] = v
+                else -> list += v
+            }
+            if (list.isNotEmpty()) change(LayoutEdit.editKey(lay, r, i) { it.copy(items = list.take(12)) }, "items$r.$i", rebuild = true)
+        }
+    }
+
+    private fun fanEditRing(r: Int, i: Int, ring: Int, f: (com.herdofhelpers.helperboard.core.CompassRing.FanRing) -> com.herdofhelpers.helperboard.core.CompassRing.FanRing) {
+        if (!gRemembered) { rememberFan(r, i); gRemembered = true }
+        val now = fanShapeNow(r, i)
+        if (ring !in now.rings.indices) return
+        prefs.setFanShape(fanPrefKey(r, i), now.copy(rings = now.rings.mapIndexed { n, x -> if (n == ring) f(x) else x })); drawFan()
+    }
+
+    private fun angleOf(e: android.view.MotionEvent) =
+        Math.toDegrees(kotlin.math.atan2((e.getY(1) - e.getY(0)).toDouble(), (e.getX(1) - e.getX(0)).toDouble())).toFloat()
+    private fun spreadOf(e: android.view.MotionEvent) = kotlin.math.hypot(e.getX(1) - e.getX(0), e.getY(1) - e.getY(0)).coerceAtLeast(1f)
+    /** A point on the fan's view, in the frame's own place (the view zooms, the frame does not). */
+    private fun frameX(x: Float) = x * world.scaleX + world.translationX
+    private fun frameY(y: Float) = y * world.scaleY + world.translationY
+
+    private fun fanTouch(e: android.view.MotionEvent): Boolean {
+        val (r, i) = fanFor ?: return false
+        val unit = fanView.ringUnit.coerceAtLeast(1f)
+        val count = fanView.options.size
+        when (e.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN -> {
+                gX = e.x; gY = e.y; gMoved = false; gRemembered = false
+                if (tryMode) { gMode = 8; fanView.lit = fanView.pickAt(e.x, e.y); return true }
+                val on = fanView.onFan(e.x, e.y)
+                // Off the fan and on the keys: let the keys have it (pick another key).
+                if (!on && e.y >= board.top) { gMode = 0; return false }
+                if (!on) { gMode = 7; return true }
+                val shape = fanShapeNow(r, i)
+                val rs = com.herdofhelpers.helperboard.core.CompassRing.rings(count, shape)
+                val d = kotlin.math.hypot(e.x - fanView.centreX, e.y - fanView.centreY) / unit
+                gRing = fanView.ringAt(e.x, e.y).coerceAtMost(rs.lastIndex)
+                val edge = dp(16) / unit
+                gMode = when {
+                    kotlin.math.abs(d - rs[gRing].outer) < edge -> 1
+                    kotlin.math.abs(d - rs[gRing].inner) < edge -> 2
+                    else -> 3
+                }
+                if (gMode == 3) { gSlice = fanView.sliceAt(e.x, e.y); fanView.postDelayed(longPress, 550) }
+                return true
+            }
+            android.view.MotionEvent.ACTION_POINTER_DOWN -> {
+                fanView.removeCallbacks(longPress)
+                if (e.pointerCount != 2 || tryMode) return true
+                val mx = (e.getX(0) + e.getX(1)) / 2f; val my = (e.getY(0) + e.getY(1)) / 2f
+                gAng0 = angleOf(e); gDist0 = spreadOf(e); gRemembered = false
+                gMidX0 = frameX(mx); gMidY0 = frameY(my)
+                gScale0 = world.scaleX; gTx0 = world.translationX; gTy0 = world.translationY
+                gShape0 = fanShapeNow(r, i)
+                if (fanView.onFan(mx, my) && gMode != 7) { gMode = 4; gRing = fanView.ringAt(mx, my) } else gMode = 9
+                return true
+            }
+            android.view.MotionEvent.ACTION_MOVE -> {
+                if (!gMoved && kotlin.math.hypot(e.x - gX, e.y - gY) > dp(8)) { gMoved = true; fanView.removeCallbacks(longPress) }
+                val shape0 = gShape0
+                when (gMode) {
+                    8 -> fanView.lit = fanView.pickAt(e.x, e.y)
+                    1, 2 -> {
+                        val rs = com.herdofhelpers.helperboard.core.CompassRing.rings(count, fanShapeNow(r, i))
+                        val d = kotlin.math.hypot(e.x - fanView.centreX, e.y - fanView.centreY) / unit
+                        if (gMode == 1) fanEditRing(r, i, gRing) { it.copy(depth = (d - rs[gRing].inner).coerceIn(0.4f, 3f)) }
+                        else fanEditRing(r, i, gRing) { it.copy(gap = (d - (rs.getOrNull(gRing - 1)?.outer ?: 0f)).coerceIn(0f, 3f)) }
+                    }
+                    3 -> if (gMoved) fanView.lit = fanView.sliceAt(e.x, e.y)
+                    4, 5, 6 -> if (e.pointerCount >= 2 && shape0 != null) {
+                        var turn = angleOf(e) - gAng0
+                        if (turn > 180) turn -= 360f; if (turn < -180) turn += 360f
+                        val ratio = spreadOf(e) / gDist0
+                        if (gMode == 4) gMode = when { kotlin.math.abs(turn) > 10f -> 5; kotlin.math.abs(ratio - 1f) > 0.12f -> 6; else -> 4 }
+                        val ring0 = shape0.rings.getOrNull(gRing) ?: return true
+                        // Screen angles run clockwise; the fan's run anticlockwise, and a right thumb's fan is mirrored.
+                        val delta = if (fanView.mirrored) turn else -turn
+                        if (gMode == 5) fanEditRing(r, i, gRing) { it.copy(centre = com.herdofhelpers.helperboard.core.CompassRing.norm(ring0.centre + delta), first = com.herdofhelpers.helperboard.core.CompassRing.norm(ring0.first + delta)) }
+                        if (gMode == 6) fanEditRing(r, i, gRing) { it.copy(spacing = (ring0.step() * ratio).coerceIn(4f, 90f)) }
+                    }
+                    9 -> if (e.pointerCount >= 2) {
+                        val s = (gScale0 * spreadOf(e) / gDist0).coerceIn(0.5f, 3f)
+                        val mx = (e.getX(0) + e.getX(1)) / 2f; val my = (e.getY(0) + e.getY(1)) / 2f
+                        // Keep the point between the fingers under the fingers while zooming, and follow them.
+                        val wx = (gMidX0 - gTx0) / gScale0; val wy = (gMidY0 - gTy0) / gScale0
+                        val fx = mx * world.scaleX + world.translationX; val fy = my * world.scaleY + world.translationY
+                        world.scaleX = s; world.scaleY = s
+                        world.translationX = fx - wx * s; world.translationY = fy - wy * s
+                    }
+                }
+                return true
+            }
+            android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                fanView.removeCallbacks(longPress)
+                val up = e.actionMasked == android.view.MotionEvent.ACTION_UP
+                when (gMode) {
+                    8 -> {
+                        val pick = fanView.lit?.let { fanView.options.getOrNull(it) }
+                        if (up) Toast.makeText(this, if (pick == null || pick == "◦") "Would type nothing (cancelled)" else "Would type: $pick", Toast.LENGTH_SHORT).show()
+                        fanView.lit = 0
+                    }
+                    3 -> if (up && gMoved) {
+                        val a = gSlice; val b = fanView.sliceAt(e.x, e.y)
+                        val k = lay.rows[r][i]; val list = choicesOf(k).toMutableList()
+                        if (a != null && b != null && a != b && a < list.size && b < list.size) {
+                            val t = list[a]; list[a] = list[b]; list[b] = t
+                            change(LayoutEdit.editKey(lay, r, i) { it.copy(items = list) }, "swap$r.$i.${SystemClock.uptimeMillis()}", rebuild = true)
+                        } else drawFan()
+                    } else if (up) {
+                        val now = SystemClock.uptimeMillis()
+                        if (now - tapAt < 320 && tapRing == gRing) {
+                            fanEditRing(r, i, gRing) { if (it.spacing > 0f) it.copy(spacing = 0f) else it.copy(spacing = Math.round(it.step()).toFloat()) }
+                            tapAt = 0L
+                            Toast.makeText(this, if (fanShapeNow(r, i).rings.getOrNull(gRing)?.spacing == 0f) "Ring ${gRing + 1}: Auto spacing" else "Ring ${gRing + 1}: own spacing", Toast.LENGTH_SHORT).show()
+                        } else { tapAt = now; tapRing = gRing }
+                        fanRing = gRing; show()
+                    }
+                    1, 2, 5, 6 -> { fanRing = gRing; show() }
+                }
+                gMode = 0
+                return true
+            }
+            android.view.MotionEvent.ACTION_POINTER_UP -> return true
+        }
+        return true
     }
 
     // ---- Small parts ----

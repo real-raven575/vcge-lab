@@ -50,8 +50,9 @@ object CompassRing {
         /** Angles of the choices in rank order (first choice first). */
         fun angles(): List<Float> {
             val sp = step()
-            val spots = (0 until count).map { (centre + (it - (count - 1) / 2f) * sp).coerceIn(-10f, 190f) }
-            return spots.sortedWith(compareBy({ abs(it - first) }, { abs(it - centre) }))
+            // Any angle, all the way round (raven575 05:52 UTC 12-19: turn a fan 360°).
+            val spots = (0 until count).map { norm(centre + (it - (count - 1) / 2f) * sp) }
+            return spots.sortedWith(compareBy({ angleDiff(it.toDouble(), first.toDouble()) }, { angleDiff(it.toDouble(), centre.toDouble()) }))
         }
     }
 
@@ -71,13 +72,23 @@ object CompassRing {
                     val v = part.split(":").map { it.toFloatOrNull() ?: return@mapNotNull null }
                     if (v.size < 7) return@mapNotNull null
                     FanRing(v[0].toInt().coerceIn(1, MAX_PER_RING), v[1].coerceIn(0f, 3f), v[2].coerceIn(0.4f, 3f),
-                        v[3].coerceIn(0f, 90f), v[4].coerceIn(0f, 180f), v[5].coerceIn(0f, 180f), v[6].coerceIn(8f, 60f))
+                        v[3].coerceIn(0f, 90f), norm(v[4]), norm(v[5]), v[6].coerceIn(8f, 60f))
                 }.take(MAX_RINGS)
                 return if (rings.isEmpty()) DEFAULT else FanShape(rings)
             }
         }
     }
     const val MAX_PER_RING = 9
+
+    /** An angle in 0 until 360. */
+    fun norm(a: Float): Float = ((a % 360f) + 360f) % 360f
+
+    /**
+     * Room the fan needs below the finger, in key units: a little ([INNER]) when every slice is in the top half,
+     * else the whole reach (a fan turned down past the sides).
+     */
+    fun below(count: Int, shape: FanShape = FanShape.DEFAULT): Float =
+        if (slots(count, false, shape).all { it.angle - it.half >= -1f && it.angle + it.half <= 181f }) INNER else outer(count, shape)
 
     data class Slot(val index: Int, val ring: Int, val angle: Int, val half: Float = SPACING / 2 - 1.5f)
     data class Ring(val inner: Float, val outer: Float)
@@ -94,7 +105,7 @@ object CompassRing {
     fun slots(count: Int, rightThumb: Boolean = false, shape: FanShape = FanShape.DEFAULT): List<Slot> = (0 until count).map {
         val (r, k) = place(it, shape); val ring = shape.rings[r]
         val a = ring.angles()[k].toInt()
-        Slot(it, r, if (rightThumb) 180 - a else a, ring.step() / 2 - 1.5f)
+        Slot(it, r, if (rightThumb) norm(180f - a).toInt() else a, ring.step() / 2 - 1.5f)
     }
 
     fun rings(count: Int, shape: FanShape = FanShape.DEFAULT): List<Ring> {

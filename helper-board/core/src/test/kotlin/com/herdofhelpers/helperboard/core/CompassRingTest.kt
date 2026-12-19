@@ -62,4 +62,15 @@ class CompassRingTest {
         assertNull(CompassRing.pick(9, 0f, -0.5f, deadZone = 0.3f, shape = s)?.takeIf { false })
         assertEquals(1, CompassRing.ringAt(9, 2.5f, shape = s))
     }
+
+    @Test fun fanTurnsAllTheWayRound() {
+        val down = CompassRing.FanShape(listOf(CompassRing.FanRing(count = 3, gap = 0.4f, depth = 1.2f, spacing = 40f, centre = 270f, first = 270f)))
+        assertEquals(listOf(270, 230, 310), CompassRing.slots(3, shape = down).map { it.angle })
+        assertEquals(0, CompassRing.pick(3, 0f, 1f, shape = down), "straight down picks the first")
+        assertEquals(1.6f, CompassRing.below(3, down), 0.001f)
+        assertEquals(CompassRing.INNER, CompassRing.below(5))
+        assertEquals(down, CompassRing.FanShape.decode(down.encode()))
+        val wrap = CompassRing.FanShape(listOf(CompassRing.FanRing(count = 2, gap = 0.4f, depth = 1f, spacing = 40f, centre = 0f, first = 340f)))
+        assertEquals(listOf(340, 20), CompassRing.slots(2, shape = wrap).map { it.angle }, "crosses 0° cleanly")
+    }
 }

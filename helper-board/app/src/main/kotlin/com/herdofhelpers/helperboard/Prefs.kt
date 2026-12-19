@@ -268,6 +268,12 @@ class Prefs(context: Context) {
         com.herdofhelpers.helperboard.core.CompassRing.FanShape.decode(
             key?.let { sp.getString("fanShape.key.$it", null) } ?: sp.getString("fanShape", null))
     fun hasOwnFan(key: String) = sp.contains("fanShape.key.$key")
+    /** The saved text for one fan (null = none), for the editor's ↶. */
+    fun fanShapeRaw(key: String?): String? = sp.getString(if (key == null) "fanShape" else "fanShape.key.$key", null)
+    fun setFanShapeRaw(key: String?, v: String?) {
+        val k = if (key == null) "fanShape" else "fanShape.key.$key"
+        sp.edit().apply { if (v == null) remove(k) else putString(k, v) }.apply()
+    }
     fun setFanShape(key: String?, shape: com.herdofhelpers.helperboard.core.CompassRing.FanShape?) {
         val k = if (key == null) "fanShape" else "fanShape.key.$key"
         sp.edit().apply { if (shape == null) remove(k) else putString(k, shape.encode()) }.apply()

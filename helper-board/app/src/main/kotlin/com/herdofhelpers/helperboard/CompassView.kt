@@ -75,7 +75,8 @@ class CompassView(context: Context) : View(context) {
         glow = when (look.glow) { 1 -> 0xFF5FE8FF.toInt(); 2 -> 0xFFFF6AD5.toInt(); 3 -> p.accent; else -> if (p.dark) 0xFFFFC85A.toInt() else p.accent }
         val extra = (pushes.values.maxOrNull() ?: 0f) / unit
         scale = CompassRing.scaleToFit(options.size, width / unit - extra, fitH / unit - extra, shape)
-        val (x, y) = CompassRing.centre(anchorX / unit, anchorY / unit, CompassRing.outer(options.size, shape) * scale + extra + 0.08f, width / unit, fitH / unit)
+        val (x, y) = CompassRing.centre(anchorX / unit, anchorY / unit, CompassRing.outer(options.size, shape) * scale + extra + 0.08f, width / unit, fitH / unit,
+            CompassRing.below(options.size, shape) * scale + if (CompassRing.below(options.size, shape) > CompassRing.INNER) extra + 0.08f else 0f)
         cx = x * unit; cy = y * unit
         shownAt = SystemClock.uptimeMillis()
         visibility = VISIBLE; invalidate()
@@ -91,6 +92,15 @@ class CompassView(context: Context) : View(context) {
 
     /** The choice the finger points at, measured from where the ring opened. */
     fun pickAt(x: Float, y: Float): Int? = CompassRing.pick(options.size, (x - anchorX) / unit, (y - anchorY) / unit, scale, rightThumb = rightThumb, shape = shape)
+
+    /** Fan studio: the ring's centre and size, so touches on it can be measured. */
+    val centreX get() = cx
+    val centreY get() = cy
+    /** One key unit on screen, at the fan's own scale, in px. */
+    val ringUnit get() = unit * scale
+    val mirrored get() = rightThumb
+    /** Fan studio: the slice under (x, y), measured from the ring's centre, or null. */
+    fun sliceAt(x: Float, y: Float): Int? = CompassRing.pick(options.size, (x - cx) / unit, (y - cy) / unit, scale, deadZone = CompassRing.INNER, rightThumb = rightThumb, shape = shape)
 
     /** Layout editor: true when (x, y) is on the open fan (inside its outer edge). */
     fun onFan(x: Float, y: Float) = options.isNotEmpty() &&
