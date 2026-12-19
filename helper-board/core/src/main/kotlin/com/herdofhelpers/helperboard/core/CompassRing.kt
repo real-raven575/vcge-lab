@@ -45,8 +45,8 @@ object CompassRing {
     data class FanRing(val count: Int = PER_RING, val gap: Float, val depth: Float, val spacing: Float = SPACING,
                        val centre: Float = 90f, val first: Float = 55f, val minWidth: Float = 24f) {
         /** Degrees between neighbouring choices in this ring. */
-        fun step(): Float = if (spacing > 0f) spacing else
-            if (count <= 1) 60f else min(60f, maxOf(minWidth, 140f / (count - 1)))
+        fun step(): Float = min(360f / count.coerceAtLeast(1), if (spacing > 0f) spacing else
+            if (count <= 1) 60f else min(60f, maxOf(minWidth, 140f / (count - 1))))  // never overlapping itself
         /** Angles of the choices in rank order (first choice first). */
         fun angles(): List<Float> {
             val sp = step()

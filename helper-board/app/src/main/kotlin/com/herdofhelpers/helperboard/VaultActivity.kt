@@ -133,7 +133,8 @@ class VaultActivity : Activity() {
         // The emulator test opens the layout editor this way (it isn't reachable from outside the app).
         if (intent.getBooleanExtra(EXTRA_EDITOR, false)) {
             intent.removeExtra(EXTRA_EDITOR)
-            startActivity(android.content.Intent(this, LayoutEditorActivity::class.java))
+            startActivity(android.content.Intent(this, LayoutEditorActivity::class.java)
+                .putExtra("fanStudio", intent.getBooleanExtra("fanStudio", false)).putExtra("dials", intent.getBooleanExtra("dials", false)))
         }
         watchTakes()
         takes.applyRetention(prefs)

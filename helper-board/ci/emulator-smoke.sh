@@ -113,6 +113,14 @@ adb shell input swipe $((W / 2)) "$R1" $((W / 2)) "$R1" 2600 || true; sleep 1; s
 adb shell input tap "$(px 17)" "$R2" || true; sleep 1; shot 8-editor-row
 adb shell input swipe $((W * 3 / 10)) "$R2" $((W * 7 / 10)) "$R1" 900 || true; sleep 1; shot 9-editor-dragged
 adb shell input keyevent KEYCODE_BACK || true; sleep 1; shot 10-editor-close
+# The fan studio (raven575 14:45 UTC 12-19: "no dials"): open it with the dials sheet, check the dials are on screen.
+adb shell input keyevent KEYCODE_BACK || true
+adb shell am start -W -n "$PKG/com.herdofhelpers.helperboard.VaultActivity" --ez editor true --ez fanStudio true --ez dials true || true
+sleep 4; shot 11-fan-studio-dials
+adb logcat -d -s HBTEST | grep "studio" | tail -2 || true
+adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
+echo "Studio texts: $( (adb shell cat /sdcard/ui.xml | grep -oE 'text="(Ring [0-9][^"]*|Choices in this ring|🎛[^"]*)"' | tr '\n' ' ') || true)"
+adb shell input keyevent KEYCODE_BACK || true; sleep 1
 
 step "7 of 7: check for crashes"
 if adb logcat -d | grep -E "FATAL EXCEPTION|AndroidRuntime: Process: $PKG" | grep -q .; then

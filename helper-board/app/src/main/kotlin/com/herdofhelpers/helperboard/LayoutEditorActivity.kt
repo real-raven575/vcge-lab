@@ -113,7 +113,20 @@ class LayoutEditorActivity : Activity(), EditorBoard.Host {
             v.setPadding(i.left, i.top, i.right, i.bottom); insets
         }
         setContentView(outer)
+        fanView.pinned = true
+        // A new size (folding or unfolding the phone, the dials sheet) redraws the fan on its key.
+        fanView.addOnLayoutChangeListener { _, l, t, rr, b, ol, ot, orr, ob -> if (fanFor != null && (rr - l != orr - ol || b - t != ob - ot)) drawFan() }
+        board.addOnLayoutChangeListener { _, _, t, _, _, _, ot, _, _ -> if (fanFor != null && t != ot) drawFan() }
+        // The emulator test opens the fan studio straight away (on the first letter key), dials open or shut.
+        if (intent.getBooleanExtra("fanStudio", false)) {
+            lay.rows.withIndex().firstNotNullOfOrNull { (r, row) -> row.indexOfFirst { it.kind == com.herdofhelpers.helperboard.core.KeyKind.CHAR }.takeIf { it >= 0 }?.let { r to it } }?.let {
+                picked = it; fanFor = it; dialsOpen = intent.getBooleanExtra("dials", false)
+            }
+        }
         show()
+        if (fanFor != null) sv.postDelayed({
+            android.util.Log.i("HBTEST", "studio dials=$dialsOpen sv=${sv.visibility} svH=${sv.height} panel=${panel.childCount} frameH=${boardFrame.height} fan=${fanView.width}x${fanView.height}")
+        }, 1500)
     }
 
     /** This screen's own layout if it has one, else raven575's built-in design for this screen size. */
@@ -140,6 +153,7 @@ class LayoutEditorActivity : Activity(), EditorBoard.Host {
             // Fan studio tools (raven575 05:52 UTC 12-19): the dials are a sheet that opens and closes.
             pickers.addView(button(if (dialsOpen) "🎛 Hide dials ▴" else "🎛 Dials ▾", picked = dialsOpen) { dialsOpen = !dialsOpen; show() })
             pickers.addView(button("🧪 Try", picked = tryMode) { tryMode = !tryMode; show() })
+            pickers.addView(button("↺ Reset") { fanFor?.let { (r, i) -> rememberFan(r, i); prefs.setFanShape(fanPrefKey(r, i), null); fanRing = 0; show() } })
             pickers.addView(button("⟲ Fit") { world.scaleX = 1f; world.scaleY = 1f; world.translationX = 0f; world.translationY = 0f })
             pickers.addView(button("✓ Done") { fanFor = null; tryMode = false; show() })
             return
@@ -717,12 +731,12 @@ class LayoutEditorActivity : Activity(), EditorBoard.Host {
                         var turn = angleOf(e) - gAng0
                         if (turn > 180) turn -= 360f; if (turn < -180) turn += 360f
                         val ratio = spreadOf(e) / gDist0
-                        if (gMode == 4) gMode = when { kotlin.math.abs(turn) > 10f -> 5; kotlin.math.abs(ratio - 1f) > 0.12f -> 6; else -> 4 }
+                        if (gMode == 4) gMode = when { kotlin.math.abs(turn) > 15f -> 5; kotlin.math.abs(ratio - 1f) > 0.2f -> 6; else -> 4 }
                         val ring0 = shape0.rings.getOrNull(gRing) ?: return true
                         // Screen angles run clockwise; the fan's run anticlockwise, and a right thumb's fan is mirrored.
                         val delta = if (fanView.mirrored) turn else -turn
                         if (gMode == 5) fanEditRing(r, i, gRing) { it.copy(centre = com.herdofhelpers.helperboard.core.CompassRing.norm(ring0.centre + delta), first = com.herdofhelpers.helperboard.core.CompassRing.norm(ring0.first + delta)) }
-                        if (gMode == 6) fanEditRing(r, i, gRing) { it.copy(spacing = (ring0.step() * ratio).coerceIn(4f, 90f)) }
+                        if (gMode == 6) fanEditRing(r, i, gRing) { it.copy(spacing = (ring0.step() * ratio).coerceIn(4f, minOf(90f, 360f / ring0.count))) }
                     }
                     9 -> if (e.pointerCount >= 2) {
                         val s = (gScale0 * spreadOf(e) / gDist0).coerceIn(0.5f, 3f)

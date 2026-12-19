@@ -53,6 +53,8 @@ class CompassView(context: Context) : View(context) {
     var shape = CompassRing.FanShape.DEFAULT
     /** Layout editor: this ring gets a thick outline (the one being changed). */
     var markRing: Int? = null
+    /** Fan studio: drawn exactly on the key at full size, never slid in or shrunk to fit. */
+    var pinned = false
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeJoin = Paint.Join.ROUND; strokeCap = Paint.Cap.ROUND }
@@ -74,6 +76,11 @@ class CompassView(context: Context) : View(context) {
         // Highlight = a light complement of the keyboard: warm amber on dark keyboards (Creative's default).
         glow = when (look.glow) { 1 -> 0xFF5FE8FF.toInt(); 2 -> 0xFFFF6AD5.toInt(); 3 -> p.accent; else -> if (p.dark) 0xFFFFC85A.toInt() else p.accent }
         val extra = (pushes.values.maxOrNull() ?: 0f) / unit
+        if (pinned) {
+            // Fan studio: the fan stays on its key at full size, even past the edges (pinch to zoom out).
+            scale = 1f; cx = anchorX; cy = anchorY
+            shownAt = SystemClock.uptimeMillis(); visibility = VISIBLE; invalidate(); return
+        }
         scale = CompassRing.scaleToFit(options.size, width / unit - extra, fitH / unit - extra, shape)
         val (x, y) = CompassRing.centre(anchorX / unit, anchorY / unit, CompassRing.outer(options.size, shape) * scale + extra + 0.08f, width / unit, fitH / unit,
             CompassRing.below(options.size, shape) * scale + if (CompassRing.below(options.size, shape) > CompassRing.INNER) extra + 0.08f else 0f)
