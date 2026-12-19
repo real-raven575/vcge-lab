@@ -1115,7 +1115,7 @@ class HelperBoardIme : InputMethodService() {
             timedNotice("🎙 ${MicChoice.label(v)} from the next recording" +
                 (if (v == MicChoice.BLUETOOTH_MIC) " (music pauses: a headset mic puts the headset in call mode)" else ""), 6000) } }
         actions["⚙"] = { startActivity(Intent(this, VaultActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            .putExtra(VaultActivity.EXTRA_OPEN, VaultActivity.TAKE_VAULT)) }
+            .putExtra(VaultActivity.EXTRA_OPEN, VaultActivity.VOICE_SETTINGS)) }
         music("⏸ pause", 0); music("🔉 lower", 1); music("🎵 keep", 2)
         mic(MicChoice.PHONE)
         if (prefs.recMic == MicChoice.BLUETOOTH_MIC || MicChoice.has(this, MicChoice.BLUETOOTH)) mic(MicChoice.BLUETOOTH_MIC)
@@ -2094,7 +2094,10 @@ class HelperBoardIme : InputMethodService() {
         val k = IntArray(2); key.getLocationInWindow(k)
         val f = IntArray(2); ((altBar?.parent as? View) ?: key).getLocationInWindow(f)
         val frameW = (altBar?.parent as? View)?.width ?: 0
-        if (prefs.holdCompass && options0.size >= 2 && com.herdofhelpers.helperboard.core.CompassRing.fits(options0.size)) {
+        // Menus of words (hold 🎙: "⏸ pause", "🎵 keep", "auto"...) open as a straight list: in the fan their labels
+        // piled on top of each other in the corner (raven575 shot 00:45 UTC 12-19). Letters and marks keep the fan.
+        val wordy = options0.any { it.codePointCount(0, it.length) > 4 }
+        if (prefs.holdCompass && !wordy && options0.size >= 2 && com.herdofhelpers.helperboard.core.CompassRing.fits(options0.size)) {
             showCompass(key, options0, p); return
         }
         val options = if (k[0] - f[0] + key.width / 2 > frameW / 2) com.herdofhelpers.helperboard.core.Alternates.mirrorPairs(options0) else options0

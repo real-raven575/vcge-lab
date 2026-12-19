@@ -526,7 +526,7 @@ class VaultActivity : Activity() {
      */
     private fun voiceStorageSection() {
         val mb = takes.totalBytes() / 1_048_576
-        section("🎙 Voice storage and settings", "$mb MB used · Trash after ${prefs.keepDays} days")
+        section(VOICE_SETTINGS, "$mb MB used · Trash after ${prefs.keepDays} days")
         // Days and limits as chips: a slider made round numbers hard to pick (CRTV-0119).
         text("Untouched takes move to Trash, then Trash empties. Kept takes are never removed. Using $mb MB.")
         fun withNow(list: List<Int>, now: Int) = (list + now).distinct().sorted()
@@ -1852,6 +1852,8 @@ class VaultActivity : Activity() {
         const val EXTRA_OPEN = "open"
         const val EXTRA_EDITOR = "editor"
         const val TAKE_VAULT = "🎙 Voice takes"
+        /** The music, mic and storage choices (hold 🎙 ⚙ opens here). */
+        const val VOICE_SETTINGS = "🎙 Voice storage and settings"
         const val EXTRA_ROBOT_GAP = "robotGapMs"
     }
 }
