@@ -18,11 +18,26 @@ object Whisper {
     /** Longest take read in one go (10 minutes), so memory stays small. Longer takes use the phone engine. */
     const val MAX_SECONDS = 600
 
-    private val loaded: Boolean = runCatching { System.loadLibrary("hbwhisper"); true }.getOrDefault(false)
+    /**
+     * Whisper is built for the arm64 dot-product and half-float maths (CMakeLists.txt). An older chip without them
+     * (raven575 12-20: an Android 11 tablet stopped twice with a native crash) would crash on the first take, so
+     * those chips skip Whisper and use the phone's own engine. Reads the chip's feature list; unknown = allowed.
+     */
+    private val chipOk: Boolean = runCatching {
+        if (android.os.Build.SUPPORTED_ABIS.firstOrNull() != "arm64-v8a") return@runCatching true
+        val features = File("/proc/cpuinfo").readLines().filter { it.startsWith("Features") }
+        features.isEmpty() || features.all { line -> val f = line.substringAfter(':').trim().split(' ')
+            "asimddp" in f && "asimdhp" in f }
+    }.getOrDefault(true)
+    private val loaded: Boolean = chipOk && runCatching { System.loadLibrary("hbwhisper"); true }.getOrDefault(false)
     private var handle = 0L
     private val lock = Any()
     /** Why Whisper isn't running, for the notice; null when it is fine. */
-    @Volatile var problem: String? = if (loaded) null else "Whisper isn't in this build"; private set
+    @Volatile var problem: String? = when {
+        !chipOk -> "This device's chip is too old for Whisper, so the phone's own voice engine is used"
+        loaded -> null
+        else -> "Whisper isn't in this build"
+    }; private set
 
     @JvmStatic private external fun nativeInit(path: String): Long
     @JvmStatic private external fun nativeFree(handle: Long)
