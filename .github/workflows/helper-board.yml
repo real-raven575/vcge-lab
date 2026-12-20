@@ -80,6 +80,9 @@ jobs:
         run: |
           unzip -l app/build/outputs/apk/debug/app-debug.apk | grep -E "libhbwhisper.so|whisper-base.en-q5_1.bin"
           test "$(unzip -l app/build/outputs/apk/debug/app-debug.apk | grep -c libhbwhisper.so)" -eq 2
+          # Older-chip copy (arm64 only): sizes printed so the extra APK size is on record.
+          unzip -lv app/build/outputs/apk/debug/app-debug.apk | grep -E "libhbwhisper(_v8)?.so"
+          test "$(unzip -l app/build/outputs/apk/debug/app-debug.apk | grep -c 'arm64-v8a/libhbwhisper_v8.so')" -eq 1
           ls -l app/build/outputs/apk/debug/app-debug.apk
 
       - name: No internet permission (fails if the app could go online)
