@@ -23,6 +23,12 @@ class LiveTranscriber(
     private val onText: (String, Long, LongRange) -> Unit,
     /** Laughter markers: the detector and the (laugh, giggle) words, or null when turned off. */
     private val laughs: Pair<LaughDetector, Pair<String, String>>? = null,
+    /**
+     * Whisper as you go (raven575 card 21:41 UTC 12-20): devices older than Android 13 can't feed saved audio to the
+     * phone's offline engine, so offline Whisper reads each part instead. Whisper is slower, so every part that
+     * piled up while it was busy is read together (more words around each one, fewer reads on a slow chip).
+     */
+    private val whisper: ((LongRange, String?) -> String?)? = null,
 ) {
     private val listener = java.util.concurrent.Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
@@ -85,24 +91,34 @@ class LiveTranscriber(
             if (scannerDone) onFinished?.let { cb -> onFinished = null; cb(com.herdofhelpers.helperboard.core.DictationJoin.joinParts(texts).ifEmpty { null }) }
             return
         }
+        var range = next
+        if (whisper != null) while (queue.isNotEmpty()) { range = range.first..queue.removeFirst().last }
         busy = true
         // The silence between parts, in ms (16 kHz, 16-bit: 32 bytes per ms). Each part carries 0.3 s of padding at
         // both ends, so a gap between parts is the pause minus 0.6 s; parts cut only for length touch (pause 0).
         val raw = if (lastEnd < 0) 0L else (next.first - lastEnd) / 32
         val gapMs = if (raw > 0) raw + 600 else 0L
-        lastEnd = next.last
-        transcriber.recognize(audio, next, language) { text, _ ->
+        lastEnd = range.last
+        val read: (((String?, Int?) -> Unit) -> Unit) = { cb ->
+            val w = whisper
+            if (w == null) transcriber.recognize(audio, range, language, cb)
+            else {
+                val lead = texts.joinToString(" ") { it.first }.takeLast(200).ifEmpty { null }
+                listener.execute { val t = runCatching { w(range, lead) }.getOrNull(); main.post { cb(t, null) } }
+            }
+        }
+        read { text, _ ->
             val words = text?.trim().orEmpty()
             fun done(t: String) {
                 busy = false
-                if (t.isEmpty()) emptyParts++ else { texts += t to gapMs; onText(t, gapMs, next) }
+                if (t.isEmpty()) emptyParts++ else { texts += t to gapMs; onText(t, gapMs, range) }
                 pump()
             }
             val l = laughs
             if (l == null || !l.first.available) done(words)
             else listener.execute {
                 // The speech engine drops laughing; the sound model listens to the same part (raven575, 11-24).
-                val heard = runCatching { l.first.listen(audio, next) }.getOrDefault(emptyList())
+                val heard = runCatching { l.first.listen(audio, range) }.getOrDefault(emptyList())
                 val t = com.herdofhelpers.helperboard.core.LaughMarks.place(words, heard, l.second.first, l.second.second)
                 main.post { done(t) }
             }

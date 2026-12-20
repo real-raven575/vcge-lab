@@ -2679,13 +2679,20 @@ class HelperBoardIme : InputMethodService() {
         // Live voice: text appears while you talk; the whole take is still saved first, as always.
         val tr = Transcriber(this)
         holdLive = false; heldLive.setLength(0); deferBox = null; deferTake = null
-        if (prefs.liveVoice && tr.available()) {
+        // Android 13+: the phone's offline engine types as you talk and Whisper tidies. Older (raven575 12-20, Android
+        // 11 tablet): Whisper itself reads each part as you pause, then tidies the whole take at the end.
+        val whisperLive = !tr.available() && Whisper.canRead(this, take.language, takes.audio(take.id))
+        if (prefs.liveVoice && (tr.available() || whisperLive)) {
             liveInsert = true
             liveStartBefore = currentInputConnection?.getTextBeforeCursor(WHOLE, 0)?.toString()
             val laughWords = com.herdofhelpers.helperboard.core.LaughMarks.STYLES.getOrNull(prefs.laughStyle)?.second
             val laugh = laughWords?.let { w -> (laughDetector ?: LaughDetector(this).also { laughDetector = it })
                 .also { it.threshold = com.herdofhelpers.helperboard.core.LaughMarks.threshold(prefs.laughEasy) } to w }
-            startRolling(take, liveStartBefore)
+            if (!whisperLive) startRolling(take, liveStartBefore)
+            val spellings = runCatching { com.herdofhelpers.helperboard.core.SpellOnce.parse(prefs.spellOnce).map { it.second }.distinct().take(40) }.getOrDefault(emptyList())
+            val audioFile = takes.audio(take.id)
+            val reader: ((LongRange, String?) -> String?)? = if (!whisperLive) null else { range, lead ->
+                Whisper.read(this, audioFile, spellings, fromByte = range.first, toByte = range.last + 1, lead = lead) }
             live = LiveTranscriber(tr, takes.audio(take.id), take.language, { text, gapMs, range ->
                 if (holdLive || holdWhileHidden() || deferBox != null) heldLive.append(if (heldLive.isEmpty()) "" else " ").append(text)
                 else insertDictation(text, liveInsert, gapMs, hold = true) { seam -> rollAt(seam, gapMs) }
@@ -2695,7 +2702,7 @@ class HelperBoardIme : InputMethodService() {
                 main.postAtTime({
                     if (rollParts == n && recorder != null) currentInputConnection?.getTextBeforeCursor(WHOLE, 0)?.toString()?.let { rollAt(it, SNIP_PAUSE_MS) }
                 }, recToken, SystemClock.uptimeMillis() + SNIP_PAUSE_MS)
-            }, laugh).also { it.start() }
+            }, laugh, reader).also { it.start() }
         }
         render()
         tick()
