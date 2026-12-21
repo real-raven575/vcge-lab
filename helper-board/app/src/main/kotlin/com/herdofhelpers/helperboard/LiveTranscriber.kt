@@ -92,7 +92,7 @@ class LiveTranscriber(
             return
         }
         var range = next
-        if (whisper != null) while (queue.isNotEmpty()) { range = range.first..queue.removeFirst().last }
+        if (whisper != null) while (true) { val more = queue.removeFirstOrNull() ?: break; range = range.first..more.last }
         busy = true
         // The silence between parts, in ms (16 kHz, 16-bit: 32 bytes per ms). Each part carries 0.3 s of padding at
         // both ends, so a gap between parts is the pause minus 0.6 s; parts cut only for length touch (pause 0).
