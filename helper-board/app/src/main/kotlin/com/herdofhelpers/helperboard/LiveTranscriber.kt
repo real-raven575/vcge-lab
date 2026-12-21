@@ -91,7 +91,7 @@ class LiveTranscriber(
             if (scannerDone) onFinished?.let { cb -> onFinished = null; cb(com.herdofhelpers.helperboard.core.DictationJoin.joinParts(texts).ifEmpty { null }) }
             return
         }
-        var range = next
+        var range: LongRange = next
         if (whisper != null) while (true) { val more = queue.removeFirstOrNull() ?: break; range = range.first..more.last }
         busy = true
         // The silence between parts, in ms (16 kHz, 16-bit: 32 bytes per ms). Each part carries 0.3 s of padding at
