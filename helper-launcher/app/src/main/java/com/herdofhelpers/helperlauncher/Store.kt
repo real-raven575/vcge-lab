@@ -2,10 +2,12 @@ package com.herdofhelpers.helperlauncher
 
 import android.content.Context
 import com.herdofhelpers.helperlauncher.core.ChangeLog
+import com.herdofhelpers.helperlauncher.core.EasyApps
 import com.herdofhelpers.helperlauncher.core.EasyChoice
 import com.herdofhelpers.helperlauncher.core.EasyChoices
 import com.herdofhelpers.helperlauncher.core.HomeColumns
 import com.herdofhelpers.helperlauncher.core.HomeLayout
+import com.herdofhelpers.helperlauncher.core.IconTheme
 
 /** Everything Helper Launcher remembers, kept on the phone only (app-private settings, never backed up). */
 class Store(context: Context) {
@@ -31,6 +33,19 @@ class Store(context: Context) {
     var easy: List<EasyChoice>
         get() = EasyChoices.decode(prefs.getString(KEY_EASY, null))
         set(v) { prefs.edit().putString(KEY_EASY, EasyChoices.encode(v)).apply() }
+
+    /** Which app each Easy button opens, where the person picked one ("package/activity"). */
+    val easyApps: Map<EasyChoice, String> get() = EasyApps.decode(prefs.getString(KEY_EASY_APPS, null))
+
+    /** Easy buttons whose "which app?" question was already asked (first tap asks once, raven575 12-16). */
+    fun asked(choice: EasyChoice): Boolean = choice.name in (prefs.getString(KEY_ASKED, null) ?: "").split(',')
+    fun markAsked(choice: EasyChoice) {
+        val now = (prefs.getString(KEY_ASKED, null) ?: "").split(',').filter { it.isNotEmpty() }.toSet() + choice.name
+        prefs.edit().putString(KEY_ASKED, now.sorted().joinToString(",")).apply()
+    }
+
+    /** Which button pictures the Easy home screen shows (Creative's set, raven575's pick 12-15). */
+    val iconTheme: IconTheme get() = IconTheme.decode(prefs.getString(KEY_ICONS, null))
 
     /** Every settings change, so one tap can put it back (project tree step 1.2). On the phone only. */
     val log: ChangeLog get() = ChangeLog.decode(prefs.getString(KEY_LOG, null))
@@ -66,9 +81,12 @@ class Store(context: Context) {
     }
 
     fun changeMode(m: Mode) = changeTo(KEY_MODE, "Home screen style", m.name)
-    fun changeColumns(n: Int) = changeTo(KEY_COLUMNS, "Apps across", HomeColumns.clamp(n).toString())
+    fun changeColumns(n: Int) = changeTo(KEY_COLUMNS, "Apps in each row", HomeColumns.clamp(n).toString())
     fun changeEasy(v: List<EasyChoice>) = changeTo(KEY_EASY, "Easy home buttons", EasyChoices.encode(v))
     fun changeHome(v: HomeLayout) = changeTo(KEY_HOME, "Apps on the home screen", v.encode())
+    fun changeEasyApp(choice: EasyChoice, key: String?) =
+        changeTo(KEY_EASY_APPS, "App for ${'$'}{choice.title}", EasyApps.encode(EasyApps.with(easyApps, choice, key)))
+    fun changeIconTheme(t: IconTheme) = changeTo(KEY_ICONS, "Button pictures", t.id)
 
     private fun saveLog(l: ChangeLog) { prefs.edit().putString(KEY_LOG, l.encode()).apply() }
 
@@ -78,5 +96,8 @@ class Store(context: Context) {
         const val KEY_COLUMNS = "columns"
         const val KEY_HOME = "home"
         const val KEY_EASY = "easy"
+        const val KEY_ICONS = "icon_theme"
+        const val KEY_EASY_APPS = "easy_apps"
+        const val KEY_ASKED = "easy_apps_asked"
     }
 }

@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Helper Launcher, HQ-0512 FINAL Team vCGE: Creative (Crayon), 2026-12-15. Art is a draft for a human artist, not canon. Static: no animation. Easy button CALENDAR "Calendar", theme Crayon everyday things (D), from set everyday, line 1.6 dp. Vector = clean shapes; crayon grain only in the PNG. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path android:pathData="M6 5H18A2 2 0 0 1 20 7V19A2 2 0 0 1 18 21H6A2 2 0 0 1 4 19V7A2 2 0 0 1 6 5Z"
+        android:fillColor="#FFF4DF"
+        android:strokeColor="#2B4F4A" android:strokeWidth="1.6"
+        android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M6 5H18A2 2 0 0 1 20 7V9.6H4V7A2 2 0 0 1 6 5Z"
+        android:fillColor="#E0795A"
+        android:strokeColor="#2B4F4A" android:strokeWidth="1.6"
+        android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M8 3V6.6"
+        android:strokeColor="#2B4F4A" android:strokeWidth="1.6"
+        android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M16 3V6.6"
+        android:strokeColor="#2B4F4A" android:strokeWidth="1.6"
+        android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M8.8 15.2A3.2 3.2 0 1 0 15.2 15.2A3.2 3.2 0 1 0 8.8 15.2Z"
+        android:fillColor="#F2B84B"
+        android:strokeColor="#2B4F4A" android:strokeWidth="1.6"
+        android:strokeLineCap="round" android:strokeLineJoin="round" />
+</vector>

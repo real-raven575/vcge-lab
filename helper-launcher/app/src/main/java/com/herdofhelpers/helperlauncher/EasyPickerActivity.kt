@@ -60,7 +60,7 @@ class EasyPickerActivity : Activity() {
             if (!here && !on) return@button
             val before = store.easy
             val after = EasyChoices.toggle(before, c)
-            if (after == before && !on) android.widget.Toast.makeText(this, "The home screen is full. Take one off first.", android.widget.Toast.LENGTH_LONG).show()
+            if (after == before && !on) android.widget.Toast.makeText(this, "The home screen is full. Remove one to make room.", android.widget.Toast.LENGTH_LONG).show()
             store.changeEasy(after)
             render()
         }.apply { gravity = Gravity.CENTER_VERTICAL or Gravity.START; alpha = if (here || on) 1f else 0.5f }

@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Helper Launcher, HQ-0512 FINAL Team vCGE: Creative (Crayon), 2026-12-15. Art is a draft for a human artist, not canon. Static: no animation. Easy button WEB "Web", theme Crayon keycaps, from set keycap, line 1.6 dp. Vector = clean shapes; crayon grain only in the PNG. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path android:pathData="M6.8 2.6H17.2A4.4 4.4 0 0 1 21.6 7V17.2A4.4 4.4 0 0 1 17.2 21.6H6.8A4.4 4.4 0 0 1 2.4 17.2V7A4.4 4.4 0 0 1 6.8 2.6Z"
+        android:fillColor="#D4F1EC"
+        android:strokeColor="#2B4F4A" android:strokeWidth="1.28"
+        android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M7.6 3.8H16.4A3.2 3.2 0 0 1 19.6 7V15.2A3.2 3.2 0 0 1 16.4 18.4H7.6A3.2 3.2 0 0 1 4.4 15.2V7A3.2 3.2 0 0 1 7.6 3.8Z"
+        android:fillColor="#FFFFFF" />
+    <group android:translateX="4.08" android:translateY="3.18" android:scaleX="0.66" android:scaleY="0.66">
+        <path android:pathData="M3 12A9 9 0 1 0 21 12A9 9 0 1 0 3 12Z"
+            android:fillColor="#8EC9F0"
+            android:strokeColor="#2B4F4A" android:strokeWidth="1.94"
+            android:strokeLineCap="round" android:strokeLineJoin="round" />
+    </group>
+    <group android:translateX="4.08" android:translateY="3.18" android:scaleX="0.66" android:scaleY="0.66">
+        <path android:pathData="M12 3A4.3 9 0 0 1 12 21A4.3 9 0 0 1 12 3Z"
+            android:strokeColor="#2B4F4A" android:strokeWidth="1.94"
+            android:strokeLineCap="round" android:strokeLineJoin="round" />
+    </group>
+    <group android:translateX="4.08" android:translateY="3.18" android:scaleX="0.66" android:scaleY="0.66">
+        <path android:pathData="M3 12H21"
+            android:strokeColor="#2B4F4A" android:strokeWidth="1.94"
+            android:strokeLineCap="round" android:strokeLineJoin="round" />
+    </group>
+    <group android:translateX="4.08" android:translateY="3.18" android:scaleX="0.66" android:scaleY="0.66">
+        <path android:pathData="M4.6 7.6H19.4"
+            android:strokeColor="#2B4F4A" android:strokeWidth="1.94"
+            android:strokeLineCap="round" android:strokeLineJoin="round" />
+    </group>
+    <group android:translateX="4.08" android:translateY="3.18" android:scaleX="0.66" android:scaleY="0.66">
+        <path android:pathData="M4.6 16.4H19.4"
+            android:strokeColor="#2B4F4A" android:strokeWidth="1.94"
+            android:strokeLineCap="round" android:strokeLineJoin="round" />
+    </group>
+    <group android:translateX="4.08" android:translateY="3.18" android:scaleX="0.66" android:scaleY="0.66">
+        <path android:pathData="M14.6 13.6L21.2 16.4L18.4 17.5L20.4 20.2L19 21.2L17 18.5L15.4 20.6Z"
+            android:fillColor="#F2B84B"
+            android:strokeColor="#2B4F4A" android:strokeWidth="1.45"
+            android:strokeLineCap="round" android:strokeLineJoin="round" />
+    </group>
+</vector>

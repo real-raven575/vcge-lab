@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Helper Launcher, HQ-0512 FINAL Team vCGE: Creative (Crayon), 2026-12-15. Art is a draft for a human artist, not canon. Static: no animation. Easy button CLOCK "Alarm", theme Plain colour (Teal + honey), from set plaincolour, line 1.6 dp, light. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path android:pathData="M3.4 8.8C1.8 6.6 3.4 2.8 6.6 2.9C7.9 3 8.9 3.6 9.4 4.4Z"
+        android:fillColor="#F2B84B"
+        android:strokeColor="#2B6E64" android:strokeWidth="0.96"
+        android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M20.6 8.8C22.2 6.6 20.6 2.8 17.4 2.9C16.1 3 15.1 3.6 14.6 4.4Z"
+        android:fillColor="#F2B84B"
+        android:strokeColor="#2B6E64" android:strokeWidth="0.96"
+        android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M7.2 19.4L5.6 21.2"
+        android:strokeColor="#2B6E64" android:strokeWidth="1.6"
+        android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M16.8 19.4L18.4 21.2"
+        android:strokeColor="#2B6E64" android:strokeWidth="1.6"
+        android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M4.4 13A7.6 7.6 0 1 0 19.6 13A7.6 7.6 0 1 0 4.4 13Z"
+        android:fillColor="#FFFFFF"
+        android:strokeColor="#2B6E64" android:strokeWidth="1.6"
+        android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M12 9V13L14.8 14.8"
+        android:strokeColor="#2B6E64" android:strokeWidth="1.6"
+        android:strokeLineCap="round" android:strokeLineJoin="round" />
+</vector>

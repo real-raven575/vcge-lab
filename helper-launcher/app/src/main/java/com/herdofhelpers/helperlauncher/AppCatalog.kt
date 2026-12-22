@@ -64,7 +64,7 @@ class AppCatalog(private val context: Context, private val onChange: () -> Unit)
         try {
             launcher.startMainActivity(info.componentName, user, bounds(from), null)
         } catch (e: Exception) {
-            toast("${entry.label} could not open.")
+            toast("${entry.label} did not open. Please try again.")
         }
     }
 

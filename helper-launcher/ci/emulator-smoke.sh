@@ -122,6 +122,14 @@ adb shell am start -W -n "$HOME_ACT" --es previewMode easy
 sleep 2
 expect "Phone"
 shot 5-easy-home
+# First tap of an Easy button asks once which app it should open (raven575 12-16). Cancel keeps it unasked.
+tap "Camera"
+sleep 2
+expect "Which app should Camera open"
+shot 5b-which-app
+adb shell input keyevent KEYCODE_BACK
+sleep 1
+expect "Phone"
 no_crash
 
 step "7 of 9: Settings open locked"
@@ -129,7 +137,7 @@ tap "Settings"
 sleep 2
 expect "Locked: hold here to unlock"
 # raven575's phone showed the mouse note on a touch screen (12-12); a touch screen must get the touch note.
-expect "Touch: tap a setting"
+expect "Tap a setting to change it"
 shot 6-settings-locked
 # Hold the lock like a finger (0.6 s, no movement): the dial-style lock opens at 0.25 s, while the finger is down.
 hold "Locked: hold here to unlock" 600
