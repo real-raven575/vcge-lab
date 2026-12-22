@@ -21,7 +21,7 @@ class PermissionsActivity : Activity() {
         val offline = Permissions.offline(this)
         page.addView(Ui.text(this,
             if (offline) "✅ No internet: Helper Launcher cannot go online. Nothing you do here leaves this phone."
-            else "⚠️ This build can go online. That breaks the Helper Launcher rule; please tell your helper.",
+            else "⚠️ This copy of Helper Launcher can go online. It should not. Please tell your helper.",
             18f, bold = true).apply {
             background = Ui.round(if (offline) Ui.TILE_COLOURS[2] else Ui.TILE_COLOURS[0], Ui.dp(context, 12).toFloat())
             val p = Ui.dp(context, 12); setPadding(p, p, p, p)
@@ -31,7 +31,7 @@ class PermissionsActivity : Activity() {
         if (lines.isEmpty()) {
             page.addView(Ui.text(this, "Helper Launcher asks for nothing else.", 18f), Ui.wide(this, 8))
         } else {
-            page.addView(Ui.text(this, "It asks to:", 20f, bold = true).apply { setPadding(0, Ui.dp(context, 12), 0, 0) })
+            page.addView(Ui.text(this, "It asks permission to:", 20f, bold = true).apply { setPadding(0, Ui.dp(context, 12), 0, 0) })
             lines.forEach { l ->
                 val mark = if (l.granted) "✔ Allowed" else "✖ Not allowed"
                 page.addView(Ui.text(this, "• ${l.plain}  ($mark)", 18f).apply {
@@ -40,7 +40,7 @@ class PermissionsActivity : Activity() {
             }
         }
 
-        page.addView(Ui.button(this, "Change these on the phone's own settings page") {
+        page.addView(Ui.button(this, "Change these in the phone's Settings") {
             runCatching {
                 startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
             }

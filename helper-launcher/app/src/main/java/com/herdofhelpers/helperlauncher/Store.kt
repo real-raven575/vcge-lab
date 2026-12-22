@@ -81,7 +81,7 @@ class Store(context: Context) {
     }
 
     fun changeMode(m: Mode) = changeTo(KEY_MODE, "Home screen style", m.name)
-    fun changeColumns(n: Int) = changeTo(KEY_COLUMNS, "Apps across", HomeColumns.clamp(n).toString())
+    fun changeColumns(n: Int) = changeTo(KEY_COLUMNS, "Apps in each row", HomeColumns.clamp(n).toString())
     fun changeEasy(v: List<EasyChoice>) = changeTo(KEY_EASY, "Easy home buttons", EasyChoices.encode(v))
     fun changeHome(v: HomeLayout) = changeTo(KEY_HOME, "Apps on the home screen", v.encode())
     fun changeEasyApp(choice: EasyChoice, key: String?) =

@@ -194,7 +194,7 @@ class HomeActivity : Activity() {
         val page = Ui.vertical(this, 14)
         page.addView(header(big = true))
         if (picks.isEmpty()) {
-            page.addView(Ui.text(this, "No buttons picked yet. Open Settings below to choose what goes here.", 22f).apply {
+            page.addView(Ui.text(this, "No buttons yet. Tap Settings below to choose what goes here.", 22f).apply {
                 setPadding(0, Ui.dp(context, 32), 0, 0)
             })
         }
@@ -229,7 +229,7 @@ class HomeActivity : Activity() {
         val open = EasyResolver.resolve(this, choice, store.easyApps[choice])
         if (open == null) { LogBook.note("tap", "Easy button ${choice.title}: no app for it"); toast("There is no ${choice.title} app on this phone yet.") }
         else runCatching { startActivity(open); LogBook.note("tap", "Easy button ${choice.title}: opened") }
-            .onFailure { LogBook.note("tap", "Easy button ${choice.title}: could not open (${it.javaClass.simpleName})"); toast("${choice.title} could not open.") }
+            .onFailure { LogBook.note("tap", "Easy button ${choice.title}: could not open (${it.javaClass.simpleName})"); toast("${choice.title} did not open. Please try again.") }
     }
 
     private fun fullView(): View {
@@ -241,7 +241,7 @@ class HomeActivity : Activity() {
 
         val pinned = store.home.keys.mapNotNull { catalog.find(it) }
         if (pinned.isEmpty()) {
-            page.addView(Ui.text(this, "Your home screen is empty. Open All apps and hold an app to add it here.", 18f).apply {
+            page.addView(Ui.text(this, "Your home screen is empty. Tap All apps, then press and hold an app until a menu shows, and pick Add to home screen.", 18f).apply {
                 setPadding(Ui.dp(context, 8), Ui.dp(context, 24), Ui.dp(context, 8), Ui.dp(context, 24))
             })
         }
@@ -328,8 +328,8 @@ class HomeActivity : Activity() {
         val menu = PopupMenu(this, anchor)
         val pinned = store.home.contains(app.key)
         if (onHome) {
-            menu.menu.add(0, 1, 0, "◀  Move earlier")
-            menu.menu.add(0, 2, 1, "▶  Move later")
+            menu.menu.add(0, 1, 0, "◀  Move left")
+            menu.menu.add(0, 2, 1, "▶  Move right")
         }
         menu.menu.add(0, if (pinned) 3 else 4, 2, if (pinned) "Remove from home screen" else "Add to home screen")
         menu.menu.add(0, 5, 3, "App info")
@@ -341,7 +341,7 @@ class HomeActivity : Activity() {
                 4 -> {
                     val before = store.home
                     store.changeHome(before.add(app.key))
-                    toast(if (store.home == before) "The home screen is full." else "${app.label} is on your home screen.")
+                    toast(if (store.home == before) "The home screen is full. Remove an app to make room." else "${app.label} is on your home screen.")
                 }
                 5 -> catalog.openAppInfo(app)
             }

@@ -137,7 +137,7 @@ tap "Settings"
 sleep 2
 expect "Locked: hold here to unlock"
 # raven575's phone showed the mouse note on a touch screen (12-12); a touch screen must get the touch note.
-expect "Touch: tap a setting"
+expect "Tap a setting to change it"
 shot 6-settings-locked
 # Hold the lock like a finger (0.6 s, no movement): the dial-style lock opens at 0.25 s, while the finger is down.
 hold "Locked: hold here to unlock" 600
