@@ -145,6 +145,20 @@ sleep 1
 expect "Settings unlocked"
 shot 6b-settings-unlocked
 no_crash
+# Connect a computer (raven575 12-22): unlocked Settings opens the guide; Android 14 gets the Wi-Fi steps.
+read -r SW SH <<<"$(adb shell wm size | tr -d '\r' | grep -o '[0-9]*x[0-9]*' | tail -1 | tr x ' ')"
+for _ in $(seq 1 12); do
+  if screen_xml | tr '>' '\n' | grep -q 'text="[^"]*Set up developer mode'; then break; fi
+  adb shell input swipe $((SW/2)) $((SH*6/10)) $((SW/2)) $((SH*4/10)) 300; sleep 1
+done
+tap "Set up developer mode"
+sleep 2
+expect "This phone can do it over Wi-Fi"
+expect "Open About phone"
+shot 6c-connect-a-computer
+adb shell input keyevent KEYCODE_BACK
+sleep 2
+no_crash
 
 step "8 of 9: What this app can see (never locked) shows the no-internet badge"
 # Swipe up inside the real screen (this emulator is small; a fixed 1600 px start was off the screen, run 49061779071).

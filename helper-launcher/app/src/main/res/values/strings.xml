@@ -4,4 +4,5 @@
     <string name="settings_title">Helper Launcher settings</string>
     <string name="easy_picker_title">What do you want on your home screen?</string>
     <string name="permissions_title">What this app can see</string>
+    <string name="computer_link_title">Connect a computer</string>
 </resources>
