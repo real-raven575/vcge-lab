@@ -133,6 +133,11 @@ class SettingsActivity : Activity() {
         }
         controls.addView(iconPreview(store.iconTheme), Ui.wide(this, 8))
 
+        controls.addView(section("Connect a computer (for helpers)"))
+        controls.addView(Ui.button(this, "🔌 Set up developer mode + debugging") {
+            change { startActivity(Intent(this, ComputerLinkActivity::class.java)) }
+        }.apply { isEnabled = unlocked }, Ui.wide(this, 4))
+
         controls.addView(section("Recent changes"))
         val log = store.log
         val recent = log.recent(5)

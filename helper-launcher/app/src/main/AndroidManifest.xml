@@ -91,5 +91,10 @@
             android:name=".EasyPickerActivity"
             android:exported="false"
             android:label="@string/easy_picker_title" />
+
+        <activity
+            android:name=".ComputerLinkActivity"
+            android:exported="false"
+            android:label="@string/computer_link_title" />
     </application>
 </manifest>
