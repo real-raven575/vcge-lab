@@ -65,6 +65,8 @@ data class Key(
     val notchH: Float = 0f,
     /** Layout Lab: what holding the key types first (its secondary); null = the built-in one, "" = none. */
     val hold: String? = null,
+    /** Layout editor: held 2 s to lock it in place, so it can't be moved or changed until unlocked (raven575 17:34 UTC 12-18). */
+    val locked: Boolean = false,
 )
 
 /**

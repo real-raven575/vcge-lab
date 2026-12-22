@@ -4,7 +4,7 @@ package com.herdofhelpers.helperboard.core
  * A key layout made in the Layout Lab page (testbench/www/layout-lab.html) and pasted into Settings.
  * Format: {"format":"helper-board-layout","version":1,"name":..,"rows":[{"h":48,"keys":[{"l","o","k","w","g"}]}]}
  * l = what the key shows, o = what it types, k = KeyKind name, w = width in letters, g = space before it,
- * m = a ✦ multi-key's items (tap types the first, hold shows all).
+ * m = a ✦ multi-key's items (tap types the first, hold shows all); on a letter key, its own hold choices in order.
  * Optional "face":{"lx","ly","hx","hy"} places the letter and the hold mark on every key (see [KeyFace]).
  * A row shorter than the widest gets the rest as empty space at its end, the same as the Lab draws it.
  *
@@ -90,6 +90,8 @@ data class LabLayout(
             KeyKind.CHAR, KeyKind.MULTI, KeyKind.SHIFT, KeyKind.BACKSPACE, KeyKind.ENTER, KeyKind.SPACE, KeyKind.MIC,
             KeyKind.LEFT, KeyKind.RIGHT, KeyKind.UNDO, KeyKind.CAPS_LOCK, KeyKind.MODE_NUMBERS, KeyKind.MODE_SYMBOLS,
             KeyKind.MODE_EMOJI, KeyKind.MODE_TAKES, KeyKind.SETTINGS, KeyKind.TAB, KeyKind.UP, KeyKind.DOWN, KeyKind.REDO, KeyKind.MODE_ABC,
+            // Layer Wings keys in a drawn layout (raven575 17:23 UTC 12-18: Arc Wings).
+            KeyKind.WING_NUM, KeyKind.WING_NAV,
         )
 
         fun units(row: List<Key>): Float = row.sumOf { (it.weight + it.gap).toDouble() }.toFloat()
@@ -160,9 +162,9 @@ data class LabLayout(
                     if (kind == KeyKind.CHAR && out.isEmpty() && label.trim().lowercase() in setOf("tab", "⇥", "⇥ tab")) kind = KeyKind.TAB
                     if (kind == KeyKind.CHAR && out.isEmpty()) fail("A letter key in row ${r + 1} types nothing.")
                     val items = (k["m"] as? List<*>)?.filterIsInstance<String>()?.map { it.take(12) }?.filter { it.isNotEmpty() }
-                        ?.take(12)?.takeIf { kind == KeyKind.MULTI && it.isNotEmpty() }
+                        ?.take(12)?.takeIf { (kind == KeyKind.MULTI || kind == KeyKind.CHAR) && it.isNotEmpty() }
                     Key(
-                        label = label, output = items?.first() ?: if (kind == KeyKind.CHAR || kind == KeyKind.MULTI) out else label,
+                        label = label, output = items?.takeIf { kind == KeyKind.MULTI }?.first() ?: if (kind == KeyKind.CHAR || kind == KeyKind.MULTI) out else label,
                         items = items,
                         weight = ((k["w"] as? Double) ?: 1.0).toFloat().coerceIn(0.5f, 6f), kind = kind,
                         gap = ((k["g"] as? Double) ?: 0.0).toFloat().coerceIn(0f, 3f),
@@ -174,6 +176,7 @@ data class LabLayout(
                         hold = (k["h"] as? String)?.take(12),
                         dx = ((k["x"] as? Double) ?: 0.0).toFloat().coerceIn(-2f, 2f),
                         dy = ((k["y"] as? Double) ?: 0.0).toFloat().coerceIn(-2f, 2f),
+                        locked = k["lk"] == true,
                     )
                 }
             }
