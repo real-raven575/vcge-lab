@@ -49,7 +49,11 @@ object CrashLog {
                 val late = android.os.SystemClock.uptimeMillis() - answered.get()
                 if (late > 3000 && !written) {
                     written = true
-                    val trace = android.os.Looper.getMainLooper().thread.stackTrace.take(30).joinToString("\n") { "  at $it" }
+                    val frames = android.os.Looper.getMainLooper().thread.stackTrace
+                    // 12-25: a 35 s "stall" from 12-23 showed the main thread idle (nativePollOnce): the phone had paused
+                    // the app, nothing was stuck. Only save a stall when the main thread is busy in real code.
+                    if (frames.firstOrNull()?.methodName == "nativePollOnce") continue
+                    val trace = frames.take(30).joinToString("\n") { "  at $it" }
                     val entry = "Stuck ${late / 1000} s+ at (UTC): ${java.time.Instant.now()}\n$trace\n"
                     runCatching { file.writeText(entry); addToHistory(context, entry) }
                 }
