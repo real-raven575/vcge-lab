@@ -59,9 +59,17 @@ class DialGrid(context: Context) : ViewGroup(context) {
         val g = cell as? ViewGroup ?: return
         val inner = (cw - g.paddingLeft - g.paddingRight) / d
         for (i in 0 until g.childCount) (g.getChildAt(i) as? DialView)?.let { dv ->
-            val s = inner.coerceIn(if (dv.simple) 100f else 160f, 272f)
+            val s = inner.coerceIn(if (dv.simple) 100f else 160f, maxDial(dv.simple))
             if (kotlin.math.abs(dv.sizeDp - s) > 0.5f) dv.sizeDp = s
         }
+    }
+
+    /** raven575 16:35 UTC 12-25: dials were still too big on the small screen. Cap each dial by the screen's
+     *  short side (advanced 50 %, simple 40 %), never past 272 dp, never under the dial's own minimum. */
+    private fun maxDial(simple: Boolean): Float {
+        val m = resources.displayMetrics
+        val shortDp = minOf(m.widthPixels, m.heightPixels) / d
+        return (shortDp * if (simple) 0.40f else 0.50f).coerceIn(if (simple) 100f else 160f, 272f)
     }
 
     companion object {
