@@ -7,10 +7,10 @@ OUT="${1:-shots/creative}"
 PKG=com.herdofhelpers.helperboard.proto
 ACT="$PKG/com.herdofhelpers.helperboard.VaultActivity"
 mkdir -p "$OUT"
-# The smoke test leaves a take running, and its floating 🎙 bubble covered part of every shot in build 160. Stop the
-# app first (the keyboard stays chosen and starts again by itself).
-adb shell am force-stop "$PKG" || true
-adb shell ime set "$PKG/com.herdofhelpers.helperboard.HelperBoardIme" || true
+# The smoke test leaves a take running, and its floating 🎙 bubble covered part of every shot in build 160. End it
+# from the app (build 162 tried force-stop: Android then fell back to its own keyboard, and Settings showed a freeze).
+adb shell am start -W -n "$ACT" --ez stopTake true >/dev/null 2>&1 || true
+sleep 2
 CARDS=("⭐ Most used" "🖼 Layout" "🎙 Voice takes" "⌨ Keys" "🪭 Fan (hold a key for more)" "✍ Typing help"
   "🕐 Time and date" "🔊 Sound and buzz" "🎙 Recording key look" "🎙 When the keyboard hides mid-take"
   "🎙 Voice storage and settings" "💾 Back up my settings (beta)" "🗂 Crash and freeze log" "🎨 Look (all free)"

@@ -227,6 +227,8 @@ class VaultActivity : Activity() {
             testSection(); return
         }
         if (intent.hasExtra(EXTRA_TEACH)) forceOpen = "📖 My words"
+        // CI screenshots: end a take the smoke test left running, so its floating bubble isn't in the pictures.
+        if (intent.getBooleanExtra(EXTRA_STOP_TAKE, false)) HelperBoardIme.instance?.stopFromOutside()
         val jump = intent.getStringExtra(EXTRA_OPEN)
         if (jump != null) { forceOpen = jump; opened.edit().putString(PANE, jump).apply() }
         if (intent.getBooleanExtra(EXTRA_FOCUS_TRY, false)) forceOpen = SET_UP
@@ -1849,6 +1851,7 @@ class VaultActivity : Activity() {
         /** Used by the emulator smoke test: open with the try-it box focused so the keyboard appears. */
         const val EXTRA_FOCUS_TRY = "focusTry"
         const val EXTRA_TRY_NUMBER = "tryNumber"
+        const val EXTRA_STOP_TAKE = "stopTake"
         /** Used by the emulator test: open on the keyboard test and have the robot type this sentence. */
         const val EXTRA_ROBOT = "robot"
         /** A word from the keyboard's ✏ Teach chip, filled into the "Sounds like" box. */
