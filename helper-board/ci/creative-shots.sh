@@ -7,6 +7,10 @@ OUT="${1:-shots/creative}"
 PKG=com.herdofhelpers.helperboard.proto
 ACT="$PKG/com.herdofhelpers.helperboard.VaultActivity"
 mkdir -p "$OUT"
+# The smoke test leaves a take running, and its floating 🎙 bubble covered part of every shot in build 160. Stop the
+# app first (the keyboard stays chosen and starts again by itself).
+adb shell am force-stop "$PKG" || true
+adb shell ime set "$PKG/com.herdofhelpers.helperboard.HelperBoardIme" || true
 CARDS=("⭐ Most used" "🖼 Layout" "🎙 Voice takes" "⌨ Keys" "🪭 Fan (hold a key for more)" "✍ Typing help"
   "🕐 Time and date" "🔊 Sound and buzz" "🎙 Recording key look" "🎙 When the keyboard hides mid-take"
   "🎙 Voice storage and settings" "💾 Back up my settings (beta)" "🗂 Crash and freeze log" "🎨 Look (all free)"
@@ -34,7 +38,13 @@ for cfg in "cover-upright 904x2316 420 0" "cover-sideways 904x2316 420 1" "inner
     adb shell input keyevent KEYCODE_BACK >/dev/null 2>&1 || true
     adb shell am start -W -f 0x10008000 -n "$ACT" --es open "'$c'" >/dev/null 2>&1 || true
     sleep 2; shot "$NAME-settings-$n"
-    adb shell input swipe 500 1500 500 500 400 >/dev/null 2>&1 || true; sleep 1; shot "$NAME-settings-$n-more"
+    # Scroll by screen size: sideways cover screens are short, so the open card sits below the first shot.
+    read -r W H < <(adb shell wm size | tr -d '\r' | grep -oE '[0-9]+x[0-9]+' | tail -1 | tr x ' ')
+    if [[ "$ROT" == 1 ]]; then t=$W; W=$H; H=$t; fi
+    for k in 1 2; do
+      adb shell input swipe $((W/2)) $((H*85/100)) $((W/2)) $((H*20/100)) 500 >/dev/null 2>&1 || true
+      sleep 1; shot "$NAME-settings-$n-more$k"
+    done
   done
   # The 123 page: a number box opens straight on it (build 159). Then the letters page in a text box.
   adb shell am start -W -f 0x10008000 -n "$ACT" --ez focusTry true --ez tryNumber true >/dev/null 2>&1 || true
