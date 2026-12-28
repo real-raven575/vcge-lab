@@ -572,7 +572,7 @@ class HelperBoardIme : InputMethodService() {
         dict = prefs.loadDictionary()
         policy = FieldPolicy.from(info.inputType, info.imeOptions, prefs.allowPrivateSaving)
         shift.doubleTapMs = 400 // double-tap locks again; so does a hold, its time set in Settings (raven575 12-15)
-        if (!restarting) mode = Mode.ABC
+        if (!restarting) mode = if (FieldPolicy.wantsNumberPad(info.inputType)) Mode.NUMBERS else Mode.ABC
         typed.clear(); lastFix = null; swipeAlternatives = emptyList(); lastSwiped = null
         loadWords()
         // Opening the keyboard reads the box from what Android already sent with it, not by asking the app: a slow

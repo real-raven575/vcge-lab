@@ -3,6 +3,7 @@ package com.herdofhelpers.helperboard.core
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 
 /** Loudness per 30 ms frame: [quiet] frames at 50, talking at 3000. */
@@ -233,6 +234,17 @@ class Build15Test {
         assertEquals("~", Alternates.hint("n", "~")); assertEquals(null, Alternates.hint("n", ""))
         // + holds = first.
         assertEquals("=", Alternates.forKey("+").first()); assertEquals("=", Alternates.hint("+"))
+    }
+
+    @Test fun digitOnlyBoxesOpenOnTheNumberPad() {
+        assertTrue(FieldPolicy.wantsNumberPad(0x02))          // number
+        assertTrue(FieldPolicy.wantsNumberPad(0x12))          // number PIN / password
+        assertTrue(FieldPolicy.wantsNumberPad(0x03))          // phone
+        assertTrue(FieldPolicy.wantsNumberPad(0x04))          // date / time
+        assertTrue(FieldPolicy.wantsNumberPad(0x14))          // date only
+        assertFalse(FieldPolicy.wantsNumberPad(0x01))         // plain text
+        assertFalse(FieldPolicy.wantsNumberPad(0x81))         // text password
+        assertFalse(FieldPolicy.wantsNumberPad(0))            // no type given
     }
 
     @Test fun numberPadCanBePhoneOrTenKey() {
