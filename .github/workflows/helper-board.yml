@@ -119,6 +119,9 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 55
+    # Write is only for the last step: it replaces the helper-board-shots branch (raven575 card 19:07 UTC 12-28).
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -147,3 +150,16 @@ jobs:
           name: helper-board-screenshots-${{ github.run_number }}
           path: shots/
           retention-days: 14
+      # Creative's screenshots (CRTV-0143/0144) on one branch git can fetch, replaced each run (one commit, no history),
+      # because artifact downloads are blocked where the Herd reads them. Emulator pictures, made-up data only.
+      - name: Save Creative screenshots to the helper-board-shots branch
+        if: always() && hashFiles('shots/creative/*.png') != ''
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          cd shots/creative
+          echo "Helper Board build ${{ github.run_number }}, commit ${{ github.sha }}" > BUILD.txt
+          git init -q -b helper-board-shots
+          git add .
+          git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -qm "Creative screenshots, build ${{ github.run_number }}"
+          git push -qf "https://x-access-token:${TOKEN}@github.com/${{ github.repository }}" helper-board-shots
