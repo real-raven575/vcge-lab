@@ -39,8 +39,8 @@ for cfg in "cover-upright 904x2316 420 0" "cover-sideways 904x2316 420 1" "inner
     adb shell am start -W -f 0x10008000 -n "$ACT" --es open "'$c'" >/dev/null 2>&1 || true
     sleep 2; shot "$NAME-settings-$n"
     # Scroll by screen size: sideways cover screens are short, so the open card sits below the first shot.
-    read -r W H < <(adb shell wm size | tr -d '\r' | grep -oE '[0-9]+x[0-9]+' | tail -1 | tr x ' ')
-    if [[ "$ROT" == 1 ]]; then t=$W; W=$H; H=$t; fi
+    # Real picture size from the shot just taken (build 160: wm size said 2316 tall, the screen was 1920).
+    read -r W H < <(python3 -c "import struct,sys;d=open(sys.argv[1],'rb').read(24);print(*struct.unpack('>II',d[16:24]))" "$OUT/$NAME-settings-$n.png" 2>/dev/null || echo "900 900")
     for k in 1 2; do
       adb shell input swipe $((W/2)) $((H*85/100)) $((W/2)) $((H*20/100)) 500 >/dev/null 2>&1 || true
       sleep 1; shot "$NAME-settings-$n-more$k"
