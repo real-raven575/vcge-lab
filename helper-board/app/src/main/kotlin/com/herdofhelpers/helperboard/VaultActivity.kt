@@ -330,6 +330,8 @@ class VaultActivity : Activity() {
         page.addView(EditText(this).apply {
             hint = "Try Helper Board here"
             setTextColor(pal.text); setHintTextColor(pal.muted)
+            // CI screenshots of the number pad: the same box, marked as a number box (made-up data only).
+            if (intent.getBooleanExtra(EXTRA_TRY_NUMBER, false)) inputType = android.text.InputType.TYPE_CLASS_NUMBER
             id = View.generateViewId()
             tryBox = this
         })
@@ -1846,6 +1848,7 @@ class VaultActivity : Activity() {
         private const val SAVE_LAYOUT = 13
         /** Used by the emulator smoke test: open with the try-it box focused so the keyboard appears. */
         const val EXTRA_FOCUS_TRY = "focusTry"
+        const val EXTRA_TRY_NUMBER = "tryNumber"
         /** Used by the emulator test: open on the keyboard test and have the robot type this sentence. */
         const val EXTRA_ROBOT = "robot"
         /** A word from the keyboard's ✏ Teach chip, filled into the "Sounds like" box. */

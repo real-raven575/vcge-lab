@@ -118,7 +118,7 @@ jobs:
     name: Android 14 emulator smoke test
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -138,7 +138,9 @@ jobs:
           target: google_apis
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: bash helper-board/ci/emulator-smoke.sh apk/helper-board-proto-${{ github.run_number }}.apk shots
+          script: |
+            bash helper-board/ci/emulator-smoke.sh apk/helper-board-proto-${{ github.run_number }}.apk shots
+            bash helper-board/ci/creative-shots.sh shots/creative
       - uses: actions/upload-artifact@v4
         if: always()
         with:
