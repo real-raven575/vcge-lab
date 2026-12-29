@@ -10,6 +10,7 @@ mkdir -p "$OUT"
 # The smoke test leaves a take running, and its floating 🎙 bubble covered part of every shot in build 160. End it
 # from the app (build 162 tried force-stop: Android then fell back to its own keyboard, and Settings showed a freeze).
 adb shell am start -W -n "$ACT" --ez stopTake true >/dev/null 2>&1 || true
+adb logcat -d -s HBTEST:I | grep -iE "take|record" | tail -5 || true
 sleep 2
 CARDS=("⭐ Most used" "🖼 Layout" "🎙 Voice takes" "⌨ Keys" "🪭 Fan (hold a key for more)" "✍ Typing help"
   "🕐 Time and date" "🔊 Sound and buzz" "🎙 Recording key look" "🎙 When the keyboard hides mid-take"
@@ -42,7 +43,7 @@ for cfg in "cover-upright 904x2316 420 0" "cover-sideways 904x2316 420 1" "inner
     # Real picture size from the shot just taken (build 160: wm size said 2316 tall, the screen was 1920).
     read -r W H < <(python3 -c "import struct,sys;d=open(sys.argv[1],'rb').read(24);print(*struct.unpack('>II',d[16:24]))" "$OUT/$NAME-settings-$n.png" 2>/dev/null || echo "900 900")
     for k in 1 2; do
-      adb shell input swipe $((W/2)) $((H*85/100)) $((W/2)) $((H*20/100)) 500 >/dev/null 2>&1 || true
+      adb shell input swipe $((W*3/4)) $((H*85/100)) $((W*3/4)) $((H*20/100)) 500 >/dev/null 2>&1 || true
       sleep 1; shot "$NAME-settings-$n-more$k"
     done
   done

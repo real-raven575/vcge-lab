@@ -519,7 +519,8 @@ class HelperBoardIme : InputMethodService() {
     private val floater by lazy { FloatingRecorder(this, prefs) { stopFromOutside() } }
 
     /** Stop from the floating key or the notification: the take is kept, nothing is typed into whatever box is open. */
-    fun stopFromOutside() = main.post { if (recorder != null) stopRecording(insert = true) }
+    // No take running but the bubble still up (seen in CI shots, build 163): just take the bubble down.
+    fun stopFromOutside() = main.post { if (recorder != null) stopRecording(insert = true) else floater.hide() }
 
     override fun onCreateInputView(): View {
         val r = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -549,6 +550,14 @@ class HelperBoardIme : InputMethodService() {
         trail = inkLine
         frame.addView(inkLine, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         frameView = frame
+        // Big screens show a taskbar over the bottom of the keyboard window (Creative CRTV-0147, build 163 inner screen:
+        // the space / 0 / . row was cut off). Lift the keys above whatever bar overlaps the window; 0 when none does.
+        if (android.os.Build.VERSION.SDK_INT >= 30) frame.setOnApplyWindowInsetsListener { v, ins ->
+            val t = android.view.WindowInsets.Type.navigationBars() or android.view.WindowInsets.Type.tappableElement()
+            val b = ins.getInsets(t).bottom
+            if (v.paddingBottom != b) v.setPadding(0, 0, 0, b)
+            ins
+        }
         render()
         return frame
     }
@@ -572,7 +581,11 @@ class HelperBoardIme : InputMethodService() {
         dict = prefs.loadDictionary()
         policy = FieldPolicy.from(info.inputType, info.imeOptions, prefs.allowPrivateSaving)
         shift.doubleTapMs = 400 // double-tap locks again; so does a hold, its time set in Settings (raven575 12-15)
-        if (!restarting) mode = if (FieldPolicy.wantsNumberPad(info.inputType)) Mode.NUMBERS else Mode.ABC
+        // A box that changes kind while the keyboard stays up (build 163 inner screen: a number box opened on letters) also
+        // picks its page again; the same box restarting keeps the page the person chose.
+        val wantsPad = FieldPolicy.wantsNumberPad(info.inputType)
+        if (!restarting || wantsPad != lastWantsPad) mode = if (wantsPad) Mode.NUMBERS else Mode.ABC
+        lastWantsPad = wantsPad
         typed.clear(); lastFix = null; swipeAlternatives = emptyList(); lastSwiped = null
         loadWords()
         // Opening the keyboard reads the box from what Android already sent with it, not by asking the app: a slow
@@ -588,6 +601,8 @@ class HelperBoardIme : InputMethodService() {
         if (testing) startTypingTest()
         android.util.Log.i("HBTEST", "keyboard: started in a box; test box: $testing")
     }
+
+    private var lastWantsPad = false
 
     /** Text before the cursor as Android handed it over when the keyboard opened (null once opened). */
     private var startBefore: String? = null
