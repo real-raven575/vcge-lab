@@ -12,7 +12,7 @@ mkdir -p "$OUT"
 adb shell am start -W -n "$ACT" --ez stopTake true >/dev/null 2>&1 || true
 adb logcat -d -s HBTEST:I | grep -iE "take|record" | tail -5 || true
 sleep 2
-CARDS=("⭐ Most used" "🖼 Layout" "🎙 Voice takes" "⌨ Keys" "🪭 Fan (hold a key for more)" "✍ Typing help"
+CARDS=("⭐ Everyday" "🖼 Layout" "🎙 Voice takes" "⌨ Keys" "🪭 Fan (hold a key for more)" "✍ Typing help"
   "🕐 Time and date" "🔊 Sound and buzz" "🎙 Recording key look" "🎙 When the keyboard hides mid-take"
   "🎙 Voice storage and settings" "💾 Back up my settings (beta)" "🗂 Crash and freeze log" "🎨 Look (all free)"
   "📖 My words" "🔒 Privacy" "🧪 Test the keyboard" "1. Set up")
@@ -33,11 +33,15 @@ for cfg in "cover-upright 904x2316 420 0" "cover-sideways 904x2316 420 1" "inner
   read -r NAME SIZE DENS ROT <<<"$cfg"
   echo "=== Creative shots: $NAME ==="
   screen "$NAME" "$SIZE" "$DENS" "$ROT"
+  # Settings v3.3 Basic home (CRTV-0148), then every part in Advanced.
+  adb shell input keyevent KEYCODE_BACK >/dev/null 2>&1 || true
+  adb shell am start -W -f 0x10008000 -n "$ACT" --es settingsMode basic >/dev/null 2>&1 || true
+  sleep 2; shot "$NAME-settings-00-basic"
   i=0
   for c in "${CARDS[@]}"; do
     i=$((i+1)); n=$(printf '%02d' "$i")
     adb shell input keyevent KEYCODE_BACK >/dev/null 2>&1 || true
-    adb shell am start -W -f 0x10008000 -n "$ACT" --es open "'$c'" >/dev/null 2>&1 || true
+    adb shell am start -W -f 0x10008000 -n "$ACT" --es open "'$c'" --es settingsMode advanced >/dev/null 2>&1 || true
     sleep 2; shot "$NAME-settings-$n"
     # Scroll by screen size: sideways cover screens are short, so the open card sits below the first shot.
     # Real picture size from the shot just taken (build 160: wm size said 2316 tall, the screen was 1920).

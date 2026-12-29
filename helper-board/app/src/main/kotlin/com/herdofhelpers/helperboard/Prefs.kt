@@ -333,6 +333,11 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putBoolean("liveVoice", v).apply()
 
     /** Beta: log swipes (path, guess, right word) on the phone for tuning. On by default (raven575, 12-05). */
+    /** Settings page: false = Basic (the everyday settings, new installs), true = Advanced (all of them). CRTV-0148. */
+    var settingsAdvanced: Boolean
+        get() = sp.getBoolean("settingsAdvanced", false)
+        set(v) = sp.edit().putBoolean("settingsAdvanced", v).apply()
+
     var swipeLog: Boolean
         get() = sp.getBoolean("swipeLog", true)
         set(v) = sp.edit().putBoolean("swipeLog", v).apply()
