@@ -461,7 +461,7 @@ class VaultActivity : Activity() {
         if (intent.getBooleanExtra(EXTRA_STOP_TAKE, false)) HelperBoardIme.instance?.stopFromOutside()
         val jump = intent.getStringExtra(EXTRA_OPEN)
         if (jump != null) { forceOpen = jump; opened.edit().putString(PANE, jump).apply() }
-        if (intent.getBooleanExtra(EXTRA_FOCUS_TRY, false)) forceOpen = SET_UP
+        if (intent.getBooleanExtra(EXTRA_FOCUS_TRY, false)) { forceOpen = SET_UP; opened.edit().putString(PANE, SET_UP).apply() }  // wide screens show the picked part
 
         // Most-touched first (Creative CRTV-0119). Set up stays first only until it is done, then moves to the end.
         val enabled = (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager)

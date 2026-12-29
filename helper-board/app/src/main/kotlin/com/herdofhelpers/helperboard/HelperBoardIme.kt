@@ -599,7 +599,7 @@ class HelperBoardIme : InputMethodService() {
         wDp += 2.0
         val hDp = lay.getDouble("keyboard_height_dp")
         val d = resources.displayMetrics.density
-        val availDp = resources.displayMetrics.widthPixels / d
+        val availDp = resources.displayMetrics.widthPixels / d - 8.0  // the keyboard's own side edges
         val k = minOf(1.0, availDp / wDp)
         val left = ((availDp - wDp * k) / 2.0).coerceAtLeast(0.0)
         val frame = FrameLayout(this)
