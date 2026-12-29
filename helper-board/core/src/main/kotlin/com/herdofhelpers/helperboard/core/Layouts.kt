@@ -35,6 +35,8 @@ enum class KeyKind {
     WING_NUM, WING_NAV,
     /** The arrow wing's edit keys; SELECT turns arrows into "select as you move". */
     HOME, END, PAGE_UP, PAGE_DOWN, SELECT,
+    /** Number pads v3 (Creative CRTV-0147): Copy, Paste, Cut, All (select all) and ⌦ (delete forward). */
+    COPY, PASTE, CUT, SELECT_ALL, DELETE_FORWARD,
 }
 
 /** [rows] = 2 makes a tall key: it ends its row and also covers the end of the row below (the big ⏎). */

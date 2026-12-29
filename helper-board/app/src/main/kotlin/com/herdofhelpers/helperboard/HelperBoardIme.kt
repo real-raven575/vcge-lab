@@ -562,6 +562,77 @@ class HelperBoardIme : InputMethodService() {
         return frame
     }
 
+    /** The pad picked from the hold-123 list for this box (null = this screen's default). */
+    private var padNow: com.herdofhelpers.helperboard.core.PadKind? = null
+    /** The pad on screen now, for the ✓ in the hold list. */
+    private var padShown: com.herdofhelpers.helperboard.core.PadKind? = null
+    /** Each pad key's last box on screen, by its spec id: turning the screen glides keys from here. */
+    private val padBoxes = HashMap<String, android.graphics.RectF>()
+    private var padSpec: org.json.JSONObject? = null
+
+    private fun padClass(): String {
+        val c = resources.configuration
+        val tv = (c.uiMode and android.content.res.Configuration.UI_MODE_TYPE_MASK) == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION
+        return com.herdofhelpers.helperboard.core.NumberPads.sizeClass(c.screenWidthDp, tv)
+    }
+
+    /**
+     * Number pads v3 (Creative CRTV-0147): each key sits at the spec's own box in dp, shrunk only if the screen is
+     * narrower than the pad, and centred. Turning the screen glides each key from its old box to its new one
+     * (280 ms, cubic-bezier 0.45 0 0.25 1; new keys fade in over the last 140 ms), unless the phone's
+     * remove-animations setting is on.
+     */
+    private fun padBoard(): View? {
+        val spec = padSpec ?: runCatching {
+            org.json.JSONObject(assets.open("pads-v3.json").bufferedReader().use { it.readText() }).getJSONObject("layouts")
+        }.getOrNull()?.also { padSpec = it } ?: return null
+        val cls = padClass()
+        val kind = com.herdofhelpers.helperboard.core.NumberPads.pick(padNow, cls)
+        val lay = spec.optJSONObject(com.herdofhelpers.helperboard.core.NumberPads.layoutName(cls, kind)) ?: return null
+        padShown = kind
+        val keys = lay.getJSONArray("keys")
+        val phone = prefs.padLayout == com.herdofhelpers.helperboard.core.PadLayout.PHONE
+        val ys = HashMap<String, Double>()
+        for (i in 0 until keys.length()) keys.getJSONObject(i).let { ys[it.getString("id")] = it.getDouble("y") }
+        var wDp = 0.0
+        for (i in 0 until keys.length()) keys.getJSONObject(i).let { wDp = maxOf(wDp, it.getDouble("x") + it.getDouble("w")) }
+        wDp += 2.0
+        val hDp = lay.getDouble("keyboard_height_dp")
+        val d = resources.displayMetrics.density
+        val availDp = resources.displayMetrics.widthPixels / d
+        val k = minOf(1.0, availDp / wDp)
+        val left = ((availDp - wDp * k) / 2.0).coerceAtLeast(0.0)
+        val frame = FrameLayout(this)
+        val glide = android.animation.ValueAnimator.areAnimatorsEnabled() && padBoxes.isNotEmpty()
+        val ease = android.view.animation.PathInterpolator(0.45f, 0f, 0.25f, 1f)
+        val newBoxes = HashMap<String, android.graphics.RectF>()
+        for (i in 0 until keys.length()) {
+            val o = keys.getJSONObject(i)
+            val id = o.getString("id")
+            val y = (if (phone) com.herdofhelpers.helperboard.core.NumberPads.phoneRowSwap(id)?.let { ys[it] } else null) ?: o.getDouble("y")
+            val box = android.graphics.RectF(((left + o.getDouble("x") * k) * d).toFloat(), (y * k * d).toFloat(),
+                ((left + (o.getDouble("x") + o.getDouble("w")) * k) * d).toFloat(), ((y + o.getDouble("h")) * k * d).toFloat())
+            val v = keyView(com.herdofhelpers.helperboard.core.NumberPads.key(id, o.getString("label")))
+            v.textSize = (o.optDouble("font", 19.0) * k).toFloat().coerceAtLeast(11f)
+            frame.addView(v, FrameLayout.LayoutParams(box.width().toInt(), box.height().toInt()).apply {
+                leftMargin = box.left.toInt(); topMargin = box.top.toInt() })
+            newBoxes[id] = box
+            val old = padBoxes[id]
+            if (glide && old != null) {
+                v.pivotX = 0f; v.pivotY = 0f
+                v.translationX = old.left - box.left; v.translationY = old.top - box.top
+                v.scaleX = old.width() / box.width(); v.scaleY = old.height() / box.height()
+                v.animate().translationX(0f).translationY(0f).scaleX(1f).scaleY(1f).setDuration(280).setInterpolator(ease).start()
+            } else if (glide) {
+                v.alpha = 0f
+                v.animate().alpha(1f).setStartDelay(140).setDuration(140).setInterpolator(ease).start()
+            }
+        }
+        padBoxes.clear(); padBoxes.putAll(newBoxes)
+        frame.minimumHeight = (hDp * k * d).toInt()
+        return frame
+    }
+
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         if (!restarting) { sendPicking = false }
         super.onStartInputView(info, restarting)
@@ -586,6 +657,7 @@ class HelperBoardIme : InputMethodService() {
         val wantsPad = FieldPolicy.wantsNumberPad(info.inputType)
         if (!restarting || wantsPad != lastWantsPad) mode = if (wantsPad) Mode.NUMBERS else Mode.ABC
         lastWantsPad = wantsPad
+        if (!restarting) padNow = null
         typed.clear(); lastFix = null; swipeAlternatives = emptyList(); lastSwiped = null
         loadWords()
         // Opening the keyboard reads the box from what Android already sent with it, not by asking the app: a slow
@@ -727,6 +799,9 @@ class HelperBoardIme : InputMethodService() {
         // The 123 page is raven575's drawn calculator pad (12-07), drawn like a Lab board: gaps, a tall ⏎.
         if (mode == Mode.NUMBERS && emojiQuery == null) {
             // It takes the same Arc bend as the letters (the Lab layout's, else Settings); plain when Arc is off.
+            // Creative's number pads v3 (CRTV-0147): Number / Arrows / Combo at raven575's picked sizes, drawn from the
+            // spec's own key boxes. The old calculator pad stays as the fallback if the spec file can't be read.
+            padBoard()?.let { r.addView(it); refreshSuggestions(); return }
             val pad = Layouts.calcPad()
             val own = prefs.labLayout.takeIf { it.isNotBlank() }?.let { com.herdofhelpers.helperboard.core.LabLayout.parse(it).getOrNull() }
             arcing = (own?.style ?: prefs.layoutStyle) == com.herdofhelpers.helperboard.core.LayoutStyle.ARC
@@ -1113,6 +1188,14 @@ class HelperBoardIme : InputMethodService() {
             .sortedBy { if (it.kind == KeyKind.SETTINGS) 0 else 1 }
         val actions = LinkedHashMap<String, () -> Unit>()
         for (k in keys) actions[k.label] = { onKey(k) }
+        // The three number pads live in this same hold list (Creative CRTV-0147: "options under the 123 button").
+        val cls = padClass()
+        for (kind in com.herdofhelpers.helperboard.core.NumberPads.offered(cls)) {
+            val name = when (kind) { com.herdofhelpers.helperboard.core.PadKind.NUMBER -> "Number"
+                com.herdofhelpers.helperboard.core.PadKind.ARROWS -> "Arrows"; com.herdofhelpers.helperboard.core.PadKind.COMBO -> "Combo" }
+            val on = mode == Mode.NUMBERS && padShown == kind
+            actions[(if (on) "✓" else "") + name] = { padNow = kind; mode = Mode.NUMBERS; render() }
+        }
         hidePreview(); showAlternates(tv, actions.keys.toList(), p); altActions = actions; buzz(tv)
     }
 
@@ -2016,6 +2099,11 @@ class HelperBoardIme : InputMethodService() {
                 keyViews.filter { it.first.kind == KeyKind.SELECT }.forEach { it.second.text = if (wingSelect) "◉" else "◎" }
             }
             KeyKind.WING_NUM, KeyKind.WING_NAV -> {}
+            KeyKind.COPY -> ic.performContextMenuAction(android.R.id.copy)
+            KeyKind.PASTE -> ic.performContextMenuAction(android.R.id.paste)
+            KeyKind.CUT -> ic.performContextMenuAction(android.R.id.cut)
+            KeyKind.SELECT_ALL -> ic.performContextMenuAction(android.R.id.selectAll)
+            KeyKind.DELETE_FORWARD -> sendDownUpKeyEvents(KeyEvent.KEYCODE_FORWARD_DEL)
             KeyKind.REDO -> redo()
             KeyKind.TAB -> sendDownUpKeyEvents(KeyEvent.KEYCODE_TAB)
             KeyKind.UNDO -> {

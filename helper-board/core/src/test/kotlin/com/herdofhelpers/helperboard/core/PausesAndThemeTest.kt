@@ -463,3 +463,31 @@ class LiveVoiceTest {
         assertEquals(LayoutStyle.COMPACT, LayoutStyle.ARC.keys)
     }
 }
+
+class NumberPadsTest {
+    @Test fun eachScreenGetsRaven575sPick() {
+        assertEquals("small", NumberPads.sizeClass(360, false))
+        assertEquals("medium", NumberPads.sizeClass(700, false))
+        assertEquals("large", NumberPads.sizeClass(900, false))
+        assertEquals("tv", NumberPads.sizeClass(960, true))
+        assertEquals(PadKind.NUMBER, NumberPads.defaultFor("small"))
+        assertEquals(PadKind.COMBO, NumberPads.defaultFor("medium"))
+        assertEquals(PadKind.COMBO, NumberPads.defaultFor("large"))
+        assertEquals(PadKind.NUMBER, NumberPads.defaultFor("tv"))
+    }
+
+    @Test fun comboNeverOnSmallScreens() {
+        assertFalse(PadKind.COMBO in NumberPads.offered("small"))
+        assertEquals(PadKind.NUMBER, NumberPads.pick(PadKind.COMBO, "small"))
+        assertEquals(PadKind.ARROWS, NumberPads.pick(PadKind.ARROWS, "small"))
+        assertEquals(PadKind.COMBO, NumberPads.pick(null, "large"))
+    }
+
+    @Test fun padKeysDoTheirJobs() {
+        assertEquals(KeyKind.COPY, NumberPads.key("copy", "Copy").kind)
+        assertEquals(KeyKind.DELETE_FORWARD, NumberPads.key("del", "⌦").kind)
+        assertEquals("-", NumberPads.key("minus", "−").output)
+        assertEquals("7", NumberPads.key("d7", "7").output)
+        assertEquals("d1", NumberPads.phoneRowSwap("d7"))
+    }
+}
