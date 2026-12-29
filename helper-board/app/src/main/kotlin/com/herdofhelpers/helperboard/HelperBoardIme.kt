@@ -516,11 +516,11 @@ class HelperBoardIme : InputMethodService() {
     private var deferTake: String? = null
     private var deferAt = 0L
     private val DEFER_MS = 30 * 60_000L
-    private val floater by lazy { FloatingRecorder(this, prefs) { stopFromOutside() } }
+    private val floater: FloatingRecorder by lazy { FloatingRecorder(this, prefs) { stopFromOutside() } }
 
     /** Stop from the floating key or the notification: the take is kept, nothing is typed into whatever box is open. */
     // No take running but the bubble still up (seen in CI shots, build 163): just take the bubble down.
-    fun stopFromOutside() = main.post { if (recorder != null) stopRecording(insert = true) else floater.hide() }
+    fun stopFromOutside(): Boolean = main.post { if (recorder != null) stopRecording(insert = true) else floater.hide() }
 
     override fun onCreateInputView(): View {
         val r = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
