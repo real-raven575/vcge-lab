@@ -57,8 +57,8 @@ for cfg in "cover-upright 904x2316 420 0" "cover-sideways 904x2316 420 1" "inner
   sleep 2; tapbox; sleep 3; shot "$NAME-keyboard-123"
   # Rotate glide frames (CRTV-0147 owed): record the turn with the pad up, then cut frames (cover screen only).
   if [[ "$NAME" == cover-upright ]]; then
-    adb shell screenrecord --time-limit 4 /sdcard/rot.mp4 >/dev/null 2>&1 & REC=$!
-    sleep 1; adb shell settings put system user_rotation 1; wait $REC || true
+    adb shell screenrecord --time-limit 9 /sdcard/rot.mp4 >/dev/null 2>&1 & REC=$!
+    sleep 2; adb shell settings put system user_rotation 1; wait $REC || true
     adb pull /sdcard/rot.mp4 "$OUT/rotate-123.mp4" >/dev/null 2>&1 || true
     if command -v ffmpeg >/dev/null && [[ -s "$OUT/rotate-123.mp4" ]]; then
       ffmpeg -v quiet -i "$OUT/rotate-123.mp4" -vf "fps=12,scale=360:-1" "$OUT/rotate-123-%02d.png" || true

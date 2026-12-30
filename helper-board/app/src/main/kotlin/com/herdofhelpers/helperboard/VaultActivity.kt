@@ -181,6 +181,11 @@ class VaultActivity : Activity() {
         }
     }
 
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        if (ev.actionMasked == android.view.MotionEvent.ACTION_UP) lastTouchY = ev.rawY.toInt()
+        return super.dispatchTouchEvent(ev)
+    }
+
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putInt("scrollY", (root.parent as? ScrollView)?.scrollY ?: 0)
@@ -242,6 +247,8 @@ class VaultActivity : Activity() {
     private var floatPreview: LinearLayout? = null
     private var floatClosed = false
     private var floatRoom = 0
+    /** Where the last tap on the page ended, on screen (-1 = none since the last check). */
+    private var lastTouchY = -1
     private var quickOn = false
     private var quickShown = false
     private var quickAnchor = -1
@@ -404,6 +411,8 @@ class VaultActivity : Activity() {
         if (!quickOn) return
         for (name in GROUP_ORDER) quick.addView(styled(Button(this), size = 18f).apply {
             text = name.substringBefore(" ") + "\n" + QUICK_WORDS[GROUP_ORDER.indexOf(name)]; textSize = 12f
+            maxLines = 2; isSingleLine = false
+            setAutoSizeTextTypeUniformWithConfiguration(7, 12, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
             contentDescription = name.substringAfter(" ")
             minWidth = 0; minimumWidth = 0; minHeight = dp(48); minimumHeight = dp(48); setPadding(0, 0, 0, 0)
             setOnClickListener { if (openGroup != name) toggleGroup(name) else groups[name]?.let { scrollToView(it.view, 0) } }
@@ -460,6 +469,14 @@ class VaultActivity : Activity() {
         if (paneList == null) floatBox.post {
             val extra = if (floatBox.visibility == View.VISIBLE) floatBox.height else 0
             if (extra != floatRoom) { floatRoom = extra; root.setPadding(root.paddingLeft, root.paddingTop, root.paddingRight, root.paddingLeft + extra) }
+            // The row just changed stays above the preview (CRTV-0148 check of build 169).
+            val sv = root.parent as? ScrollView
+            if (extra > 0 && sv != null && lastTouchY >= 0) {
+                val at = IntArray(2); floatBox.getLocationOnScreen(at)
+                val over = lastTouchY + dp(56) - at[1]
+                if (over > 0) sv.smoothScrollBy(0, over)
+                lastTouchY = -1
+            }
         }
     }
 
@@ -645,13 +662,7 @@ class VaultActivity : Activity() {
     /** ⭐ The settings people touch most, in one card that starts open (CRTV-0119). */
     private fun mostUsedSection() {
         section("⭐ Everyday", "")
-        run {
-            // This screen's layout, quick; 🖼 Layout has the pictures and every screen.
-            val big = prefs.screenName.startsWith("big"); val side = prefs.sideways
-            choice("Layout for this screen (${prefs.screenName}); pictures in 🖼 Layout",
-                com.herdofhelpers.helperboard.core.LayoutStyle.values().filter { side || !it.isThumb }.map { it.label to it },
-                prefs.styleFor(big, side)) { if (side) prefs.setSidewaysOwn(big, true); prefs.setStyleFor(big, side, it) }
-        }
+        layoutForScreenChoice()
         stepper("Key height", 34, 72, prefs.keyHeightDp, "dp", 2) { prefs.keyHeightDp = it; refreshLookPreviews() }
         defaultPadChoice("small", "Default pad: small screen")
         choice("Colours", HerdLook.values().map { it.label to it }, prefs.herdLook) { prefs.herdLook = it }
@@ -661,6 +672,14 @@ class VaultActivity : Activity() {
         choice("Voice language", listOf("English" to "en-US", "Español" to "es-US"), prefs.language) { prefs.language = it }
         toggle("Words appear as I talk (live voice, offline)", prefs.liveVoice) { prefs.liveVoice = it }
         keyboardPreview()
+    }
+
+    /** This screen's layout as quick chips; 🖼 Layout has the pictures and every screen. */
+    private fun layoutForScreenChoice() {
+        val big = prefs.screenName.startsWith("big"); val side = prefs.sideways
+        choice("Layout for this screen (${prefs.screenName}); pictures in 🖼 Layout",
+            com.herdofhelpers.helperboard.core.LayoutStyle.values().filter { side || !it.isThumb }.map { it.label to it },
+            prefs.styleFor(big, side)) { if (side) prefs.setSidewaysOwn(big, true); prefs.setStyleFor(big, side, it) }
     }
 
     /** Number pads v3 (CRTV-0147): which pad 123 opens on a screen size: small (< 600 dp), big, or TV. */
@@ -686,6 +705,8 @@ class VaultActivity : Activity() {
         fun name(b: Boolean, s: Boolean) = (if (b) "Big" else "Small") + (if (s) " sideways" else " upright")
         section("🖼 Layout", "small ${prefs.styleFor(false, false).label} / ${prefs.styleFor(false, true).label}" +
             if (showBig) " · big ${prefs.styleFor(true, false).label} / ${prefs.styleFor(true, true).label}" else "")
+        // Basic shows only the quick chips here (CRTV-0148 check of build 169); the pictures are for Advanced.
+        if (!prefs.settingsAdvanced) basic { layoutForScreenChoice() }
         text("Pick a screen, then a layout. The keyboard uses the one for the screen and the way the phone is held." +
             if (!showBig) " Big-screen tabs show up once a fold's inside screen or a tablet has been used." else "")
         val tabs = FlowRow(this)
@@ -765,7 +786,7 @@ class VaultActivity : Activity() {
             })
             grid.addView(card, ViewGroup.LayoutParams(dp(cardW), ViewGroup.LayoutParams.WRAP_CONTENT))
         }
-        basic { page.addView(grid) }
+        page.addView(grid)
         // The full-window layout editor (raven575 17:34 UTC 12-18): starts from this screen's own layout, or v73.
         button("✏️ Open the layout editor (full window): move, size, lock and shape keys") {
             startActivity(android.content.Intent(this, LayoutEditorActivity::class.java))

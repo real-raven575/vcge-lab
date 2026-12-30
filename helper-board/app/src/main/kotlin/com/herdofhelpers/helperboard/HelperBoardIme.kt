@@ -596,9 +596,11 @@ class HelperBoardIme : InputMethodService() {
         val phone = prefs.padLayout == com.herdofhelpers.helperboard.core.PadLayout.PHONE
         val ys = HashMap<String, Double>()
         for (i in 0 until keys.length()) keys.getJSONObject(i).let { ys[it.getString("id")] = it.getDouble("y") }
-        var wDp = 0.0
-        for (i in 0 until keys.length()) keys.getJSONObject(i).let { wDp = maxOf(wDp, it.getDouble("x") + it.getDouble("w")) }
-        wDp += 2.0
+        // The spec's frame is as wide as its keys plus the same margin both sides: medium Arrows keys run 172..588 dp
+        // in a 760 dp frame, so the pad's middle (◎) lands dead centre (CRTV-0147 check of build 169).
+        var wDp = 0.0; var minX = Double.MAX_VALUE
+        for (i in 0 until keys.length()) keys.getJSONObject(i).let { wDp = maxOf(wDp, it.getDouble("x") + it.getDouble("w")); minX = minOf(minX, it.getDouble("x")) }
+        wDp += minX.coerceAtLeast(2.0)
         val hDp = lay.getDouble("keyboard_height_dp")
         val d = resources.displayMetrics.density
         val availDp = resources.displayMetrics.widthPixels / d - 8.0  // the keyboard's own side edges
