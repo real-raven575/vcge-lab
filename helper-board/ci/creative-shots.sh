@@ -73,6 +73,12 @@ for cfg in "cover-upright 904x2316 420 0" "cover-sideways 904x2316 420 1" "inner
   adb shell am start -W -f 0x10008000 -n "$ACT" --ez focusTry true >/dev/null 2>&1 || true
   sleep 2; tapbox; sleep 3; shot "$NAME-keyboard-abc"
   adb shell input keyevent KEYCODE_BACK >/dev/null 2>&1 || true
+  # The hold-123 list (CRTV-0147 owed shot): the keyboard holds 123 by itself once (CI hook).
+  adb shell input keyevent KEYCODE_BACK >/dev/null 2>&1 || true
+  adb shell am start -W -f 0x10008000 -n "$ACT" --ez focusTry true --ez tryHold true >/dev/null 2>&1 || true
+  sleep 2; tapbox; sleep 3; shot "$NAME-keyboard-hold123"
+  adb shell input keyevent KEYCODE_BACK >/dev/null 2>&1 || true
+  adb shell input keyevent KEYCODE_BACK >/dev/null 2>&1 || true
 done
 printf '%s\n' "${CARDS[@]}" | nl -w2 -s'  ' > "$OUT/cards.txt"
 adb shell wm size reset; adb shell wm density reset; adb shell settings put system user_rotation 0

@@ -670,6 +670,7 @@ class VaultActivity : Activity() {
             setTextColor(pal.text); setHintTextColor(pal.muted)
             // CI screenshots of the number pad: the same box, marked as a number box (made-up data only).
             if (intent.getBooleanExtra(EXTRA_TRY_NUMBER, false)) inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            HelperBoardIme.testHold = intent.getBooleanExtra("tryHold", false)
             HelperBoardIme.testPad = intent.getStringExtra("tryPad")?.let { n -> com.herdofhelpers.helperboard.core.PadKind.values().firstOrNull { it.name == n } }
             id = View.generateViewId()
             tryBox = this

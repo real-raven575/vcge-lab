@@ -495,6 +495,8 @@ class HelperBoardIme : InputMethodService() {
         @Volatile var instance: HelperBoardIme? = null
         /** CI screenshots only: the pad a number box opens on (null = the normal pick). Set by Settings' try box link. */
         @Volatile var testPad: com.herdofhelpers.helperboard.core.PadKind? = null
+        /** CI screenshots only: the next keyboard opening holds 123 by itself once. */
+        @Volatile var testHold = false
     }
 
     /**
@@ -641,6 +643,10 @@ class HelperBoardIme : InputMethodService() {
         if (!restarting) { sendPicking = false }
         super.onStartInputView(info, restarting)
         floater.hide()  // the keyboard is back; its own 🎙 key shows the take is still recording
+        // CI screenshots only: open the hold-123 list on its own, so the list can be pictured (CRTV-0147 owed shot).
+        if (testHold) { testHold = false; main.postDelayed({
+            keyViews.firstOrNull { it.first.kind == KeyKind.MODE_NUMBERS || it.first.kind == KeyKind.MODE_ABC }?.second?.performLongClick()
+        }, 900) }
         if (recorder == null && deferBox != null) {
             if (boxId(info) == deferBox && SystemClock.uptimeMillis() - deferAt < DEFER_MS) {
                 val text = heldLive.toString().trim(); heldLive.setLength(0)
