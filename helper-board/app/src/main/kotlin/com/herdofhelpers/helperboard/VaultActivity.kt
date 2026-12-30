@@ -1346,6 +1346,12 @@ class VaultActivity : Activity() {
                 .setNegativeButton("Cancel", null).show()
         }
         cell.addView(dial); cell.addView(num)
+        // Dial rows get their one-line note too, inside the cell so the dials still share the width (CRTV-0148).
+        ROW_NOTES.firstOrNull { s.startsWith(it.first) }?.second?.let { n ->
+            cell.addView(TextView(this).apply { text = n; textSize = 11f; setTextColor(pal.muted); gravity = Gravity.CENTER
+                maxLines = 3; setPadding(dp(2), 0, dp(2), dp(2)); importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO })
+            dial.contentDescription = "$s. $n"
+        }
         grid.addView(cell)
     }
 
@@ -2274,6 +2280,23 @@ class VaultActivity : Activity() {
             "Learn new words as I type" to "Always asks before saving a word.",
             "Keep a swipe log" to "For testing. Never in private boxes.",
             "Mark laughter" to "Uses an offline sound model.",
+            // Dials
+            "Key buzz strength" to "0 turns the buzz off.",
+            "Key roundness and shine" to "Higher is rounder and shinier.",
+            "Brightness" to "How light the keyboard's colours are.",
+            "Colour (hue)" to "Turns every colour round the wheel.",
+            "Colour strength" to "Lower is greyer, higher is brighter.",
+            "Photo strength" to "How much your photo shows behind the keys.",
+            "Status animation speed" to "Higher plays the status moves slower.",
+            "How easily laughs are caught" to "Higher catches quieter laughs.",
+            "Aim (thumbs land short)" to "Moves each touch outward to where you meant.",
+            "Move in from the edge" to "Slides the fan away from the screen's edge.",
+            "Move up" to "Raises the fan off the bottom.",
+            "Size" to "Bigger keys; the fan shrinks back if it won't fit.",
+            "Split tilt" to "How far the two halves turn.",
+            "Turn" to "Turns the fan round your thumb.",
+            "Wing speed" to "How fast the wings open.",
+            "Wing width" to "How far the wings reach in.",
         )
         private val QUICK_WORDS = listOf("Keyboard", "Typing", "Voice", "Look", "Privacy", "Help")
         private val GROUP_ORDER = listOf("⌨ Keyboard", "✍ Typing help", "🎙 Voice", "🎨 Look and sound", "🔒 Privacy and backup", "🧪 Help and testing")
