@@ -1034,9 +1034,16 @@ class HelperBoardIme : InputMethodService() {
     private fun fanBoard(left: Boolean): View {
         val d = resources.displayMetrics.density
         val p = KeyLook.palette(this, prefs)
-        val hDp = (resources.configuration.screenHeightDp - 6).coerceIn(220, 480).toFloat()
+        // Android 15 counts the status bar in screenHeightDp (targetSdk 35), and the fan ran under it (raven575 12-30
+        // shot: P, L and ⌫ cut off at the top). Leave the status bar's height free.
+        val barId = resources.getIdentifier("status_bar_height", "dimen", "android")
+        val barDp = if (barId > 0) (resources.getDimensionPixelSize(barId) / d).toInt() else 24
+        val hDp = (resources.configuration.screenHeightDp - barDp - 6).coerceIn(220, 480).toFloat()
         val s = com.herdofhelpers.helperboard.core.ThumbFan.scale(hDp)
-        val size = prefs.thumbSizePct / 100f
+        // Shrunk only as far as needed so the top keys stay on screen (raven575 12-30: P, L and ⌫ ran off the top).
+        val size = com.herdofhelpers.helperboard.core.ThumbFan.fitSize(hDp,
+            com.herdofhelpers.helperboard.core.ThumbFan.PIVOT_BOTTOM + prefs.thumbMoveYDp.toFloat(), left,
+            prefs.language.startsWith("es"), prefs.multiKeyItems, prefs.thumbTurnDeg.toFloat(), prefs.thumbSizePct / 100f)
         val keys = com.herdofhelpers.helperboard.core.ThumbFan.keys(hDp, left, prefs.language.startsWith("es"), prefs.multiKeyItems,
             prefs.thumbTurnDeg.toFloat(), size)
         val wPx = resources.displayMetrics.widthPixels
