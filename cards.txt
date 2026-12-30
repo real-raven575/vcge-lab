@@ -1,0 +1,21 @@
+ 1  ⭐ Everyday
+ 2  🖼 Layout
+ 3  📏 Size
+ 4  🔢 Number pad
+ 5  ➕ Extra keys
+ 6  💡 Hints
+ 7  ✍ Typing help
+ 8  📖 My words
+ 9  🪭 Fan
+10  🎙 Voice takes
+11  🎙 Voice storage and settings
+12  🕐 Time and date
+13  🎙 Recording key look
+14  🎙 When the keyboard hides mid-take
+15  🎨 Look
+16  🔊 Sound and buzz
+17  🔒 Privacy
+18  💾 Back up my settings
+19  1. Set up
+20  🧪 Test the keyboard
+21  🗂 Crash and freeze log
