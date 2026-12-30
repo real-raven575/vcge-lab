@@ -181,11 +181,6 @@ class VaultActivity : Activity() {
         }
     }
 
-    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
-        if (ev.actionMasked == android.view.MotionEvent.ACTION_UP) lastTouchY = ev.rawY.toInt()
-        return super.dispatchTouchEvent(ev)
-    }
-
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putInt("scrollY", (root.parent as? ScrollView)?.scrollY ?: 0)
@@ -1703,6 +1698,7 @@ class VaultActivity : Activity() {
             val r = android.graphics.Rect()
             touchedCard = cards.lastOrNull { c -> c.view.isShown && c.view.getGlobalVisibleRect(r) && r.contains(e.rawX.toInt(), e.rawY.toInt()) }?.key
         }
+        if (e.actionMasked == android.view.MotionEvent.ACTION_UP) lastTouchY = e.rawY.toInt()  // keep it above the preview
         return super.dispatchTouchEvent(e)
     }
 
