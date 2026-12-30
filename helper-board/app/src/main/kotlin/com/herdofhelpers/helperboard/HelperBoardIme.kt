@@ -609,7 +609,8 @@ class HelperBoardIme : InputMethodService() {
         val k = minOf(1.0, availDp / wDp)
         val left = ((availDp - wDp * k) / 2.0).coerceAtLeast(0.0)
         val frame = FrameLayout(this)
-        val glide = android.animation.ValueAnimator.areAnimatorsEnabled() && padBoxes.isNotEmpty()
+        val from = glideFrom ?: HashMap(padBoxes)
+        val glide = android.animation.ValueAnimator.areAnimatorsEnabled() && from.isNotEmpty()
         val ease = android.view.animation.PathInterpolator(0.45f, 0f, 0.25f, 1f)
         val newBoxes = HashMap<String, android.graphics.RectF>()
         for (i in 0 until keys.length()) {
@@ -623,7 +624,7 @@ class HelperBoardIme : InputMethodService() {
             frame.addView(v, FrameLayout.LayoutParams(box.width().toInt(), box.height().toInt()).apply {
                 leftMargin = box.left.toInt(); topMargin = box.top.toInt() })
             newBoxes[id] = box
-            val old = padBoxes[id]
+            val old = from[id]
             if (glide && old != null) {
                 v.pivotX = 0f; v.pivotY = 0f
                 v.translationX = old.left - box.left; v.translationY = old.top - box.top
@@ -1186,10 +1187,17 @@ class HelperBoardIme : InputMethodService() {
     }
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        // The pad's keys glide from where they were before the turn. Android redraws once inside the turn while the
+        // window is still the old size (Creative's build 172 check: ~70 ms of a cut-off pad, then a snap), so keep the
+        // old boxes, hide that first drawing, and glide on the real one.
+        glideFrom = HashMap(padBoxes)
         super.onConfigurationChanged(newConfig)
+        root?.alpha = 0f
         // Folding, opening or turning the phone: redraw with the layout remembered for this screen.
-        root?.post { render() }
+        root?.post { root?.alpha = 1f; render(); glideFrom = null }
     }
+    /** The pad's key boxes from before a turn (null when not turning). */
+    private var glideFrom: Map<String, android.graphics.RectF>? = null
 
     /** The Layout Lab layout on screen now, if any (read once per render). */
     private var labNow: com.herdofhelpers.helperboard.core.LabLayout? = null
