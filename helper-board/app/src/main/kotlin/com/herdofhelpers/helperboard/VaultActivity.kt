@@ -407,11 +407,20 @@ class VaultActivity : Activity() {
         for (name in GROUP_ORDER) quick.addView(styled(Button(this), size = 18f).apply {
             text = name.substringBefore(" ") + "\n" + QUICK_WORDS[GROUP_ORDER.indexOf(name)]; textSize = 12f
             maxLines = 2; isSingleLine = false
-            setAutoSizeTextTypeUniformWithConfiguration(7, 12, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
             contentDescription = name.substringAfter(" ")
             minWidth = 0; minimumWidth = 0; minHeight = dp(48); minimumHeight = dp(48); setPadding(0, 0, 0, 0)
             setOnClickListener { if (openGroup != name) toggleGroup(name) else groups[name]?.let { scrollToView(it.view, 0) } }
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(2), 0, dp(2), 0) })
+        // One text size for all six, small enough that the longest word ("Keyboard") never breaks
+        // (auto-size can't do this: the buttons are wrap-content tall). Measured with the button's own font.
+        val first = quick.getChildAt(0) as Button
+        val room = resources.displayMetrics.widthPixels / GROUP_ORDER.size - dp(8)
+        val p = android.graphics.Paint(first.paint).apply { typeface = interBold ?: Typeface.DEFAULT_BOLD }  // the wider face, to be safe
+        val px12 = 12f * resources.displayMetrics.scaledDensity
+        p.textSize = px12
+        val need = QUICK_WORDS.maxOf { p.measureText(it) }
+        val sp = (12f * room / need).coerceIn(7f, 12f)
+        for (i in 0 until quick.childCount) (quick.getChildAt(i) as Button).textSize = sp
     }
     private val hideQuick = Runnable {
         quickAnchor = -1
