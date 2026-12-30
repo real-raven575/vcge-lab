@@ -55,6 +55,16 @@ for cfg in "cover-upright 904x2316 420 0" "cover-sideways 904x2316 420 1" "inner
   # The 123 page: a number box opens straight on it (build 159). Then the letters page in a text box.
   adb shell am start -W -f 0x10008000 -n "$ACT" --ez focusTry true --ez tryNumber true >/dev/null 2>&1 || true
   sleep 2; tapbox; sleep 3; shot "$NAME-keyboard-123"
+  # Rotate glide frames (CRTV-0147 owed): record the turn with the pad up, then cut frames (cover screen only).
+  if [[ "$NAME" == cover-upright ]]; then
+    adb shell screenrecord --time-limit 4 /sdcard/rot.mp4 >/dev/null 2>&1 & REC=$!
+    sleep 1; adb shell settings put system user_rotation 1; wait $REC || true
+    adb pull /sdcard/rot.mp4 "$OUT/rotate-123.mp4" >/dev/null 2>&1 || true
+    if command -v ffmpeg >/dev/null && [[ -s "$OUT/rotate-123.mp4" ]]; then
+      ffmpeg -v quiet -i "$OUT/rotate-123.mp4" -vf "fps=12,scale=360:-1" "$OUT/rotate-123-%02d.png" || true
+    fi
+    adb shell settings put system user_rotation 0; sleep 2
+  fi
   # The Arrows pad (CRTV-0147 owed shot): same box, opened on Arrows.
   adb shell input keyevent KEYCODE_BACK >/dev/null 2>&1 || true
   adb shell am start -W -f 0x10008000 -n "$ACT" --ez focusTry true --ez tryNumber true --es tryPad ARROWS >/dev/null 2>&1 || true

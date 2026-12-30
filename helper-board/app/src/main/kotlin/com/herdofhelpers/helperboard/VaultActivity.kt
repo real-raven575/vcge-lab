@@ -114,6 +114,13 @@ class VaultActivity : Activity() {
             insets
         }
         setContentView(outer)
+        // TV: a honey ring (#F2B84B, 3 dp) shows which row the remote is on (CRTV-0148 section 6).
+        if (isTv) outer.viewTreeObserver.addOnGlobalFocusChangeListener { old, new ->
+            old?.foreground = null
+            new?.foreground = android.graphics.drawable.GradientDrawable().apply {
+                setStroke(dp(3), 0xFFF2B84B.toInt()); cornerRadius = dp(12).toFloat()
+            }
+        }
         sv.apply {
             addView(root)
             addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> post { fitPanes() } }
@@ -208,6 +215,7 @@ class VaultActivity : Activity() {
         val real = page
         box.removeAllViews(); cardTarget = box
         try { takesSection() } finally { page = real; cardTarget = null }
+        interAll(box)
         takesSeen = takesSignature()
         applyFilter()
     }
@@ -226,6 +234,7 @@ class VaultActivity : Activity() {
     private class Group(val name: String, val view: LinearLayout, val head: TextView, val sum: TextView, val body: LinearLayout)
     private val groups = LinkedHashMap<String, Group>()
     private var groupsReady = false
+    private var tiles = false
     private var openGroup: String? = null
     private var pickedGroupNow: String? = null
     private lateinit var quick: LinearLayout
@@ -238,12 +247,31 @@ class VaultActivity : Activity() {
     private var quickAnchor = -1
     private val ease = android.view.animation.PathInterpolator(0.45f, 0f, 0.25f, 1f)
 
+    // Inter (SIL Open Font License 1.1, assets/fonts/Inter-OFL.txt) for the Settings words (CRTV-0148 look).
+    private val inter: Typeface? by lazy { runCatching { Typeface.createFromAsset(assets, "fonts/Inter-Regular.ttf") }.getOrNull() }
+    private val interBold: Typeface? by lazy { runCatching { Typeface.createFromAsset(assets, "fonts/Inter-Bold.ttf") }.getOrNull() }
+    /** Puts Inter on every word of the page, but not inside the live keyboard previews (they show the key font). */
+    private fun interAll(v: View) {
+        if (v === floatPreview || v === pinnedPreview || lookPreviews.any { it === v }) return
+        if (v is TextView && v !is EditText) {
+            val bold = v.typeface?.isBold == true
+            (if (bold) interBold else inter)?.let { v.typeface = it }
+        }
+        if (v is ViewGroup) for (i in 0 until v.childCount) interAll(v.getChildAt(i))
+    }
+    private val isTv: Boolean get() = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_TYPE_MASK) ==
+        android.content.res.Configuration.UI_MODE_TYPE_TELEVISION
+
     private fun groupBodyFor(key: String): LinearLayout? = if (groupsReady) groups[groupOf(key)]?.body else null
 
     /** The six groups, in Creative's order. Each is a card whose heading opens it; one is open at a time. */
     private fun makeGroups() {
         val col = columns[0]
         val want = forceOpen?.let { groupOf(it) } ?: opened.getString(OPEN_GROUP, null)
+        // Basic on a phone: the six groups as tiles, 2 across; the picked one opens full width under them (CRTV-0148).
+        tiles = !prefs.settingsAdvanced
+        val bodies = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        var tileRow: LinearLayout? = null
         for (name in GROUP_ORDER) {
             val view = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
@@ -256,12 +284,22 @@ class VaultActivity : Activity() {
             }
             val sum = small("").apply { setPadding(0, 0, 0, dp(6)) }
             val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = if (name == want) View.VISIBLE else View.GONE }
-            view.addView(head); view.addView(sum); view.addView(body)
-            col.addView(view, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-                .apply { setMargins(dp(2), dp(6), dp(2), dp(6)) })
+            view.addView(head); view.addView(sum)
+            if (tiles) {
+                val r = tileRow?.takeIf { it.childCount < 2 } ?: LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                    .also { col.addView(it, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)); tileRow = it }
+                head.textSize = 17f
+                r.addView(view, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply { setMargins(dp(3), dp(4), dp(3), dp(4)) })
+                bodies.addView(body, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            } else {
+                view.addView(body)
+                col.addView(view, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                    .apply { setMargins(dp(2), dp(6), dp(2), dp(6)) })
+            }
             head.setOnClickListener { toggleGroup(name) }; sum.setOnClickListener { toggleGroup(name) }
             groups[name] = Group(name, view, head, sum, body)
         }
+        if (tiles) col.addView(bodies, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         openGroup = want?.takeIf { groups.containsKey(it) }
         groupsReady = true
     }
@@ -269,7 +307,9 @@ class VaultActivity : Activity() {
     /** Each group's heading (▸ / ▾) and its one-line summary: the parts that show in it now. */
     private fun paintGroups() {
         for (g in groups.values) {
-            g.head.text = (if (g.name == openGroup) "▾  " else "▸  ") + g.name
+            g.head.text = (if (tiles) "" else if (g.name == openGroup) "▾  " else "▸  ") + g.name
+            if (tiles) g.view.background = KeyLook.keyBackground(this, if (g.name == openGroup) pal.soft else pal.surface, 0,
+                edge = if (g.name == openGroup) pal.accent else pal.border, edgeDp = if (g.name == openGroup) 2 else 1)
             val parts = cards.filter { groupOf(it.key) == g.name && it.view.visibility == View.VISIBLE }
                 .map { it.title.substringBefore(" (").substringAfter(" ") }
             g.sum.text = parts.joinToString(" · ")
@@ -286,7 +326,7 @@ class VaultActivity : Activity() {
             openGroup = name
             groups[name]?.let { g ->
                 blinds(g.body, true)
-                scrollToView(g.view, if (prevBody != null && android.animation.ValueAnimator.areAnimatorsEnabled()) blindsMs(prevBody) else 0L)
+                scrollToView(if (tiles) g.body else g.view, if (prevBody != null && android.animation.ValueAnimator.areAnimatorsEnabled()) blindsMs(prevBody) else 0L)
             }
         }
         opened.edit().putString(OPEN_GROUP, openGroup).apply()
@@ -506,7 +546,7 @@ class VaultActivity : Activity() {
         if (enabled && micOk && isDefault) setupSection(enabled, micOk, isDefault)
         updatePackSection()
         page = root
-        text("© 2026 raven575, Herd of Helpers (claude) & gemini. No internet permission. Nothing leaves your phone.")
+        text("© 2026 raven575, Herd of Helpers (claude) & gemini. No internet permission. Nothing leaves your phone. Inter font: SIL Open Font License 1.1.")
         // Basic ends each group with a line to the rest of it (Creative v3.3: "More keyboard settings").
         if (groupsReady && !prefs.settingsAdvanced) for (g in groups.values) {
             val word = g.name.substringAfter(" ").lowercase()
@@ -518,6 +558,7 @@ class VaultActivity : Activity() {
         if (paneList == null) root.addView(View(this), LinearLayout.LayoutParams(1, dp(72)))  // room above the quick buttons
         applyFilter()
         buildQuick(); buildFloat()
+        interAll(root); interAll(quick); root.post { interAll(bar) }
         if (jump != null) {
             intent.removeExtra(EXTRA_OPEN)  // jump once, not on every return to this page
             val card = cards.firstOrNull { it.key == jump }?.view
@@ -2063,7 +2104,14 @@ class VaultActivity : Activity() {
         }
     }
 
-    private fun toggle(s: String, on: Boolean, set: (Boolean) -> Unit) = page.addView(Switch(this).apply {
+    /** Settings v3.3: every row gets a one-line note under it that never hides (CRTV-0148 section 1). */
+    private fun rowNote(label: String) {
+        val n = ROW_NOTES.firstOrNull { label.startsWith(it.first) }?.second ?: return
+        page.addView(small(n).apply { setPadding(0, 0, 0, dp(4)) })
+    }
+
+    private fun toggle(s: String, on: Boolean, set: (Boolean) -> Unit) { toggleRow(s, on, set); rowNote(s) }
+    private fun toggleRow(s: String, on: Boolean, set: (Boolean) -> Unit) = page.addView(Switch(this).apply {
         text = s; textSize = 15f; isChecked = on; setTextColor(pal.text); minHeight = dp(52)
         val st = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
         thumbTintList = android.content.res.ColorStateList(st, intArrayOf(pal.accent, pal.surface))
@@ -2086,6 +2134,7 @@ class VaultActivity : Activity() {
             set(v); build()
         })
         group.addView(row)
+        rowNote(s)
     }
 
     /** For exact sizes: − value + (Creative CRTV-0119), in steps of [step]. */
@@ -2111,6 +2160,7 @@ class VaultActivity : Activity() {
         look()
         row.addView(minus); row.addView(shown); row.addView(plus); row.addView(lock)
         page.addView(row)
+        rowNote(s)
     }
 
     /** Headings in the accent colour when it reads well on the page, else in the text colour. */
@@ -2128,6 +2178,43 @@ class VaultActivity : Activity() {
         private const val SET_UP = "1. Set up"
         private const val OPEN_GROUP = "openGroup"
         const val EXTRA_MODE = "settingsMode"
+        /** One-line notes under rows, by the start of the row's name (CRTV-0148: "a one-line note under it that never hides"). */
+        private val ROW_NOTES = listOf(
+            "Layout for this screen" to "Changes the keys for this screen and the way you hold it now.",
+            "I type with my" to "The hold fan opens away from this thumb.",
+            "Use a different layout when sideways" to "Off: sideways uses the upright layout.",
+            "Extra top row" to "Off leaves more room for the letters.",
+            "Key height" to "Taller keys are easier to hit; the keyboard grows with them.",
+            "Space between rows" to "More space means fewer slips onto the next row.",
+            "Default pad" to "The pad 123 opens. Hold 123 to switch for one box.",
+            "Pad style" to "Phone puts 1 2 3 on top; 10-key puts 7 8 9 on top.",
+            "Number row" to "Where the numbers sit on the letters page.",
+            "Coder keys row" to "A row of symbols for code and file paths.",
+            "Show 🌐 switch" to "For phones without their own switch and hide buttons.",
+            "Show the 😀 emoji tab" to "Adds the emoji tab beside the letters.",
+            "Recent emoji to show" to "How many of your last emoji sit at the front.",
+            "Show hold hints" to "A small mark shows what holding a key types.",
+            "Show the letter above my thumb" to "A bubble shows each letter as you press it.",
+            "Hold ⇧ this long" to "Or double-tap ⇧ for caps lock.",
+            "Autocorrect" to "Fixes clear slips when you press space; ⌫ undoes it.",
+            "Swipe typing" to "Slide across the letters to type a word.",
+            "Voice language" to "The language voice typing listens for.",
+            "Words appear as I talk" to "Offline: nothing leaves your phone.",
+            "Live voice" to "Offline: nothing leaves your phone.",
+            "Which mic" to "Also on the keyboard: hold 🎙.",
+            "Move to Trash after" to "Kept takes are never moved.",
+            "Empty Trash after" to "Until then, a take in Trash can be brought back.",
+            "Storage limit" to "When full, the oldest untouched takes go first.",
+            "Clock" to "How voice typing writes times. The example above updates as you pick.",
+            "Colours" to "The keyboard's colours. Settings keeps its paper look.",
+            "Shaded keys" to "A soft shade from top to bottom on each key.",
+            "Colour vision" to "Swaps colours that are hard to tell apart.",
+            "Key font" to "The letters on the keys.",
+            "Hold lists open as a fan" to "Off shows a straight list instead.",
+            "Learn new words as I type" to "Always asks before saving a word.",
+            "Keep a swipe log" to "For testing. Never in private boxes.",
+            "Mark laughter" to "Uses an offline sound model.",
+        )
         private val QUICK_WORDS = listOf("Keyboard", "Typing", "Voice", "Look", "Privacy", "Help")
         private val GROUP_ORDER = listOf("⌨ Keyboard", "✍ Typing help", "🎙 Voice", "🎨 Look and sound", "🔒 Privacy and backup", "🧪 Help and testing")
         /** Groups with look settings: the floating preview shows while one of these is open. */
