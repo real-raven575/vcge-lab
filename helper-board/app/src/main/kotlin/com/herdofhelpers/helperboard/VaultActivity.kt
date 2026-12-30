@@ -683,7 +683,14 @@ class VaultActivity : Activity() {
         val big = prefs.screenName.startsWith("big"); val side = prefs.sideways
         choice("Layout for this screen (${prefs.screenName}); pictures in 🖼 Layout",
             com.herdofhelpers.helperboard.core.LayoutStyle.values().filter { side || !it.isThumb }.map { it.label to it },
-            prefs.styleFor(big, side)) { if (side) prefs.setSidewaysOwn(big, true); prefs.setStyleFor(big, side, it) }
+            prefs.styleFor(big, side)) { if (side) prefs.setSidewaysOwn(big, true); prefs.setStyleFor(big, side, it)
+                prefs.setLabFor(big, side, "") }  // a pick here wins over a saved design on this screen and turn
+    }
+
+    /** Uses a saved design on this screen and turn. Sideways, a one-thumb pick would hide it, so that goes to upright's style. */
+    private fun useDesign(big: Boolean, side: Boolean, code: String) {
+        prefs.setLabFor(big, side, code)
+        if (side && prefs.sidewaysOwn(big) && prefs.styleFor(big, true, own = false).isThumb) prefs.setStyleFor(big, true, prefs.styleFor(big, false))
     }
 
     /** Number pads v3 (CRTV-0147): which pad 123 opens on a screen size: small (< 600 dp), big, or TV. */
@@ -732,18 +739,20 @@ class VaultActivity : Activity() {
         val picked = prefs.styleFor(big, side, own = false)
         // An own (Lab) layout wins over the picked style on its screen size, so say so and let a tap on any card switch
         // (raven575 17:47 UTC 12-17: picking a style "doesn't change at all" while a saved layout was on).
-        val ownCode = prefs.labFor(big)
+        val ownCode = prefs.labFor(big, side)
+        var ticked = false  // two saved designs can hold the same file: tick only the first (raven575 12-30)
         val ownLab = ownCode.takeIf { it.isNotBlank() }?.let { com.herdofhelpers.helperboard.core.LabLayout.parse(it).getOrNull() }
         if (ownLab != null) text("Your own layout \"${ownLab.name}\" is on for the ${if (big) "big" else "small"} screen. Tap any layout below to use that one instead.")
         // Every layout as a picture; tap one to use it on this screen. Wide-only Split says so on small screens.
         val grid = FlowRow(this)
-        val cardW = ((resources.displayMetrics.widthPixels / resources.displayMetrics.density - 48) / 2).toInt().coerceIn(140, 220)
+        // Two across on a phone: the grouped page's frames take ~100 dp of the width (raven575 shot 12-30: one column).
+        val cardW = ((resources.displayMetrics.widthPixels / resources.displayMetrics.density - 112) / 2).toInt().coerceIn(120, 220)
         val styles = com.herdofhelpers.helperboard.core.LayoutStyle.values().filter { side || !it.isThumb }
         for (st in styles) {
             val card = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL; setPadding(dp(3), dp(3), dp(3), dp(3))
                 contentDescription = "${st.label} layout" + if (st == picked && ownLab == null) ", picked" else ""
-                setOnClickListener { prefs.setStyleFor(big, side, st); prefs.setLabFor(big, ""); build() }
+                setOnClickListener { prefs.setStyleFor(big, side, st); prefs.setLabFor(big, side, ""); build() }
             }
             card.addView(LayoutPicture(this, pal, prefs).apply { style = st; sideways = side; wide = big || side; this.picked = st == picked && ownLab == null
                 isClickable = false; isFocusable = false })
@@ -757,11 +766,11 @@ class VaultActivity : Activity() {
         // Designs saved in the layout editor (raven575 19:58 UTC 12-18), newest first; a tap uses one on this screen.
         for (dsg in prefs.myDesigns()) {
             val lab = com.herdofhelpers.helperboard.core.LabLayout.parse(dsg.code).getOrNull() ?: continue
-            val on = ownCode.trim() == dsg.code.trim()
+            val on = !ticked && ownCode.trim() == dsg.code.trim(); if (on) ticked = true
             val card = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL; setPadding(dp(3), dp(3), dp(3), dp(3))
                 contentDescription = "My design ${lab.name}" + if (on) ", picked" else ""
-                setOnClickListener { prefs.setLabFor(big, dsg.code); build() }
+                setOnClickListener { useDesign(big, side, dsg.code); build() }
             }
             card.addView(LayoutPicture(this, pal, prefs).apply { style = lab.style ?: picked; labRows = lab.rows; sideways = side
                 wide = big || side; this.picked = on; isClickable = false; isFocusable = false })
@@ -776,11 +785,11 @@ class VaultActivity : Activity() {
         for ((label, file) in DESIGNS) {
             val code = runCatching { assets.open(file).bufferedReader().use { it.readText() } }.getOrNull() ?: continue
             val lab = com.herdofhelpers.helperboard.core.LabLayout.parse(code).getOrNull() ?: continue
-            val on = ownCode.trim() == code.trim()
+            val on = !ticked && ownCode.trim() == code.trim(); if (on) ticked = true
             val card = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL; setPadding(dp(3), dp(3), dp(3), dp(3))
                 contentDescription = "$label layout" + if (on) ", picked" else ""
-                setOnClickListener { prefs.setLabFor(big, code); build() }
+                setOnClickListener { useDesign(big, side, code); build() }
             }
             card.addView(LayoutPicture(this, pal, prefs).apply { style = lab.style ?: picked; labRows = lab.rows; sideways = side
                 wide = big || side; this.picked = on; isClickable = false; isFocusable = false })

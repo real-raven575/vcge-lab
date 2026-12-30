@@ -472,13 +472,25 @@ class Prefs(context: Context) {
      * big screens each keep their own; a phone that only ever had one code (before 12-07) uses it on both.
      */
     var labLayout: String
-        get() = sp.getString(labKey(), null) ?: sp.getString("labLayout", "")!!
-        set(v) = sp.edit().putString(labKey(), v).apply()
+        get() = labFor(screenName.startsWith("big"), sideways)
+        set(v) = setLabFor(screenName.startsWith("big"), sideways, v)
     /** Puts the same Lab code on both screen sizes. */
     fun setLabLayoutEverywhere(v: String) = sp.edit().putString("labLayout.small_screen", v).putString("labLayout.big_screen", v).apply()
     /** The own (Lab) layout of the small or big screen, "" = none: the picked style is used. */
-    fun labFor(big: Boolean): String = sp.getString("labLayout." + (if (big) "big_screen" else "small_screen"), "")!!
+    fun labFor(big: Boolean): String = sp.getString("labLayout." + (if (big) "big_screen" else "small_screen"), null) ?: sp.getString("labLayout", "")!!
     fun setLabFor(big: Boolean, v: String) = sp.edit().putString("labLayout." + (if (big) "big_screen" else "small_screen"), v).apply()
+    /**
+     * Sideways keeps its own pick (raven575 15:29 UTC 12-30: small sideways "not saving the change"; a saved design
+     * was shared by upright and sideways, and the one-thumb fan beat it). Key "labLayout.<size>.sideways"; "" there
+     * means "no design sideways". Never set, or sideways following upright, = the upright one.
+     */
+    fun labFor(big: Boolean, sideways: Boolean): String {
+        if (!sideways || !sidewaysOwn(big)) return labFor(big)
+        return sp.getString(sideKey(big), null) ?: labFor(big)
+    }
+    fun setLabFor(big: Boolean, sideways: Boolean, v: String) =
+        if (sideways && sidewaysOwn(big)) sp.edit().putString(sideKey(big), v).apply() else setLabFor(big, v)
+    private fun sideKey(big: Boolean) = "labLayout." + (if (big) "big_screen" else "small_screen") + ".sideways"
     /**
      * Every design saved in the layout editor, newest first, never replaced (raven575 19:58 UTC 12-18: a design was
      * lost when the one saved layout per screen was replaced). Key "myDesign.<time>.<small|big>" = the layout file text.
@@ -500,7 +512,6 @@ class Prefs(context: Context) {
     }
     fun removeMyDesign(key: String) { if (key.startsWith("myDesign.")) sp.edit().remove(key).apply() }
 
-    private fun labKey() = "labLayout." + screenName.substringBefore(",").replace(" ", "_")
 
     val themePhoto: File get() = File(app.filesDir, "theme-photo")
 
