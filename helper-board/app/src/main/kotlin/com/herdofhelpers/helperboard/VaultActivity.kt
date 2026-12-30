@@ -89,9 +89,12 @@ class VaultActivity : Activity() {
         quick = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; visibility = View.GONE; setPadding(dp(6), dp(6), dp(6), dp(6)); elevation = dp(6).toFloat() }
         frame.addView(quick, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
         floatBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE; elevation = dp(8).toFloat() }
-        val fw = minOf(dp(340), resources.displayMetrics.widthPixels - dp(24))
-        frame.addView(floatBox, android.widget.FrameLayout.LayoutParams(fw, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.END)
-            .apply { setMargins(dp(8), dp(8), dp(8), dp(76)) })
+        // Docked away from the controls (CRTV-0148 check): big screens over the list on the left, never over the part
+        // being changed; phones along the bottom, above the quick buttons, with room left at the end of the page.
+        val wideNow = resources.configuration.screenWidthDp >= 600
+        val fw = if (wideNow) minOf(dp(340), (resources.displayMetrics.widthPixels * 0.36f).toInt() - dp(8)) else ViewGroup.LayoutParams.MATCH_PARENT
+        frame.addView(floatBox, android.widget.FrameLayout.LayoutParams(fw, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.START)
+            .apply { setMargins(dp(8), dp(8), dp(8), if (wideNow) dp(8) else dp(76)) })
         outer.addView(frame, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         // Turning the phone rebuilds this page: come back at the same spot and fade in (Settings = saved state + fade).
         savedInstanceState?.let { b ->
@@ -229,6 +232,7 @@ class VaultActivity : Activity() {
     private lateinit var floatBox: LinearLayout
     private var floatPreview: LinearLayout? = null
     private var floatClosed = false
+    private var floatRoom = 0
     private var quickOn = false
     private var quickShown = false
     private var quickAnchor = -1
@@ -359,7 +363,8 @@ class VaultActivity : Activity() {
         quickShown = false; quickAnchor = -1; quick.visibility = View.GONE
         if (!quickOn) return
         for (name in GROUP_ORDER) quick.addView(styled(Button(this), size = 18f).apply {
-            text = name.substringBefore(" "); contentDescription = name.substringAfter(" ")
+            text = name.substringBefore(" ") + "\n" + QUICK_WORDS[GROUP_ORDER.indexOf(name)]; textSize = 12f
+            contentDescription = name.substringAfter(" ")
             minWidth = 0; minimumWidth = 0; minHeight = dp(48); minimumHeight = dp(48); setPadding(0, 0, 0, 0)
             setOnClickListener { if (openGroup != name) toggleGroup(name) else groups[name]?.let { scrollToView(it.view, 0) } }
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(2), 0, dp(2), 0) })
@@ -411,6 +416,11 @@ class VaultActivity : Activity() {
         val g = if (paneList != null) pickedGroupNow else openGroup
         val want = !floatClosed && query.isEmpty() && g != null && g in PREVIEW_GROUPS
         if (want) { floatPreview?.let { paintPreview(it) }; floatBox.visibility = View.VISIBLE } else floatBox.visibility = View.GONE
+        // Phones: the docked preview covers the bottom of the page, so the page gets that much more room to scroll.
+        if (paneList == null) floatBox.post {
+            val extra = if (floatBox.visibility == View.VISIBLE) floatBox.height else 0
+            if (extra != floatRoom) { floatRoom = extra; root.setPadding(root.paddingLeft, root.paddingTop, root.paddingRight, root.paddingLeft + extra) }
+        }
     }
 
     private fun build() {
@@ -459,7 +469,7 @@ class VaultActivity : Activity() {
         if (intent.hasExtra(EXTRA_TEACH)) forceOpen = "📖 My words"
         // CI screenshots: end a take the smoke test left running, so its floating bubble isn't in the pictures.
         if (intent.getBooleanExtra(EXTRA_STOP_TAKE, false)) HelperBoardIme.instance?.stopFromOutside()
-        val jump = intent.getStringExtra(EXTRA_OPEN)
+        val jump = intent.getStringExtra(EXTRA_OPEN)?.substringBefore(" (")?.trim()
         if (jump != null) { forceOpen = jump; opened.edit().putString(PANE, jump).apply() }
         if (intent.getBooleanExtra(EXTRA_FOCUS_TRY, false)) { forceOpen = SET_UP; opened.edit().putString(PANE, SET_UP).apply() }  // wide screens show the picked part
 
@@ -497,6 +507,14 @@ class VaultActivity : Activity() {
         updatePackSection()
         page = root
         text("© 2026 raven575, Herd of Helpers (claude) & gemini. No internet permission. Nothing leaves your phone.")
+        // Basic ends each group with a line to the rest of it (Creative v3.3: "More keyboard settings").
+        if (groupsReady && !prefs.settingsAdvanced) for (g in groups.values) {
+            val word = g.name.substringAfter(" ").lowercase()
+            g.body.addView(styled(Button(this), size = 14f).apply {
+                text = "More $word settings ›"; minHeight = dp(48)
+                setOnClickListener { prefs.settingsAdvanced = true; build() }
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(dp(4), dp(6), dp(4), dp(4)) })
+        }
         if (paneList == null) root.addView(View(this), LinearLayout.LayoutParams(1, dp(72)))  // room above the quick buttons
         applyFilter()
         buildQuick(); buildFloat()
@@ -567,6 +585,7 @@ class VaultActivity : Activity() {
             setTextColor(pal.text); setHintTextColor(pal.muted)
             // CI screenshots of the number pad: the same box, marked as a number box (made-up data only).
             if (intent.getBooleanExtra(EXTRA_TRY_NUMBER, false)) inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            HelperBoardIme.testPad = intent.getStringExtra("tryPad")?.let { n -> com.herdofhelpers.helperboard.core.PadKind.values().firstOrNull { it.name == n } }
             id = View.generateViewId()
             tryBox = this
         })
@@ -593,10 +612,21 @@ class VaultActivity : Activity() {
                 prefs.styleFor(big, side)) { if (side) prefs.setSidewaysOwn(big, true); prefs.setStyleFor(big, side, it) }
         }
         stepper("Key height", 34, 72, prefs.keyHeightDp, "dp", 2) { prefs.keyHeightDp = it; refreshLookPreviews() }
-        numberChoice()
-        slider("Key buzz strength (0 = off)", 0, 100, prefs.keyBuzzStrength, "%", ticks = true) { prefs.keyBuzzStrength = it; testBuzz(it) }
+        defaultPadChoice("small", "Default pad: small screen")
         choice("Colours", HerdLook.values().map { it.label to it }, prefs.herdLook) { prefs.herdLook = it }
+        slider("Key buzz strength (0 = off)", 0, 100, prefs.keyBuzzStrength, "%", ticks = true) { prefs.keyBuzzStrength = it; testBuzz(it) }
+        toggle("Autocorrect when I press space (⌫ undoes it)", prefs.autocorrect) { prefs.autocorrect = it }
+        toggle("Swipe typing", prefs.swipeTyping) { prefs.swipeTyping = it }
+        choice("Voice language", listOf("English" to "en-US", "Español" to "es-US"), prefs.language) { prefs.language = it }
+        toggle("Words appear as I talk (live voice, offline)", prefs.liveVoice) { prefs.liveVoice = it }
         keyboardPreview()
+    }
+
+    /** Number pads v3 (CRTV-0147): which pad 123 opens on a screen size: small (< 600 dp), big, or TV. */
+    private fun defaultPadChoice(cls: String, label: String) {
+        val names = listOf("Number" to "NUMBER", "Arrows" to "ARROWS", "Combo" to "COMBO")
+            .filter { cls != "small" || it.second != "COMBO" }  // Combo's Copy and Paste don't fit under 600 dp
+        choice(label, names, prefs.defaultPad(cls).name) { prefs.setDefaultPad(cls, com.herdofhelpers.helperboard.core.PadKind.valueOf(it)) }
     }
 
     /** Which screen's tab is open in 🖼 Layout: big screen or small, sideways or upright. Starts on the screen in use. */
@@ -694,7 +724,7 @@ class VaultActivity : Activity() {
             })
             grid.addView(card, ViewGroup.LayoutParams(dp(cardW), ViewGroup.LayoutParams.WRAP_CONTENT))
         }
-        page.addView(grid)
+        basic { page.addView(grid) }
         // The full-window layout editor (raven575 17:34 UTC 12-18): starts from this screen's own layout, or v73.
         button("✏️ Open the layout editor (full window): move, size, lock and shape keys") {
             startActivity(android.content.Intent(this, LayoutEditorActivity::class.java))
@@ -772,7 +802,7 @@ class VaultActivity : Activity() {
         choice("Empty Trash after", withNow(listOf(7, 14, 30, 60), prefs.trashDays).map { "$it days" to it }, prefs.trashDays) { prefs.trashDays = it }
         choice("Storage limit", withNow(listOf(0, 100, 250, 500, 1000), prefs.storageCapMb).map { (if (it == 0) "None" else if (it >= 1000) "${it / 1000.0} GB".replace(".0 ", " ") else "$it MB") to it },
             prefs.storageCapMb) { prefs.storageCapMb = it }
-        choice("Voice language", listOf("English" to "en-US", "Español" to "es-US"), prefs.language) { prefs.language = it }
+        basic { choice("Voice language", listOf("English" to "en-US", "Español" to "es-US"), prefs.language) { prefs.language = it } }
         basic { toggle("Live voice: words appear as I talk (offline)", prefs.liveVoice) { prefs.liveVoice = it } }
         choice("Mark laughter in live voice (offline sound model)",
             listOf("Off" to -1) + com.herdofhelpers.helperboard.core.LaughMarks.STYLES.mapIndexed { i, st -> st.first to i },
@@ -786,7 +816,7 @@ class VaultActivity : Activity() {
         text("Pause gives the clearest recording. Lower or Keep playing use the phone's own mic, because a Bluetooth " +
             "headset's mic switches the headset into call mode and the music sounds like an old phone call. How a " +
             "headset splits its sound between music and mic is set by Bluetooth itself, not by apps.")
-        choice("Which mic (also: hold 🎙)", (0..3).map { MicChoice.label(it) to it }, prefs.recMic) { prefs.recMic = it; build() }
+        basic { choice("Which mic (also: hold 🎙)", (0..3).map { MicChoice.label(it) to it }, prefs.recMic) { prefs.recMic = it; build() } }
         text("Phone mic or a wired/USB mic: music keeps full quality in your headset. Headset mic: the headset " +
             "switches to call mode, so music pauses while you talk. If the mic you picked isn't connected, the phone mic is used.")
         if (prefs.recMic == MicChoice.AUTO)
@@ -862,22 +892,30 @@ class VaultActivity : Activity() {
     // ---------- Settings ----------
 
     private fun keyboardSection() {
-        section("⌨ Keys", "${prefs.keyHeightDp} dp · numbers ${prefs.numberStyle.name.lowercase()}")
-        basic { stepper("Key height", 34, 72, prefs.keyHeightDp, "dp", 2) { prefs.keyHeightDp = it } }
-        stepper("Space between rows", 0, 16, prefs.rowGapDp, "dp", 1) { prefs.rowGapDp = it }
-        stepper("Hold ⇧ this long for caps lock (or double-tap ⇧)", 300, 3000, prefs.shiftLockMs, "ms", 100) { prefs.shiftLockMs = it }
+        // Keyboard's parts in Creative's v3.3 order: Size, Number pad, Extra keys, Hints (CRTV-0148 check of build 167).
+        section("📏 Size", "Keys ${prefs.keyHeightDp} dp · rows ${prefs.rowGapDp} dp apart")
+        basic { stepper("Key height", 34, 72, prefs.keyHeightDp, "dp", 2) { prefs.keyHeightDp = it; refreshLookPreviews() } }
+        stepper("Space between rows", 0, 16, prefs.rowGapDp, "dp", 1) { prefs.rowGapDp = it; refreshLookPreviews() }
+        section("🔢 Number pad", "Small ${prefs.defaultPad("small").name.lowercase()} · big ${prefs.defaultPad("medium").name.lowercase()} · TV ${prefs.defaultPad("tv").name.lowercase()}")
+        defaultPadChoice("small", "Default pad: small screen (phone upright, under 600 dp)")
+        defaultPadChoice("medium", "Default pad: big screen (600 dp and up: sideways, inner screen, tablet)")
+        defaultPadChoice("tv", "Default pad: TV")
+        text("Hold 123 on the keyboard to switch pads for the box you're in.")
+        choice("Pad style", com.herdofhelpers.helperboard.core.PadLayout.values().map { it.label to it }, prefs.padLayout) { prefs.padLayout = it }
         basic { numberChoice() }
-        choice("Number pad", com.herdofhelpers.helperboard.core.PadLayout.values().map { it.label to it }, prefs.padLayout) { prefs.padLayout = it }
-        multiKeyEditor()
-        toggle("Show hold hints (! over 1, ( over 9)", prefs.holdHints) { prefs.holdHints = it }
-        toggle("Show the letter above my thumb", prefs.keyPreview) { prefs.keyPreview = it }
+        section("➕ Extra keys", "Emoji tab ${onOff(prefs.showEmoji)} · coder keys ${onOff(prefs.coderKeys)}")
         toggle("Coder keys row ( ` ~ \\ | { } [ ] < > _ = )", prefs.coderKeys) { prefs.coderKeys = it }
         toggle("Show 🌐 switch and ⌄ hide keys (for phones without them)", prefs.showSystemKeys) { prefs.showSystemKeys = it }
         basic { toggle("Show the 😀 emoji tab", prefs.showEmoji) { prefs.showEmoji = it } }
         stepper("Recent emoji to show", com.herdofhelpers.helperboard.core.EmojiBook.MIN_RECENT,
             com.herdofhelpers.helperboard.core.EmojiBook.MAX_RECENT, prefs.recentEmojiCount, "", 1) { prefs.recentEmojiCount = it }
+        multiKeyEditor()
         text("Advanced:")
         labLayoutEditor()
+        section("💡 Hints", "Hold hints ${onOff(prefs.holdHints)} · letter above thumb ${onOff(prefs.keyPreview)}")
+        toggle("Show hold hints (! over 1, ( over 9)", prefs.holdHints) { prefs.holdHints = it }
+        toggle("Show the letter above my thumb", prefs.keyPreview) { prefs.keyPreview = it }
+        stepper("Hold ⇧ this long for caps lock (or double-tap ⇧)", 300, 3000, prefs.shiftLockMs, "ms", 100) { prefs.shiftLockMs = it }
         text("Tips: double-tap ⇧ for caps lock. Hold ⌫ to keep deleting (it speeds up to whole words). " +
             "Tap ⚙ on the keyboard, or hold 123, to come straight here. Hold the space bar to switch keyboards.")
     }
@@ -1807,7 +1845,8 @@ class VaultActivity : Activity() {
 
     /** Which category a card belongs to in the wide-screen list (a card alone is its own category). */
     private fun groupOf(key: String): String = when {
-        key.startsWith("🖼") || key.startsWith("⌨") -> "⌨ Keyboard"
+        key.startsWith("🖼") || key.startsWith("⌨") || key.startsWith("📏") || key.startsWith("🔢") ||
+            key.startsWith("➕") || key.startsWith("💡") -> "⌨ Keyboard"
         key.startsWith("✍") || key.startsWith("📖") || key.startsWith("🪭") -> "✍ Typing help"
         key.startsWith("🎙") || key.startsWith("🕐") -> "🎙 Voice"
         key.startsWith("🎨") || key.startsWith("🔊") -> "🎨 Look and sound"
@@ -2089,11 +2128,12 @@ class VaultActivity : Activity() {
         private const val SET_UP = "1. Set up"
         private const val OPEN_GROUP = "openGroup"
         const val EXTRA_MODE = "settingsMode"
+        private val QUICK_WORDS = listOf("Keyboard", "Typing", "Voice", "Look", "Privacy", "Help")
         private val GROUP_ORDER = listOf("⌨ Keyboard", "✍ Typing help", "🎙 Voice", "🎨 Look and sound", "🔒 Privacy and backup", "🧪 Help and testing")
         /** Groups with look settings: the floating preview shows while one of these is open. */
         private val PREVIEW_GROUPS = setOf("⌨ Keyboard", "🎨 Look and sound")
         /** Parts Basic shows whole (the rest show only their everyday rows). */
-        private val BASIC_CARDS = setOf(SET_UP, "🖼 Layout", "🎙 Voice takes", "📖 My words", "🔒 Privacy", "🧪 Test the keyboard")
+        private val BASIC_CARDS = setOf(SET_UP, "🎙 Voice takes", "📖 My words", "🔒 Privacy", "🧪 Test the keyboard")
         private const val PANE = "pane"
         private const val LAST_EXPORT = "lastExport"
         /** Everyday words for settings, so search finds them (Creative CRTV-0119: "bigger keys", "vibrate"). */

@@ -12,10 +12,11 @@ mkdir -p "$OUT"
 adb shell am start -W -n "$ACT" --ez stopTake true >/dev/null 2>&1 || true
 adb logcat -d -s HBTEST:I | grep -iE "take|record" | tail -5 || true
 sleep 2
-CARDS=("⭐ Everyday" "🖼 Layout" "🎙 Voice takes" "⌨ Keys" "🪭 Fan (hold a key for more)" "✍ Typing help"
-  "🕐 Time and date" "🔊 Sound and buzz" "🎙 Recording key look" "🎙 When the keyboard hides mid-take"
-  "🎙 Voice storage and settings" "💾 Back up my settings (beta)" "🗂 Crash and freeze log" "🎨 Look (all free)"
-  "📖 My words" "🔒 Privacy" "🧪 Test the keyboard" "1. Set up")
+# By Settings v3.3 group order (CRTV-0148 check of build 167 asked for the new part names).
+CARDS=("⭐ Everyday" "🖼 Layout" "📏 Size" "🔢 Number pad" "➕ Extra keys" "💡 Hints"
+  "✍ Typing help" "📖 My words" "🪭 Fan" "🎙 Voice takes" "🎙 Voice storage and settings" "🕐 Time and date"
+  "🎙 Recording key look" "🎙 When the keyboard hides mid-take" "🎨 Look" "🔊 Sound and buzz"
+  "🔒 Privacy" "💾 Back up my settings" "1. Set up" "🧪 Test the keyboard" "🗂 Crash and freeze log")
 shot() { adb exec-out screencap -p > "$OUT/$1.png" 2>/dev/null || true; }
 screen() {  # name size density rotation
   adb shell wm size "$2"; adb shell wm density "$3"
@@ -54,6 +55,10 @@ for cfg in "cover-upright 904x2316 420 0" "cover-sideways 904x2316 420 1" "inner
   # The 123 page: a number box opens straight on it (build 159). Then the letters page in a text box.
   adb shell am start -W -f 0x10008000 -n "$ACT" --ez focusTry true --ez tryNumber true >/dev/null 2>&1 || true
   sleep 2; tapbox; sleep 3; shot "$NAME-keyboard-123"
+  # The Arrows pad (CRTV-0147 owed shot): same box, opened on Arrows.
+  adb shell input keyevent KEYCODE_BACK >/dev/null 2>&1 || true
+  adb shell am start -W -f 0x10008000 -n "$ACT" --ez focusTry true --ez tryNumber true --es tryPad ARROWS >/dev/null 2>&1 || true
+  sleep 2; tapbox; sleep 3; shot "$NAME-keyboard-arrows"
   adb shell input keyevent KEYCODE_BACK >/dev/null 2>&1 || true
   adb shell am start -W -f 0x10008000 -n "$ACT" --ez focusTry true >/dev/null 2>&1 || true
   sleep 2; tapbox; sleep 3; shot "$NAME-keyboard-abc"

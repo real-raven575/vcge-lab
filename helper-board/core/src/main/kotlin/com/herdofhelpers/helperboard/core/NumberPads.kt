@@ -39,7 +39,7 @@ object NumberPads {
         "enter" -> Key("⏎", kind = KeyKind.ENTER)
         "abc" -> Key("ABC", kind = KeyKind.MODE_ABC)
         "mic" -> Key("🎙", kind = KeyKind.MIC)
-        "space" -> Key("␣", " ", kind = KeyKind.SPACE)
+        "space" -> Key("space", " ", kind = KeyKind.SPACE)
         "paren" -> Key("( )", "(", kind = KeyKind.MULTI, items = listOf("(", ")"))
         "math" -> Key("×÷", "×", kind = KeyKind.MULTI, items = listOf("×", "÷"))
         "minus" -> Key("−", "-")

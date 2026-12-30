@@ -333,6 +333,16 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putBoolean("liveVoice", v).apply()
 
     /** Beta: log swipes (path, guess, right word) on the phone for tuning. On by default (raven575, 12-05). */
+    /** Number pads v3: the pad 123 opens per screen size ("small", "medium"/"large" = big, "tv"); unset = raven575's picks. */
+    fun defaultPad(sizeClass: String): com.herdofhelpers.helperboard.core.PadKind {
+        val k = padKey(sizeClass)
+        return sp.getString(k, null)?.let { n -> com.herdofhelpers.helperboard.core.PadKind.values().firstOrNull { it.name == n } }
+            ?.takeIf { it in com.herdofhelpers.helperboard.core.NumberPads.offered(sizeClass) }
+            ?: com.herdofhelpers.helperboard.core.NumberPads.defaultFor(sizeClass)
+    }
+    fun setDefaultPad(sizeClass: String, pad: com.herdofhelpers.helperboard.core.PadKind) = sp.edit().putString(padKey(sizeClass), pad.name).apply()
+    private fun padKey(sizeClass: String) = "defaultPad." + when (sizeClass) { "small" -> "small"; "tv" -> "tv"; else -> "big" }
+
     /** Settings page: false = Basic (the everyday settings, new installs), true = Advanced (all of them). CRTV-0148. */
     var settingsAdvanced: Boolean
         get() = sp.getBoolean("settingsAdvanced", false)

@@ -493,6 +493,8 @@ class HelperBoardIme : InputMethodService() {
     companion object {
         /** The running keyboard, so the "recording" notification's Stop can reach it. */
         @Volatile var instance: HelperBoardIme? = null
+        /** CI screenshots only: the pad a number box opens on (null = the normal pick). Set by Settings' try box link. */
+        @Volatile var testPad: com.herdofhelpers.helperboard.core.PadKind? = null
     }
 
     /**
@@ -587,7 +589,7 @@ class HelperBoardIme : InputMethodService() {
             org.json.JSONObject(assets.open("pads-v3.json").bufferedReader().use { it.readText() }).getJSONObject("layouts")
         }.getOrNull()?.also { padSpec = it } ?: return null
         val cls = padClass()
-        val kind = com.herdofhelpers.helperboard.core.NumberPads.pick(padNow, cls)
+        val kind = com.herdofhelpers.helperboard.core.NumberPads.pick(padNow ?: testPad ?: prefs.defaultPad(cls), cls)
         val lay = spec.optJSONObject(com.herdofhelpers.helperboard.core.NumberPads.layoutName(cls, kind)) ?: return null
         padShown = kind
         val keys = lay.getJSONArray("keys")
