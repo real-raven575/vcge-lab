@@ -375,11 +375,15 @@ class VaultActivity : Activity() {
     }
 
     private fun scrollToView(target: View, delayMs: Long) {
-        val sv = root.parent as? ScrollView ?: return
+        // The nearest scroller holding the view: the page on a phone, or a side's own on a big screen.
+        var p = target.parent
+        while (p != null && p !is ScrollView) p = p.parent
+        val sv = p as? ScrollView ?: return
+        val inner = sv.getChildAt(0) ?: return
         main.postDelayed({
             var y = 0; var v: View? = target
-            while (v != null && v !== root) { y += v.top; v = v.parent as? View }
-            sv.smoothScrollTo(0, y + root.top)
+            while (v != null && v !== inner) { y += v.top; v = v.parent as? View }
+            sv.smoothScrollTo(0, y + inner.top)
         }, delayMs + 16)
     }
 
@@ -502,7 +506,26 @@ class VaultActivity : Activity() {
         // Phone: one column of cards, tap a heading to open it. Wide screen (inner screen, tablet): a list on the
         // left and the picked part on the right, which stays still instead of two columns jumping (CRTV-0119).
         val wide = resources.configuration.screenWidthDp >= 600
-        if (wide) {
+        everyColumn = null
+        if (wide && prefs.settingsAdvanced) {
+            // Advanced on a big screen (CRTV-0148 section 6): Everyday on the left, All settings (the six groups,
+            // blinds and quick buttons, as on a phone) on the right. Each side scrolls on its own.
+            val split = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            val every = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 0, dp(8), 0) }
+            val all = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            all.addView(TextView(this).apply { text = "All settings"; textSize = 15f; setTypeface(typeface, Typeface.BOLD)
+                setTextColor(pal.muted); setPadding(dp(6), dp(10), 0, dp(2)) })
+            fun pane(v: View) = ScrollView(this).apply { isNestedScrollingEnabled = true; isFillViewport = true; addView(v) }
+            val leftPane = pane(every); val rightPane = pane(all)
+            rightPane.setOnScrollChangeListener { _, _, y, _, oldY -> quickScrolled(y, oldY) }
+            val upright = resources.configuration.screenHeightDp > resources.configuration.screenWidthDp
+            val left = if (upright) 0.46f else 0.38f  // Creative's mockup: tablet upright 46 %, others 38 %
+            split.addView(leftPane, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, left))
+            split.addView(rightPane, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f - left))
+            root.addView(split, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, paneHeight()))
+            paneList = null; columns = listOf(all); everyColumn = every
+            this.detailPane = rightPane; this.split = split; this.listPane = leftPane
+        } else if (wide) {
             val split = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 0, dp(8), 0) }
             val detail = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -544,7 +567,7 @@ class VaultActivity : Activity() {
         // Set up stays first, in place, until all three steps are done (raven575 12-05: after two steps it jumped to
         // the end of the page before the keyboard was picked).
         if (!(enabled && micOk && isDefault)) setupSection(enabled, micOk, isDefault)
-        mostUsedSection()
+        everyColumn?.let { cardTarget = it; try { mostUsedSection() } finally { cardTarget = null } } ?: mostUsedSection()
         if (paneList == null) makeGroups()
         layoutSection()
         keyboardSection()
@@ -1934,6 +1957,8 @@ class VaultActivity : Activity() {
     private var paneList: LinearLayout? = null
     /** Wide screens: the right side's own scroller, and the list + right side pair. */
     private var detailPane: ScrollView? = null
+    /** Big screen, Advanced: the left column that holds ⭐ Everyday (null otherwise). */
+    private var everyColumn: LinearLayout? = null
     private var split: LinearLayout? = null
     private var listPane: ScrollView? = null
 
