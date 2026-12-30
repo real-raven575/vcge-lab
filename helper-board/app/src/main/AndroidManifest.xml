@@ -28,6 +28,11 @@
             android:exported="true"
             android:windowSoftInputMode="adjustResize" />
 
+        <!-- The layout editor, full window, opened from Settings > Layout (raven575 17:34 UTC 12-18). -->
+        <activity
+            android:name=".LayoutEditorActivity"
+            android:exported="false" />
+
         <!-- Share a take: hands one take's audio to the app you pick, read-only, one share at a time. -->
         <provider
             android:name=".TakeShare"

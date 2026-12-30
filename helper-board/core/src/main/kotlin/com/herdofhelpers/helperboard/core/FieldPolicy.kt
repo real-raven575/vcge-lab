@@ -21,6 +21,12 @@ data class FieldPolicy(val learnWords: Boolean, val saveTakes: Boolean, val isPr
         private const val NUMBER_VARIATION_PASSWORD = 0x00000010
         const val IME_FLAG_NO_PERSONALIZED_LEARNING = 0x01000000
 
+        /**
+         * Boxes that only take digits open on the number pad (raven575 16:54 UTC 12-28): Android's number class (PINs and
+         * number passwords too), phone numbers, and dates/times. A text box stays on letters.
+         */
+        fun wantsNumberPad(inputType: Int): Boolean = (inputType and TYPE_MASK_CLASS) in 2..4
+
         fun isPassword(inputType: Int): Boolean {
             val cls = inputType and TYPE_MASK_CLASS
             val variation = inputType and TYPE_MASK_VARIATION

@@ -3,6 +3,7 @@ package com.herdofhelpers.helperboard.core
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 
 /** Loudness per 30 ms frame: [quiet] frames at 50, talking at 3000. */
@@ -235,6 +236,17 @@ class Build15Test {
         assertEquals("=", Alternates.forKey("+").first()); assertEquals("=", Alternates.hint("+"))
     }
 
+    @Test fun digitOnlyBoxesOpenOnTheNumberPad() {
+        assertTrue(FieldPolicy.wantsNumberPad(0x02))          // number
+        assertTrue(FieldPolicy.wantsNumberPad(0x12))          // number PIN / password
+        assertTrue(FieldPolicy.wantsNumberPad(0x03))          // phone
+        assertTrue(FieldPolicy.wantsNumberPad(0x04))          // date / time
+        assertTrue(FieldPolicy.wantsNumberPad(0x14))          // date only
+        assertFalse(FieldPolicy.wantsNumberPad(0x01))         // plain text
+        assertFalse(FieldPolicy.wantsNumberPad(0x81))         // text password
+        assertFalse(FieldPolicy.wantsNumberPad(0))            // no type given
+    }
+
     @Test fun numberPadCanBePhoneOrTenKey() {
         assertEquals(listOf("1", "2", "3"), Layouts.numbers(PadLayout.PHONE)[0].take(3).map { it.label })
         assertEquals(listOf("7", "8", "9"), Layouts.numbers(PadLayout.TEN_KEY)[0].take(3).map { it.label })
@@ -449,5 +461,33 @@ class LiveVoiceTest {
                 assertTrue(l.flatten().any { it.label == mid } && r.flatten().any { it.label == mid }, "$mid on both halves")
         }
         assertEquals(LayoutStyle.COMPACT, LayoutStyle.ARC.keys)
+    }
+}
+
+class NumberPadsTest {
+    @Test fun eachScreenGetsRaven575sPick() {
+        assertEquals("small", NumberPads.sizeClass(360, false))
+        assertEquals("medium", NumberPads.sizeClass(700, false))
+        assertEquals("large", NumberPads.sizeClass(900, false))
+        assertEquals("tv", NumberPads.sizeClass(960, true))
+        assertEquals(PadKind.NUMBER, NumberPads.defaultFor("small"))
+        assertEquals(PadKind.COMBO, NumberPads.defaultFor("medium"))
+        assertEquals(PadKind.COMBO, NumberPads.defaultFor("large"))
+        assertEquals(PadKind.NUMBER, NumberPads.defaultFor("tv"))
+    }
+
+    @Test fun comboNeverOnSmallScreens() {
+        assertFalse(PadKind.COMBO in NumberPads.offered("small"))
+        assertEquals(PadKind.NUMBER, NumberPads.pick(PadKind.COMBO, "small"))
+        assertEquals(PadKind.ARROWS, NumberPads.pick(PadKind.ARROWS, "small"))
+        assertEquals(PadKind.COMBO, NumberPads.pick(null, "large"))
+    }
+
+    @Test fun padKeysDoTheirJobs() {
+        assertEquals(KeyKind.COPY, NumberPads.key("copy", "Copy").kind)
+        assertEquals(KeyKind.DELETE_FORWARD, NumberPads.key("del", "⌦").kind)
+        assertEquals("-", NumberPads.key("minus", "−").output)
+        assertEquals("7", NumberPads.key("d7", "7").output)
+        assertEquals("d1", NumberPads.phoneRowSwap("d7"))
     }
 }

@@ -1,5 +1,8 @@
 package com.herdofhelpers.helperboard
 
+import com.herdofhelpers.helperboard.core.TimeFormat
+import com.herdofhelpers.helperboard.core.TimeStyle
+
 import android.Manifest
 import android.app.Activity
 import android.content.ClipData
@@ -80,19 +83,48 @@ class VaultActivity : Activity() {
         val sv = ScrollView(this)
         val outer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         outer.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        outer.addView(sv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        // The list sits in a frame with the hide-away quick buttons and the floating live preview over it (CRTV-0148).
+        val frame = android.widget.FrameLayout(this)
+        frame.addView(sv, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        quick = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; visibility = View.GONE; setPadding(dp(6), dp(6), dp(6), dp(6)); elevation = dp(6).toFloat() }
+        frame.addView(quick, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
+        floatBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE; elevation = dp(8).toFloat() }
+        // Docked away from the controls (CRTV-0148 check): big screens over the list on the left, never over the part
+        // being changed; phones along the bottom, above the quick buttons, with room left at the end of the page.
+        val wideNow = resources.configuration.screenWidthDp >= 600
+        val fw = if (wideNow) minOf(dp(340), (resources.displayMetrics.widthPixels * 0.36f).toInt() - dp(8)) else ViewGroup.LayoutParams.MATCH_PARENT
+        frame.addView(floatBox, android.widget.FrameLayout.LayoutParams(fw, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.START)
+            .apply { setMargins(dp(8), dp(8), dp(8), if (wideNow) dp(8) else dp(76)) })
+        outer.addView(frame, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        // Turning the phone rebuilds this page: come back at the same spot and fade in (Settings = saved state + fade).
+        savedInstanceState?.let { b ->
+            savedScroll = Triple(b.getInt("scrollY", 0), b.getInt("listY", 0), b.getInt("detailY", 0))
+            if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
+                outer.alpha = 0f
+                outer.animate().alpha(1f).setStartDelay(60).setDuration(280).setInterpolator(ease).start()
+            }
+        }
         if (android.os.Build.VERSION.SDK_INT >= 30) outer.setOnApplyWindowInsetsListener { v, insets ->
             val t = android.view.WindowInsets.Type.ime() or android.view.WindowInsets.Type.systemBars()
             val i = insets.getInsets(t)
             v.setPadding(i.left, i.top, i.right, 0)
             sv.setPadding(0, 0, 0, i.bottom)
+            (quick.layoutParams as? android.widget.FrameLayout.LayoutParams)?.let { if (it.bottomMargin != i.bottom) { it.bottomMargin = i.bottom; quick.layoutParams = it } }
             sv.post { showFocused() }
             insets
         }
         setContentView(outer)
+        // TV: a honey ring (#F2B84B, 3 dp) shows which row the remote is on (CRTV-0148 section 6).
+        if (isTv) outer.viewTreeObserver.addOnGlobalFocusChangeListener { old, new ->
+            old?.foreground = null
+            new?.foreground = android.graphics.drawable.GradientDrawable().apply {
+                setStroke(dp(3), 0xFFF2B84B.toInt()); cornerRadius = dp(12).toFloat()
+            }
+        }
         sv.apply {
             addView(root)
             addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> post { fitPanes() } }
+            setOnScrollChangeListener { _, _, y, _, oldY -> quickScrolled(y, oldY) }
             // Tapping another box while the keyboard is already up: bring that one into view too.
             viewTreeObserver.addOnGlobalFocusChangeListener { _, _ -> post { showFocused() } }
         }
@@ -127,6 +159,12 @@ class VaultActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        // The emulator test opens the layout editor this way (it isn't reachable from outside the app).
+        if (intent.getBooleanExtra(EXTRA_EDITOR, false)) {
+            intent.removeExtra(EXTRA_EDITOR)
+            startActivity(android.content.Intent(this, LayoutEditorActivity::class.java)
+                .putExtra("fanStudio", intent.getBooleanExtra("fanStudio", false)).putExtra("dials", intent.getBooleanExtra("dials", false)))
+        }
         watchTakes()
         takes.applyRetention(prefs)
         if (intent.hasExtra(EXTRA_OPEN)) savedScroll = null  // a link to a part wins over the old spot
@@ -141,6 +179,12 @@ class VaultActivity : Activity() {
                 listPane?.scrollTo(0, list); detailPane?.scrollTo(0, detail)
             }
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putInt("scrollY", (root.parent as? ScrollView)?.scrollY ?: 0)
+        outState.putInt("listY", listPane?.scrollY ?: 0); outState.putInt("detailY", detailPane?.scrollY ?: 0)
     }
 
     /** Where the page, list and right side were scrolled when you left (null = start at the top). */
@@ -171,28 +215,317 @@ class VaultActivity : Activity() {
         val real = page
         box.removeAllViews(); cardTarget = box
         try { takesSection() } finally { page = real; cardTarget = null }
+        interAll(box)
         takesSeen = takesSignature()
         applyFilter()
     }
 
     private var pal = HerdTheme.DARK
 
+    // ---- Settings v3.3 (Creative CRTV-0148): six groups that drop open like blinds, Basic / Advanced, quick buttons,
+    // a floating live preview, and the paper look. ----
+    /** Rows that Basic shows (raven575 18:47 UTC 12-28: "Basic and Advanced yes"). */
+    private val basicViews = HashSet<View>()
+    private inline fun basic(block: () -> Unit) {
+        val box = page; val from = box.childCount
+        block()
+        for (i in from until box.childCount) basicViews += box.getChildAt(i)
+    }
+    private class Group(val name: String, val view: LinearLayout, val head: TextView, val sum: TextView, val body: LinearLayout)
+    private val groups = LinkedHashMap<String, Group>()
+    private var groupsReady = false
+    private var tiles = false
+    private var openGroup: String? = null
+    private var pickedGroupNow: String? = null
+    private lateinit var quick: LinearLayout
+    private lateinit var floatBox: LinearLayout
+    private var floatPreview: LinearLayout? = null
+    private var floatClosed = false
+    private var floatRoom = 0
+    /** Where the last tap on the page ended, on screen (-1 = none since the last check). */
+    private var lastTouchY = -1
+    private var quickOn = false
+    private var quickShown = false
+    private var quickAnchor = -1
+    private val ease = android.view.animation.PathInterpolator(0.45f, 0f, 0.25f, 1f)
+
+    // Inter (SIL Open Font License 1.1, assets/fonts/Inter-OFL.txt) for the Settings words (CRTV-0148 look).
+    private val inter: Typeface? by lazy { runCatching { Typeface.createFromAsset(assets, "fonts/Inter-Regular.ttf") }.getOrNull() }
+    private val interBold: Typeface? by lazy { runCatching { Typeface.createFromAsset(assets, "fonts/Inter-Bold.ttf") }.getOrNull() }
+    /** Puts Inter on every word of the page, but not inside the live keyboard previews (they show the key font). */
+    private fun interAll(v: View) {
+        if (v === floatPreview || v === pinnedPreview || lookPreviews.any { it === v }) return
+        if (v is TextView && v !is EditText) {
+            val bold = v.typeface?.isBold == true
+            (if (bold) interBold else inter)?.let { v.typeface = it }
+        }
+        if (v is ViewGroup) for (i in 0 until v.childCount) interAll(v.getChildAt(i))
+    }
+    private val isTv: Boolean get() = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_TYPE_MASK) ==
+        android.content.res.Configuration.UI_MODE_TYPE_TELEVISION
+
+    private fun groupBodyFor(key: String): LinearLayout? = if (groupsReady) groups[groupOf(key)]?.body else null
+
+    /** The six groups, in Creative's order. Each is a card whose heading opens it; one is open at a time. */
+    private fun makeGroups() {
+        val col = columns[0]
+        val want = forceOpen?.let { groupOf(it) } ?: opened.getString(OPEN_GROUP, null)
+        // Basic on a phone: the six groups as tiles, 2 across; the picked one opens full width under them (CRTV-0148).
+        tiles = !prefs.settingsAdvanced
+        val bodies = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        var tileRow: LinearLayout? = null
+        for (name in GROUP_ORDER) {
+            val view = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = KeyLook.keyBackground(this@VaultActivity, pal.surface, 0, edge = pal.border)
+                setPadding(dp(14), dp(4), dp(14), dp(8))
+            }
+            val head = TextView(this).apply {
+                textSize = 20f; setTypeface(typeface, Typeface.BOLD); setTextColor(pal.text)
+                minHeight = dp(56); gravity = Gravity.CENTER_VERTICAL
+            }
+            val sum = small("").apply { setPadding(0, 0, 0, dp(6)) }
+            val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = if (name == want) View.VISIBLE else View.GONE }
+            view.addView(head); view.addView(sum)
+            if (tiles) {
+                val r = tileRow?.takeIf { it.childCount < 2 } ?: LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                    .also { col.addView(it, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)); tileRow = it }
+                head.textSize = 17f
+                r.addView(view, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply { setMargins(dp(3), dp(4), dp(3), dp(4)) })
+                bodies.addView(body, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            } else {
+                view.addView(body)
+                col.addView(view, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                    .apply { setMargins(dp(2), dp(6), dp(2), dp(6)) })
+            }
+            head.setOnClickListener { toggleGroup(name) }; sum.setOnClickListener { toggleGroup(name) }
+            groups[name] = Group(name, view, head, sum, body)
+        }
+        if (tiles) col.addView(bodies, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        openGroup = want?.takeIf { groups.containsKey(it) }
+        groupsReady = true
+    }
+
+    /** Each group's heading (▸ / ▾) and its one-line summary: the parts that show in it now. */
+    private fun paintGroups() {
+        for (g in groups.values) {
+            g.head.text = (if (tiles) "" else if (g.name == openGroup) "▾  " else "▸  ") + g.name
+            if (tiles) g.view.background = KeyLook.keyBackground(this, if (g.name == openGroup) pal.soft else pal.surface, 0,
+                edge = if (g.name == openGroup) pal.accent else pal.border, edgeDp = if (g.name == openGroup) 2 else 1)
+            val parts = cards.filter { groupOf(it.key) == g.name && it.view.visibility == View.VISIBLE }
+                .map { it.title.substringBefore(" (").substringAfter(" ") }
+            g.sum.text = parts.joinToString(" · ")
+            g.view.visibility = if (parts.isEmpty() && query.isEmpty()) View.GONE else View.VISIBLE
+        }
+    }
+
+    /** Opening a group closes the last one; the page then scrolls so its heading sits at the top. */
+    private fun toggleGroup(name: String) {
+        val prev = openGroup
+        val prevBody = prev?.let { groups[it]?.body }
+        prevBody?.let { blinds(it, false) }
+        if (prev == name) openGroup = null else {
+            openGroup = name
+            groups[name]?.let { g ->
+                blinds(g.body, true)
+                scrollToView(if (tiles) g.body else g.view, if (prevBody != null && android.animation.ValueAnimator.areAnimatorsEnabled()) blindsMs(prevBody) else 0L)
+            }
+        }
+        opened.edit().putString(OPEN_GROUP, openGroup).apply()
+        paintGroups(); updateFloat()
+    }
+
+    private fun rowsOf(body: LinearLayout) = (0 until body.childCount).map { body.getChildAt(it) }.filter { it.visibility == View.VISIBLE }
+    private fun blindsMs(body: LinearLayout) = minOf(900, 260 + 28 * rowsOf(body).size).toLong()
+
+    /**
+     * Blinds from the top (raven575 18:47 UTC 12-28: "it needs to come in from the top, not from the side"): the body is
+     * revealed top to bottom in 260 ms + 28 ms a row (at most 900), each row settling from 14 dp above with a fade.
+     * Closing runs the same in reverse. Off when the phone's remove-animations setting is on.
+     */
+    private fun blinds(body: LinearLayout, open: Boolean) {
+        if (!android.animation.ValueAnimator.areAnimatorsEnabled()) { body.visibility = if (open) View.VISIBLE else View.GONE; return }
+        val parent = body.parent as? View ?: return
+        if (open) body.visibility = View.VISIBLE
+        val w = (parent.width - parent.paddingLeft - parent.paddingRight).coerceAtLeast(1)
+        body.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+        val full = if (open) body.measuredHeight else body.height
+        val rows = rowsOf(body)
+        val ms = blindsMs(body)
+        val lp = body.layoutParams
+        lp.height = if (open) 0 else full; body.layoutParams = lp
+        val va = android.animation.ValueAnimator.ofInt(if (open) 0 else full, if (open) full else 0).setDuration(ms)
+        va.interpolator = ease
+        va.addUpdateListener { lp.height = it.animatedValue as Int; body.layoutParams = lp }
+        va.addListener(object : android.animation.AnimatorListenerAdapter() {
+            override fun onAnimationEnd(a: android.animation.Animator) {
+                lp.height = ViewGroup.LayoutParams.WRAP_CONTENT; body.layoutParams = lp
+                if (!open) { body.visibility = View.GONE; for (r in rows) { r.alpha = 1f; r.translationY = 0f } }
+            }
+        })
+        val lift = -dp(14).toFloat()
+        rows.forEachIndexed { i, r ->
+            r.animate().cancel()
+            if (open) {
+                r.alpha = 0f; r.translationY = lift
+                r.animate().alpha(1f).translationY(0f).setStartDelay(28L * i).setDuration(260).setInterpolator(ease).start()
+            } else r.animate().alpha(0f).translationY(lift).setStartDelay(28L * (rows.size - 1 - i)).setDuration(260).setInterpolator(ease).start()
+        }
+        va.start()
+    }
+
+    private fun scrollToView(target: View, delayMs: Long) {
+        // The nearest scroller holding the view: the page on a phone, or a side's own on a big screen.
+        var p = target.parent
+        while (p != null && p !is ScrollView) p = p.parent
+        val sv = p as? ScrollView ?: return
+        val inner = sv.getChildAt(0) ?: return
+        main.postDelayed({
+            var y = 0; var v: View? = target
+            while (v != null && v !== inner) { y += v.top; v = v.parent as? View }
+            sv.smoothScrollTo(0, y + inner.top)
+        }, delayMs + 16)
+    }
+
+    /** Basic / Advanced at the top (saved in Prefs, so updates and settings files keep it). */
+    private fun modeChips() {
+        val row = FlowRow(this)
+        row.addView(smallButton((if (!prefs.settingsAdvanced) "✓ " else "") + "Basic", picked = !prefs.settingsAdvanced) {
+            prefs.settingsAdvanced = false; build() })
+        row.addView(smallButton((if (prefs.settingsAdvanced) "✓ " else "") + "Advanced", picked = prefs.settingsAdvanced) {
+            prefs.settingsAdvanced = true; build() })
+        root.addView(row)
+        root.addView(small(if (prefs.settingsAdvanced) "Advanced: Everyday first, then every setting in six groups."
+            else "Basic: only the everyday settings. Advanced shows all of them.").apply { setPadding(dp(4), 0, 0, dp(4)) })
+    }
+
+    /**
+     * Hide-away quick buttons (raven575 18:48 UTC 12-28 "Yes, keep them"): the six groups at the bottom of All settings.
+     * They rise after the list scrolls more than 120 dp and slide away 2.5 s after scrolling stops.
+     */
+    private fun buildQuick() {
+        quick.removeAllViews(); quick.setBackgroundColor(pal.surface)
+        quickOn = paneList == null && prefs.settingsAdvanced
+        quickShown = false; quickAnchor = -1; quick.visibility = View.GONE
+        if (!quickOn) return
+        for (name in GROUP_ORDER) quick.addView(styled(Button(this), size = 18f).apply {
+            text = name.substringBefore(" ") + "\n" + QUICK_WORDS[GROUP_ORDER.indexOf(name)]; textSize = 12f
+            maxLines = 2; isSingleLine = false
+            contentDescription = name.substringAfter(" ")
+            minWidth = 0; minimumWidth = 0; minHeight = dp(48); minimumHeight = dp(48); setPadding(0, 0, 0, 0)
+            setOnClickListener { if (openGroup != name) toggleGroup(name) else groups[name]?.let { scrollToView(it.view, 0) } }
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(2), 0, dp(2), 0) })
+        // One text size for all six, small enough that the longest word ("Keyboard") never breaks
+        // (auto-size can't do this: the buttons are wrap-content tall). Measured with the button's own font.
+        val first = quick.getChildAt(0) as Button
+        val room = resources.displayMetrics.widthPixels / GROUP_ORDER.size - dp(8)
+        val p = android.graphics.Paint(first.paint).apply { typeface = interBold ?: Typeface.DEFAULT_BOLD }  // the wider face, to be safe
+        val px12 = 12f * resources.displayMetrics.scaledDensity
+        p.textSize = px12
+        val need = QUICK_WORDS.maxOf { p.measureText(it) }
+        val sp = (12f * room / need).coerceIn(7f, 12f)
+        for (i in 0 until quick.childCount) (quick.getChildAt(i) as Button).textSize = sp
+    }
+    private val hideQuick = Runnable {
+        quickAnchor = -1
+        if (quickShown) {
+            quickShown = false
+            quick.animate().translationY(maxOf(quick.height, dp(64)).toFloat()).setDuration(200)
+                .withEndAction { if (!quickShown) quick.visibility = View.GONE }.start()
+        }
+    }
+    private fun quickScrolled(y: Int, oldY: Int) {
+        if (!quickOn) return
+        if (quickAnchor < 0) quickAnchor = oldY
+        if (!quickShown && Math.abs(y - quickAnchor) > dp(120)) {
+            quickShown = true; quick.visibility = View.VISIBLE
+            quick.translationY = dp(64).toFloat(); quick.animate().translationY(0f).setDuration(200).start()
+        }
+        main.removeCallbacks(hideQuick); main.postDelayed(hideQuick, 2_500)
+    }
+
+    /**
+     * Floating live preview (raven575 18:47 UTC 12-28): a small live keyboard you can drag anywhere, with its own ✕.
+     * It shows while the open group has a look setting; ✕ hides it until the next look change.
+     */
+    private fun buildFloat() {
+        floatBox.removeAllViews()
+        floatBox.background = KeyLook.keyBackground(this, pal.surface, 0, edge = pal.accent, edgeDp = 2)
+        val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(10), 0, 0, 0) }
+        head.addView(TextView(this).apply { text = "✥ Live preview (drag me)"; textSize = 13f; setTextColor(pal.muted) },
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        head.addView(smallButton("✕") { floatClosed = true; floatBox.visibility = View.GONE }.apply { contentDescription = "Close the live preview" })
+        var dx = 0f; var dy = 0f
+        head.setOnTouchListener { _, e ->
+            when (e.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> { dx = floatBox.translationX - e.rawX; dy = floatBox.translationY - e.rawY }
+                android.view.MotionEvent.ACTION_MOVE -> { floatBox.translationX = e.rawX + dx; floatBox.translationY = e.rawY + dy }
+            }
+            true
+        }
+        floatBox.addView(head)
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(4), dp(2), dp(4), dp(6)) }
+        floatBox.addView(box); floatPreview = box
+        updateFloat()
+    }
+    private fun updateFloat() {
+        if (!::floatBox.isInitialized) return
+        val g = if (paneList != null) pickedGroupNow else openGroup
+        val want = !floatClosed && query.isEmpty() && g != null && g in PREVIEW_GROUPS
+        if (want) { floatPreview?.let { paintPreview(it) }; floatBox.visibility = View.VISIBLE } else floatBox.visibility = View.GONE
+        // Phones: the docked preview covers the bottom of the page, so the page gets that much more room to scroll.
+        if (paneList == null) floatBox.post {
+            val extra = if (floatBox.visibility == View.VISIBLE) floatBox.height else 0
+            if (extra != floatRoom) { floatRoom = extra; root.setPadding(root.paddingLeft, root.paddingTop, root.paddingRight, root.paddingLeft + extra) }
+            // The row just changed stays above the preview (CRTV-0148 check of build 169).
+            val sv = root.parent as? ScrollView
+            if (extra > 0 && sv != null && lastTouchY >= 0) {
+                val at = IntArray(2); floatBox.getLocationOnScreen(at)
+                val over = lastTouchY + dp(56) - at[1]
+                if (over > 0) sv.smoothScrollBy(0, over)
+                lastTouchY = -1
+            }
+        }
+    }
+
     private fun build() {
         lookPreviews.clear()
-        pal = KeyLook.palette(this, prefs)
+        pal = HerdTheme.PAPER  // Settings v3.3 look (CRTV-0148): paper page, cream cards, ink text, teal
         window.decorView.setBackgroundColor(pal.bg)
         window.statusBarColor = pal.bg
         window.navigationBarColor = pal.bg
         root.removeAllViews(); page = root; cardCount = 0; cards.clear(); listButtons.clear(); subButtons.clear(); groupFirst.clear()
+        basicViews.clear(); groups.clear(); groupsReady = false
+        intent.getStringExtra(EXTRA_MODE)?.let { prefs.settingsAdvanced = it == "advanced"; intent.removeExtra(EXTRA_MODE) }
         title("Helper Board")
         text("Types what you meant. Keeps what you said. Never goes online. (Prototype ${versionName()})")
         dialHowTo()
         searchBox()
+        modeChips()
         root.post { buildBar() }
         // Phone: one column of cards, tap a heading to open it. Wide screen (inner screen, tablet): a list on the
         // left and the picked part on the right, which stays still instead of two columns jumping (CRTV-0119).
         val wide = resources.configuration.screenWidthDp >= 600
-        if (wide) {
+        everyColumn = null
+        if (wide && prefs.settingsAdvanced) {
+            // Advanced on a big screen (CRTV-0148 section 6): Everyday on the left, All settings (the six groups,
+            // blinds and quick buttons, as on a phone) on the right. Each side scrolls on its own.
+            val split = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            val every = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 0, dp(8), 0) }
+            val all = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            all.addView(TextView(this).apply { text = "All settings"; textSize = 15f; setTypeface(typeface, Typeface.BOLD)
+                setTextColor(pal.muted); setPadding(dp(6), dp(10), 0, dp(2)) })
+            fun pane(v: View) = ScrollView(this).apply { isNestedScrollingEnabled = true; isFillViewport = true; addView(v) }
+            val leftPane = pane(every); val rightPane = pane(all)
+            rightPane.setOnScrollChangeListener { _, _, y, _, oldY -> quickScrolled(y, oldY) }
+            val upright = resources.configuration.screenHeightDp > resources.configuration.screenWidthDp
+            val left = if (upright) 0.46f else 0.38f  // Creative's mockup: tablet upright 46 %, others 38 %
+            split.addView(leftPane, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, left))
+            split.addView(rightPane, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f - left))
+            root.addView(split, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, paneHeight()))
+            paneList = null; columns = listOf(all); everyColumn = every
+            this.detailPane = rightPane; this.split = split; this.listPane = leftPane
+        } else if (wide) {
             val split = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 0, dp(8), 0) }
             val detail = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -218,9 +551,11 @@ class VaultActivity : Activity() {
             testSection(); return
         }
         if (intent.hasExtra(EXTRA_TEACH)) forceOpen = "📖 My words"
-        val jump = intent.getStringExtra(EXTRA_OPEN)
+        // CI screenshots: end a take the smoke test left running, so its floating bubble isn't in the pictures.
+        if (intent.getBooleanExtra(EXTRA_STOP_TAKE, false)) HelperBoardIme.instance?.stopFromOutside()
+        val jump = intent.getStringExtra(EXTRA_OPEN)?.substringBefore(" (")?.trim()
         if (jump != null) { forceOpen = jump; opened.edit().putString(PANE, jump).apply() }
-        if (intent.getBooleanExtra(EXTRA_FOCUS_TRY, false)) forceOpen = SET_UP
+        if (intent.getBooleanExtra(EXTRA_FOCUS_TRY, false)) { forceOpen = SET_UP; opened.edit().putString(PANE, SET_UP).apply() }  // wide screens show the picked part
 
         // Most-touched first (Creative CRTV-0119). Set up stays first only until it is done, then moves to the end.
         val enabled = (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager)
@@ -232,10 +567,12 @@ class VaultActivity : Activity() {
         // Set up stays first, in place, until all three steps are done (raven575 12-05: after two steps it jumped to
         // the end of the page before the keyboard was picked).
         if (!(enabled && micOk && isDefault)) setupSection(enabled, micOk, isDefault)
-        mostUsedSection()
+        everyColumn?.let { cardTarget = it; try { mostUsedSection() } finally { cardTarget = null } } ?: mostUsedSection()
+        if (paneList == null) makeGroups()
         layoutSection()
         keyboardSection()
         typingSection()
+        timeDateSection()
         dictionarySection()
         fanSection()
         themeSection()
@@ -243,8 +580,9 @@ class VaultActivity : Activity() {
         recordingLookSection()
         hiddenRecordingSection()
         takesBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        nextColumn().addView(takesBox)
+        (groupBodyFor("🎙 Voice takes") ?: nextColumn()).addView(takesBox)
         refreshTakes()
+        voiceStorageSection()
         privacySection()
         testSection()
         crashHistorySection()
@@ -252,8 +590,19 @@ class VaultActivity : Activity() {
         if (enabled && micOk && isDefault) setupSection(enabled, micOk, isDefault)
         updatePackSection()
         page = root
-        text("© 2026 raven575, Herd of Helpers (claude) & gemini. No internet permission. Nothing leaves your phone.")
+        text("© 2026 raven575, Herd of Helpers (claude) & gemini. No internet permission. Nothing leaves your phone. Inter font: SIL Open Font License 1.1.")
+        // Basic ends each group with a line to the rest of it (Creative v3.3: "More keyboard settings").
+        if (groupsReady && !prefs.settingsAdvanced) for (g in groups.values) {
+            val word = g.name.substringAfter(" ").lowercase()
+            g.body.addView(styled(Button(this), size = 14f).apply {
+                text = "More $word settings ›"; minHeight = dp(48)
+                setOnClickListener { prefs.settingsAdvanced = true; build() }
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(dp(4), dp(6), dp(4), dp(4)) })
+        }
+        if (paneList == null) root.addView(View(this), LinearLayout.LayoutParams(1, dp(72)))  // room above the quick buttons
         applyFilter()
+        buildQuick(); buildFloat()
+        interAll(root); interAll(quick); root.post { interAll(bar) }
         if (jump != null) {
             intent.removeExtra(EXTRA_OPEN)  // jump once, not on every return to this page
             val card = cards.firstOrNull { it.key == jump }?.view
@@ -319,6 +668,10 @@ class VaultActivity : Activity() {
         page.addView(EditText(this).apply {
             hint = "Try Helper Board here"
             setTextColor(pal.text); setHintTextColor(pal.muted)
+            // CI screenshots of the number pad: the same box, marked as a number box (made-up data only).
+            if (intent.getBooleanExtra(EXTRA_TRY_NUMBER, false)) inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            HelperBoardIme.testHold = intent.getBooleanExtra("tryHold", false)
+            HelperBoardIme.testPad = intent.getStringExtra("tryPad")?.let { n -> com.herdofhelpers.helperboard.core.PadKind.values().firstOrNull { it.name == n } }
             id = View.generateViewId()
             tryBox = this
         })
@@ -336,19 +689,39 @@ class VaultActivity : Activity() {
 
     /** ⭐ The settings people touch most, in one card that starts open (CRTV-0119). */
     private fun mostUsedSection() {
-        section("⭐ Most used", "")
-        run {
-            // This screen's layout, quick; 🖼 Layout has the pictures and every screen.
-            val big = prefs.screenName.startsWith("big"); val side = prefs.sideways
-            choice("Layout for this screen (${prefs.screenName}); pictures in 🖼 Layout",
-                com.herdofhelpers.helperboard.core.LayoutStyle.values().filter { side || !it.isThumb }.map { it.label to it },
-                prefs.styleFor(big, side)) { if (side) prefs.setSidewaysOwn(big, true); prefs.setStyleFor(big, side, it) }
-        }
+        section("⭐ Everyday", "")
+        layoutForScreenChoice()
         stepper("Key height", 34, 72, prefs.keyHeightDp, "dp", 2) { prefs.keyHeightDp = it; refreshLookPreviews() }
-        numberChoice()
-        slider("Key buzz strength (0 = off)", 0, 100, prefs.keyBuzzStrength, "%", ticks = true) { prefs.keyBuzzStrength = it; testBuzz(it) }
+        defaultPadChoice("small", "Default pad: small screen")
         choice("Colours", HerdLook.values().map { it.label to it }, prefs.herdLook) { prefs.herdLook = it }
+        slider("Key buzz strength (0 = off)", 0, 100, prefs.keyBuzzStrength, "%", ticks = true) { prefs.keyBuzzStrength = it; testBuzz(it) }
+        toggle("Autocorrect when I press space (⌫ undoes it)", prefs.autocorrect) { prefs.autocorrect = it }
+        toggle("Swipe typing", prefs.swipeTyping) { prefs.swipeTyping = it }
+        choice("Voice language", listOf("English" to "en-US", "Español" to "es-US"), prefs.language) { prefs.language = it }
+        toggle("Words appear as I talk (live voice, offline)", prefs.liveVoice) { prefs.liveVoice = it }
         keyboardPreview()
+    }
+
+    /** This screen's layout as quick chips; 🖼 Layout has the pictures and every screen. */
+    private fun layoutForScreenChoice() {
+        val big = prefs.screenName.startsWith("big"); val side = prefs.sideways
+        choice("Layout for this screen (${prefs.screenName}); pictures in 🖼 Layout",
+            com.herdofhelpers.helperboard.core.LayoutStyle.values().filter { side || !it.isThumb }.map { it.label to it },
+            prefs.styleFor(big, side)) { if (side) prefs.setSidewaysOwn(big, true); prefs.setStyleFor(big, side, it)
+                prefs.setLabFor(big, side, "") }  // a pick here wins over a saved design on this screen and turn
+    }
+
+    /** Uses a saved design on this screen and turn. Sideways, a one-thumb pick would hide it, so that goes to upright's style. */
+    private fun useDesign(big: Boolean, side: Boolean, code: String) {
+        prefs.setLabFor(big, side, code)
+        if (side && prefs.sidewaysOwn(big) && prefs.styleFor(big, true, own = false).isThumb) prefs.setStyleFor(big, true, prefs.styleFor(big, false))
+    }
+
+    /** Number pads v3 (CRTV-0147): which pad 123 opens on a screen size: small (< 600 dp), big, or TV. */
+    private fun defaultPadChoice(cls: String, label: String) {
+        val names = listOf("Number" to "NUMBER", "Arrows" to "ARROWS", "Combo" to "COMBO")
+            .filter { cls != "small" || it.second != "COMBO" }  // Combo's Copy and Paste don't fit under 600 dp
+        choice(label, names, prefs.defaultPad(cls).name) { prefs.setDefaultPad(cls, com.herdofhelpers.helperboard.core.PadKind.valueOf(it)) }
     }
 
     /** Which screen's tab is open in 🖼 Layout: big screen or small, sideways or upright. Starts on the screen in use. */
@@ -367,6 +740,8 @@ class VaultActivity : Activity() {
         fun name(b: Boolean, s: Boolean) = (if (b) "Big" else "Small") + (if (s) " sideways" else " upright")
         section("🖼 Layout", "small ${prefs.styleFor(false, false).label} / ${prefs.styleFor(false, true).label}" +
             if (showBig) " · big ${prefs.styleFor(true, false).label} / ${prefs.styleFor(true, true).label}" else "")
+        // Basic shows only the quick chips here (CRTV-0148 check of build 169); the pictures are for Advanced.
+        if (!prefs.settingsAdvanced) basic { layoutForScreenChoice() }
         text("Pick a screen, then a layout. The keyboard uses the one for the screen and the way the phone is held." +
             if (!showBig) " Big-screen tabs show up once a fold's inside screen or a tablet has been used." else "")
         val tabs = FlowRow(this)
@@ -379,37 +754,83 @@ class VaultActivity : Activity() {
             })
         }
         page.addView(tabs)
-        if (!big && !side) choice("I type with my: the hold fan opens away from that thumb", listOf("Right thumb" to 1, "Left thumb" to 2, "Either (guess by side)" to 0),
-            prefs.thumbHand) { prefs.thumbHand = it }
+        if (!big && !side) basic { choice("I type with my: the hold fan opens away from that thumb", listOf("Right thumb" to 1, "Left thumb" to 2, "Either (guess by side)" to 0),
+            prefs.thumbHand) { prefs.thumbHand = it } }
+        toggle("Extra top row: @  .com  caps  pad (off by default, more room for letters)", prefs.topRow) { prefs.topRow = it; build() }
         val own = !side || prefs.sidewaysOwn(big)
         if (side) toggle("Use a different layout when sideways", prefs.sidewaysOwn(big)) { prefs.setSidewaysOwn(big, it); build() }
         if (!own) { text("Sideways uses the ${name(big, false).lowercase()} layout: ${prefs.styleFor(big, false).label}. One thumb needs its own pick."); return }
         val picked = prefs.styleFor(big, side, own = false)
+        // An own (Lab) layout wins over the picked style on its screen size, so say so and let a tap on any card switch
+        // (raven575 17:47 UTC 12-17: picking a style "doesn't change at all" while a saved layout was on).
+        val ownCode = prefs.labFor(big, side)
+        var ticked = false  // two saved designs can hold the same file: tick only the first (raven575 12-30)
+        val ownLab = ownCode.takeIf { it.isNotBlank() }?.let { com.herdofhelpers.helperboard.core.LabLayout.parse(it).getOrNull() }
+        if (ownLab != null) text("Your own layout \"${ownLab.name}\" is on for the ${if (big) "big" else "small"} screen. Tap any layout below to use that one instead.")
         // Every layout as a picture; tap one to use it on this screen. Wide-only Split says so on small screens.
         val grid = FlowRow(this)
-        val cardW = ((resources.displayMetrics.widthPixels / resources.displayMetrics.density - 48) / 2).toInt().coerceIn(140, 220)
+        // Two across on a phone: the grouped page's frames take ~100 dp of the width (raven575 shot 12-30: one column).
+        val cardW = ((resources.displayMetrics.widthPixels / resources.displayMetrics.density - 112) / 2).toInt().coerceIn(120, 220)
         val styles = com.herdofhelpers.helperboard.core.LayoutStyle.values().filter { side || !it.isThumb }
         for (st in styles) {
             val card = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL; setPadding(dp(3), dp(3), dp(3), dp(3))
-                contentDescription = "${st.label} layout" + if (st == picked) ", picked" else ""
-                setOnClickListener { prefs.setStyleFor(big, side, st); build() }
+                contentDescription = "${st.label} layout" + if (st == picked && ownLab == null) ", picked" else ""
+                setOnClickListener { prefs.setStyleFor(big, side, st); prefs.setLabFor(big, side, ""); build() }
             }
-            card.addView(LayoutPicture(this, pal, prefs).apply { style = st; sideways = side; wide = big || side; this.picked = st == picked
+            card.addView(LayoutPicture(this, pal, prefs).apply { style = st; sideways = side; wide = big || side; this.picked = st == picked && ownLab == null
                 isClickable = false; isFocusable = false })
             val wideOnly = st == com.herdofhelpers.helperboard.core.LayoutStyle.SPLIT && !big && !side
             card.addView(TextView(this).apply {
-                text = (if (st == picked) "✓ " else "") + st.label + if (wideOnly) " (wide screens; Compact here)" else ""
-                textSize = 13f; setTextColor(if (st == picked) pal.accentText() else pal.text); gravity = Gravity.CENTER
+                text = (if (st == picked && ownLab == null) "✓ " else "") + st.label + if (wideOnly) " (wide screens; Compact here)" else ""
+                textSize = 13f; setTextColor(if (st == picked && ownLab == null) pal.accentText() else pal.text); gravity = Gravity.CENTER
+            })
+            grid.addView(card, ViewGroup.LayoutParams(dp(cardW), ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+        // Designs saved in the layout editor (raven575 19:58 UTC 12-18), newest first; a tap uses one on this screen.
+        for (dsg in prefs.myDesigns()) {
+            val lab = com.herdofhelpers.helperboard.core.LabLayout.parse(dsg.code).getOrNull() ?: continue
+            val on = !ticked && ownCode.trim() == dsg.code.trim(); if (on) ticked = true
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL; setPadding(dp(3), dp(3), dp(3), dp(3))
+                contentDescription = "My design ${lab.name}" + if (on) ", picked" else ""
+                setOnClickListener { useDesign(big, side, dsg.code); build() }
+            }
+            card.addView(LayoutPicture(this, pal, prefs).apply { style = lab.style ?: picked; labRows = lab.rows; sideways = side
+                wide = big || side; this.picked = on; isClickable = false; isFocusable = false })
+            card.addView(TextView(this).apply {
+                text = (if (on) "✓ " else "") + "🗂️ " + lab.name + " · " + java.text.SimpleDateFormat("MMM d, h:mm a", java.util.Locale.getDefault()).format(java.util.Date(dsg.at))
+                textSize = 13f; setTextColor(if (on) pal.accentText() else pal.text); gravity = Gravity.CENTER
+            })
+            grid.addView(card, ViewGroup.LayoutParams(dp(cardW), ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+        // raven575's own designs, built in so they're one tap away (raven575 18:19 UTC 12-17). Each is the layout file
+        // from their 12-17 settings export, made for that screen size; either works on either screen.
+        for ((label, file) in DESIGNS) {
+            val code = runCatching { assets.open(file).bufferedReader().use { it.readText() } }.getOrNull() ?: continue
+            val lab = com.herdofhelpers.helperboard.core.LabLayout.parse(code).getOrNull() ?: continue
+            val on = !ticked && ownCode.trim() == code.trim(); if (on) ticked = true
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL; setPadding(dp(3), dp(3), dp(3), dp(3))
+                contentDescription = "$label layout" + if (on) ", picked" else ""
+                setOnClickListener { useDesign(big, side, code); build() }
+            }
+            card.addView(LayoutPicture(this, pal, prefs).apply { style = lab.style ?: picked; labRows = lab.rows; sideways = side
+                wide = big || side; this.picked = on; isClickable = false; isFocusable = false })
+            card.addView(TextView(this).apply {
+                text = (if (on) "✓ " else "") + "⭐ " + label
+                textSize = 13f; setTextColor(if (on) pal.accentText() else pal.text); gravity = Gravity.CENTER
             })
             grid.addView(card, ViewGroup.LayoutParams(dp(cardW), ViewGroup.LayoutParams.WRAP_CONTENT))
         }
         page.addView(grid)
-        // Room for layouts on the way (Creative's Layer Wings, HQ-0513).
-        text("More layouts coming: Layer Wings (hold a key beside space for a number pad or arrows).")
+        // The full-window layout editor (raven575 17:34 UTC 12-18): starts from this screen's own layout, or v73.
+        button("✏️ Open the layout editor (full window): move, size, lock and shape keys") {
+            startActivity(android.content.Intent(this, LayoutEditorActivity::class.java))
+        }
         // The picked layout, big, with its own dials; it redraws as each dial turns.
-        page.addView(TextView(this).apply { text = "${picked.label}, live preview:"; textSize = 14f; setTextColor(pal.muted); setPadding(0, dp(8), 0, dp(2)) })
-        val big1 = LayoutPicture(this, pal, prefs).apply { style = picked; sideways = side; wide = big || side }
+        page.addView(TextView(this).apply { text = "${ownLab?.name ?: picked.label}, live preview:"; textSize = 14f; setTextColor(pal.muted); setPadding(0, dp(8), 0, dp(2)) })
+        val big1 = LayoutPicture(this, pal, prefs).apply { style = ownLab?.style ?: picked; labRows = ownLab?.rows; sideways = side; wide = big || side }
         page.addView(big1, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         when {
             picked.isThumb && side -> {
@@ -455,7 +876,7 @@ class VaultActivity : Activity() {
         val live = all.filter { it.trashedAtMs == null }
         val trash = all.filter { it.trashedAtMs != null }
         val mb = takes.totalBytes() / 1_048_576
-        section("🎙 Voice takes and storage", "${live.size} takes · ${trash.size} in Trash · $mb MB")
+        section("🎙 Voice takes", "${live.size} takes · ${trash.size} in Trash")
         text("Every take is saved as audio first. Keep it forever, toss it, or Re-listen to make the text again.")
         if (live.isEmpty()) text("No takes yet. Tap 🎙 on the keyboard and talk.")
         for (t in live) takeCard(t, inTrash = false)
@@ -463,6 +884,16 @@ class VaultActivity : Activity() {
             text("🗑 Trash (${trash.size}), emptied after ${prefs.trashDays} days")
             for (t in trash) takeCard(t, inTrash = true)
         }
+        text("How long takes are kept, and the voice options, are in 🎙 Voice storage and settings.")
+    }
+
+    /**
+     * Voice storage and the voice options, apart from the takes list (raven575 00:44 UTC 12-19: "separate voice takes
+     * and voice storage into two separate areas"). The takes list redraws by itself as takes come in; this part doesn't.
+     */
+    private fun voiceStorageSection() {
+        val mb = takes.totalBytes() / 1_048_576
+        section(VOICE_SETTINGS, "$mb MB used · Trash after ${prefs.keepDays} days")
         // Days and limits as chips: a slider made round numbers hard to pick (CRTV-0119).
         text("Untouched takes move to Trash, then Trash empties. Kept takes are never removed. Using $mb MB.")
         fun withNow(list: List<Int>, now: Int) = (list + now).distinct().sorted()
@@ -470,8 +901,8 @@ class VaultActivity : Activity() {
         choice("Empty Trash after", withNow(listOf(7, 14, 30, 60), prefs.trashDays).map { "$it days" to it }, prefs.trashDays) { prefs.trashDays = it }
         choice("Storage limit", withNow(listOf(0, 100, 250, 500, 1000), prefs.storageCapMb).map { (if (it == 0) "None" else if (it >= 1000) "${it / 1000.0} GB".replace(".0 ", " ") else "$it MB") to it },
             prefs.storageCapMb) { prefs.storageCapMb = it }
-        choice("Voice language", listOf("English" to "en-US", "Español" to "es-US"), prefs.language) { prefs.language = it }
-        toggle("Live voice: words appear as I talk (offline)", prefs.liveVoice) { prefs.liveVoice = it }
+        basic { choice("Voice language", listOf("English" to "en-US", "Español" to "es-US"), prefs.language) { prefs.language = it } }
+        basic { toggle("Live voice: words appear as I talk (offline)", prefs.liveVoice) { prefs.liveVoice = it } }
         choice("Mark laughter in live voice (offline sound model)",
             listOf("Off" to -1) + com.herdofhelpers.helperboard.core.LaughMarks.STYLES.mapIndexed { i, st -> st.first to i },
             prefs.laughStyle) { prefs.laughStyle = it }
@@ -484,7 +915,7 @@ class VaultActivity : Activity() {
         text("Pause gives the clearest recording. Lower or Keep playing use the phone's own mic, because a Bluetooth " +
             "headset's mic switches the headset into call mode and the music sounds like an old phone call. How a " +
             "headset splits its sound between music and mic is set by Bluetooth itself, not by apps.")
-        choice("Which mic (also: hold 🎙)", (0..3).map { MicChoice.label(it) to it }, prefs.recMic) { prefs.recMic = it; build() }
+        basic { choice("Which mic (also: hold 🎙)", (0..3).map { MicChoice.label(it) to it }, prefs.recMic) { prefs.recMic = it; build() } }
         text("Phone mic or a wired/USB mic: music keeps full quality in your headset. Headset mic: the headset " +
             "switches to call mode, so music pauses while you talk. If the mic you picked isn't connected, the phone mic is used.")
         if (prefs.recMic == MicChoice.AUTO)
@@ -560,22 +991,30 @@ class VaultActivity : Activity() {
     // ---------- Settings ----------
 
     private fun keyboardSection() {
-        section("⌨ Keys", "${prefs.keyHeightDp} dp · numbers ${prefs.numberStyle.name.lowercase()}")
-        stepper("Key height", 34, 72, prefs.keyHeightDp, "dp", 2) { prefs.keyHeightDp = it }
-        stepper("Space between rows", 0, 16, prefs.rowGapDp, "dp", 1) { prefs.rowGapDp = it }
-        stepper("Hold ⇧ this long for caps lock (or double-tap ⇧)", 300, 3000, prefs.shiftLockMs, "ms", 100) { prefs.shiftLockMs = it }
-        numberChoice()
-        choice("Number pad", com.herdofhelpers.helperboard.core.PadLayout.values().map { it.label to it }, prefs.padLayout) { prefs.padLayout = it }
-        multiKeyEditor()
-        toggle("Show hold hints (! over 1, ( over 9)", prefs.holdHints) { prefs.holdHints = it }
-        toggle("Show the letter above my thumb", prefs.keyPreview) { prefs.keyPreview = it }
+        // Keyboard's parts in Creative's v3.3 order: Size, Number pad, Extra keys, Hints (CRTV-0148 check of build 167).
+        section("📏 Size", "Keys ${prefs.keyHeightDp} dp · rows ${prefs.rowGapDp} dp apart")
+        basic { stepper("Key height", 34, 72, prefs.keyHeightDp, "dp", 2) { prefs.keyHeightDp = it; refreshLookPreviews() } }
+        stepper("Space between rows", 0, 16, prefs.rowGapDp, "dp", 1) { prefs.rowGapDp = it; refreshLookPreviews() }
+        section("🔢 Number pad", "Small ${prefs.defaultPad("small").name.lowercase()} · big ${prefs.defaultPad("medium").name.lowercase()} · TV ${prefs.defaultPad("tv").name.lowercase()}")
+        defaultPadChoice("small", "Default pad: small screen (phone upright, under 600 dp)")
+        defaultPadChoice("medium", "Default pad: big screen (600 dp and up: sideways, inner screen, tablet)")
+        defaultPadChoice("tv", "Default pad: TV")
+        text("Hold 123 on the keyboard to switch pads for the box you're in.")
+        choice("Pad style", com.herdofhelpers.helperboard.core.PadLayout.values().map { it.label to it }, prefs.padLayout) { prefs.padLayout = it }
+        basic { numberChoice() }
+        section("➕ Extra keys", "Emoji tab ${onOff(prefs.showEmoji)} · coder keys ${onOff(prefs.coderKeys)}")
         toggle("Coder keys row ( ` ~ \\ | { } [ ] < > _ = )", prefs.coderKeys) { prefs.coderKeys = it }
         toggle("Show 🌐 switch and ⌄ hide keys (for phones without them)", prefs.showSystemKeys) { prefs.showSystemKeys = it }
-        toggle("Show the 😀 emoji tab", prefs.showEmoji) { prefs.showEmoji = it }
+        basic { toggle("Show the 😀 emoji tab", prefs.showEmoji) { prefs.showEmoji = it } }
         stepper("Recent emoji to show", com.herdofhelpers.helperboard.core.EmojiBook.MIN_RECENT,
             com.herdofhelpers.helperboard.core.EmojiBook.MAX_RECENT, prefs.recentEmojiCount, "", 1) { prefs.recentEmojiCount = it }
+        multiKeyEditor()
         text("Advanced:")
         labLayoutEditor()
+        section("💡 Hints", "Hold hints ${onOff(prefs.holdHints)} · letter above thumb ${onOff(prefs.keyPreview)}")
+        toggle("Show hold hints (! over 1, ( over 9)", prefs.holdHints) { prefs.holdHints = it }
+        toggle("Show the letter above my thumb", prefs.keyPreview) { prefs.keyPreview = it }
+        stepper("Hold ⇧ this long for caps lock (or double-tap ⇧)", 300, 3000, prefs.shiftLockMs, "ms", 100) { prefs.shiftLockMs = it }
         text("Tips: double-tap ⇧ for caps lock. Hold ⌫ to keep deleting (it speeds up to whole words). " +
             "Tap ⚙ on the keyboard, or hold 123, to come straight here. Hold the space bar to switch keyboards.")
     }
@@ -632,16 +1071,17 @@ class VaultActivity : Activity() {
         val kx = keys.left + keys.width * (if (prefs.thumbHand == 1) 0.6f else 0.15f); val ky = keys.top + unit * 2.5f
         ring.look = CompassView.Look(prefs.fanDim / 100f, prefs.fanGrowMs.toLong(), prefs.fanTraceMs.toLong(), prefs.fanRestPct / 100f, prefs.fanGlow)
         val textPx = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, prefs.fanTextSp.toFloat(), resources.displayMetrics)
+        ring.shape = prefs.fanShape("s")
         ring.show(listOf("ß", "S", "ś", "š", "ş"), unit, kx, ky, KeyLook.palette(this, prefs),
             mapOf(0 to dp(prefs.fanDefaultPushDp).toFloat(), 1 to dp(prefs.fanCapitalPushDp).toFloat()), textPx, hand = prefs.thumbHand)
     }
 
     private fun typingSection() {
         section("✍ Typing help", "Autocorrect ${onOff(prefs.autocorrect)} · swipe ${onOff(prefs.swipeTyping)}")
-        toggle("Autocorrect: fix clear slips when I press space (⌫ undoes it)", prefs.autocorrect) { prefs.autocorrect = it }
+        basic { toggle("Autocorrect: fix clear slips when I press space (⌫ undoes it)", prefs.autocorrect) { prefs.autocorrect = it } }
         toggle("Emoji ideas: typing, swiping or saying an emoji's name (\"thumbs up\", \"happy\") offers it in the strip; tap it to swap the words for the emoji", prefs.emojiSuggest) { prefs.emojiSuggest = it }
         toggle("Offer a missed space (\"fora\" → \"for a\")", prefs.offerMissedSpace) { prefs.offerMissedSpace = it }
-        toggle("Swipe typing (slide across the letters)", prefs.swipeTyping) { prefs.swipeTyping = it }
+        basic { toggle("Swipe typing (slide across the letters)", prefs.swipeTyping) { prefs.swipeTyping = it } }
         toggle("⌫ after a swipe deletes the whole word (off = one letter)", prefs.swipeBackspaceWord) { prefs.swipeBackspaceWord = it }
         toggle("After a swipe, a tapped letter starts a new word (adds a space first)", prefs.swipeSpaceBeforeLetter) { prefs.swipeSpaceBeforeLetter = it }
         toggle("Show the swipe ink line", prefs.swipeTrail) { prefs.swipeTrail = it }
@@ -657,9 +1097,34 @@ class VaultActivity : Activity() {
             "and the SUBTLEX word lists by Marc Brysbaert et al. (SUBTLEX is freely available data). Full notice: WORDS-NOTICE.txt in the app.")
     }
 
+    /** Spoken times and dates, written your way (raven575 18:21 UTC 12-17). The sample line shows each change at once. */
+    private fun timeDateSection() {
+        val st = prefs.timeStyle
+        val sample = "Moved to tomorrow at 9.05 a.m. Lunch at 12:30 p.m. on 12/18/2026."
+        section("🕐 Time and date", TimeFormat.apply("9:05 a.m., 12/18/2026", st))
+        text("For voice typing. Example of what you say and what gets typed:")
+        page.addView(TextView(this).apply { text = TimeFormat.apply(sample, st); textSize = 17f; setTextColor(pal.accentText())
+            setPadding(0, dp(4), 0, dp(6)) })
+        fun set(n: TimeStyle) { prefs.timeStyle = n }
+        basic { choice("Clock", listOf("12 hour (9:05 AM)" to 12, "24 hour (21:05)" to 24, "Military (2105)" to 0), st.clock) { set(st.copy(clock = it)) } }
+        if (st.clock != 0) {
+            choice("Between hours and minutes", listOf("Colon  9:05" to ":", "Dot  9.05" to "."), st.sep) { set(st.copy(sep = it)) }
+            choice("Leading zero", listOf("9:05" to false, "09:05" to true), st.lead) { set(st.copy(lead = it)) }
+        }
+        if (st.clock == 12) {
+            choice("AM and PM", TimeStyle.AMPM.map { "$it / ${TimeStyle.pmOf(it)}" to it }, st.ampm) { set(st.copy(ampm = it)) }
+            choice("Space before AM/PM", listOf("9:05 AM" to true, "9:05AM" to false), st.ampmSpace) { set(st.copy(ampmSpace = it)) }
+        }
+        choice("Dates written in numbers", listOf("As spoken" to "", "Month Day Year" to "MDY", "Day Month Year" to "DMY", "Year Month Day" to "YMD"),
+            st.dateOrder) { set(st.copy(dateOrder = it)) }
+        if (st.dateOrder.isNotEmpty())
+            choice("Between date parts", listOf("12/18/2026" to "/", "12-18-2026" to "-", "12.18.2026" to "."), st.dateSep) { set(st.copy(dateSep = it)) }
+        button("↺ Reset time and date") { set(TimeStyle()); build() }
+    }
+
     private fun soundSection() {
         section("🔊 Sound and buzz", if (prefs.keyBuzzStrength == 0) "Buzz off" else "Buzz ${prefs.keyBuzzStrength}%")
-        slider("Key buzz strength (0 = off)", 0, 100, prefs.keyBuzzStrength, "%", ticks = true) { prefs.keyBuzzStrength = it; testBuzz(it) }
+        basic { slider("Key buzz strength (0 = off)", 0, 100, prefs.keyBuzzStrength, "%", ticks = true) { prefs.keyBuzzStrength = it; testBuzz(it) } }
         dialStyleChoices()
     }
 
@@ -882,6 +1347,12 @@ class VaultActivity : Activity() {
                 .setNegativeButton("Cancel", null).show()
         }
         cell.addView(dial); cell.addView(num)
+        // Dial rows get their one-line note too, inside the cell so the dials still share the width (CRTV-0148).
+        ROW_NOTES.firstOrNull { s.startsWith(it.first) }?.second?.let { n ->
+            cell.addView(TextView(this).apply { text = n; textSize = 11f; setTextColor(pal.muted); gravity = Gravity.CENTER
+                maxLines = 3; setPadding(dp(2), 0, dp(2), dp(2)); importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO })
+            dial.contentDescription = "$s. $n"
+        }
         grid.addView(cell)
     }
 
@@ -968,7 +1439,10 @@ class VaultActivity : Activity() {
         paintPreview(box)
     }
 
-    private fun refreshLookPreviews() { for (b in lookPreviews) paintPreview(b); pinnedPreview?.takeIf { it.visibility == View.VISIBLE }?.let { paintPreview(it) } }
+    private fun refreshLookPreviews() {
+        for (b in lookPreviews) paintPreview(b); pinnedPreview?.takeIf { it.visibility == View.VISIBLE }?.let { paintPreview(it) }
+        floatClosed = false; updateFloat()  // ✕ hides the floating preview only until the next look change
+    }
 
     private fun paintPreview(box: LinearLayout) {
         box.removeAllViews()
@@ -1111,12 +1585,12 @@ class VaultActivity : Activity() {
     private fun backupSection() {
         section("💾 Back up my settings (beta)", "")
         text("Saves every setting, your word list and your taught spellings to a file you choose, like Downloads. It stays even if you uninstall. Takes and the keyboard photo aren't included.")
-        button("💾 Save settings to a file") {
+        basic { button("💾 Save settings to a file") {
             startActivityForResult(exportIntent().apply {
                 addCategory(Intent.CATEGORY_OPENABLE); type = "application/json"
                 putExtra(Intent.EXTRA_TITLE, "helper-board-settings-" + exportStamp() + ".json")
             }, SAVE_SETTINGS)
-        }
+        } }
         button("📂 Load settings from a file") {
             startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                 addCategory(Intent.CATEGORY_OPENABLE); type = "*/*"
@@ -1158,9 +1632,9 @@ class VaultActivity : Activity() {
 
     private fun themeSection() {
         section("🎨 Look (all free)", "${prefs.herdLook.label} · ${prefs.keyFont.lowercase()} font")
-        slider("Status animation length (100 = as made, 200 = slower)", 50, 200, prefs.statusAnimPercent, "%") { prefs.statusAnimPercent = it }
+        slider("Status animation speed (100 = as made, 200 = slower)", 50, 200, prefs.statusAnimPercent, "%") { prefs.statusAnimPercent = it }
         keyboardPreview()
-        choice("Colours", HerdLook.values().map { it.label to it }, prefs.herdLook) { prefs.herdLook = it }
+        basic { choice("Colours", HerdLook.values().map { it.label to it }, prefs.herdLook) { prefs.herdLook = it } }
         if (prefs.herdLook == HerdLook.CUSTOM) customColoursEditor()
         toggle("Shaded keys (gradient)", prefs.keyGradient) { prefs.keyGradient = it }
         choice("Colour vision", ColourVision.values().map { it.label to it }, prefs.colourVision) { prefs.colourVision = it }
@@ -1180,9 +1654,9 @@ class VaultActivity : Activity() {
             choice("Photo tint (Herd colours)", listOf("None" to "NONE", "Teal" to "ACCENT", "Green" to "GOOD",
                 "Gold" to "WARN", "Coral" to "STOP"), prefs.themeTint) { prefs.themeTint = it }
         }
-        slider("Bubble look", 0, 100, prefs.bubble, "%") { prefs.bubble = it; refreshLookPreviews() }
-        choice("Key font", listOf("Standard" to "DEFAULT", "Serif" to "SERIF", "Mono" to "MONO", "Bold" to "BOLD"),
-            prefs.keyFont) { prefs.keyFont = it }
+        slider("Key roundness and shine", 0, 100, prefs.bubble, "%") { prefs.bubble = it; refreshLookPreviews() }
+        basic { choice("Key font", listOf("Standard" to "DEFAULT", "Serif" to "SERIF", "Mono" to "MONO", "Bold" to "BOLD"),
+            prefs.keyFont) { prefs.keyFont = it } }
         text("A dyslexia-friendly key font comes next.")
         choice("App icon (by Team Creative)", AppIcons.ALL.map { it.second to it.first }, AppIcons.current(this)) {
             AppIcons.use(this, it)
@@ -1272,6 +1746,7 @@ class VaultActivity : Activity() {
             val r = android.graphics.Rect()
             touchedCard = cards.lastOrNull { c -> c.view.isShown && c.view.getGlobalVisibleRect(r) && r.contains(e.rawX.toInt(), e.rawY.toInt()) }?.key
         }
+        if (e.actionMasked == android.view.MotionEvent.ACTION_UP) lastTouchY = e.rawY.toInt()  // keep it above the preview
         return super.dispatchTouchEvent(e)
     }
 
@@ -1476,16 +1951,21 @@ class VaultActivity : Activity() {
 
     /** Which category a card belongs to in the wide-screen list (a card alone is its own category). */
     private fun groupOf(key: String): String = when {
-        key.startsWith("⌨") || key.startsWith("✍") || key.startsWith("📖") -> "⌨ Keyboard and typing"
+        key.startsWith("🖼") || key.startsWith("⌨") || key.startsWith("📏") || key.startsWith("🔢") ||
+            key.startsWith("➕") || key.startsWith("💡") -> "⌨ Keyboard"
+        key.startsWith("✍") || key.startsWith("📖") || key.startsWith("🪭") -> "✍ Typing help"
+        key.startsWith("🎙") || key.startsWith("🕐") -> "🎙 Voice"
         key.startsWith("🎨") || key.startsWith("🔊") -> "🎨 Look and sound"
-        key.startsWith("🎙") -> "🎙 Voice"
-        key.startsWith("🧪") || key.startsWith("🗂") || key.startsWith("💾") || key.startsWith("📦") -> "🧪 Testing"
+        key.startsWith("🔒") || key.startsWith("💾") -> "🔒 Privacy and backup"
+        key.startsWith("🧪") || key.startsWith("🗂") || key.startsWith("📦") || key == SET_UP -> "🧪 Help and testing"
         else -> key
     }
     /** Wide screens: the list on the left (null on a phone). */
     private var paneList: LinearLayout? = null
     /** Wide screens: the right side's own scroller, and the list + right side pair. */
     private var detailPane: ScrollView? = null
+    /** Big screen, Advanced: the left column that holds ⭐ Everyday (null otherwise). */
+    private var everyColumn: LinearLayout? = null
     private var split: LinearLayout? = null
     private var listPane: ScrollView? = null
 
@@ -1552,7 +2032,7 @@ class VaultActivity : Activity() {
             opened.edit().putBoolean(key, c.open).apply()
         }
         card.addView(head); card.addView(sum); card.addView(body)
-        (cardTarget ?: nextColumn()).addView(card, LinearLayout.LayoutParams(
+        (cardTarget ?: groupBodyFor(key) ?: nextColumn()).addView(card, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(dp(4), dp(6), dp(4), dp(6)) })
         cards.removeAll { it.key == key }; cards += c
         paneList?.let { list ->
@@ -1599,10 +2079,26 @@ class VaultActivity : Activity() {
     private fun applyFilter() {
         val q = query.trim().lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
         val wideMode = paneList != null
-        val picked = opened.getString(PANE, null)?.takeIf { k -> cards.any { it.key == k } } ?: cards.firstOrNull()?.key
+        val basicMode = !prefs.settingsAdvanced
+        fun hiddenInBasic(k: String) = basicMode && k.startsWith("⭐")
+        val picked = opened.getString(PANE, null)?.takeIf { k -> cards.any { it.key == k } && !hiddenInBasic(k) }
+            ?: cards.firstOrNull { !hiddenInBasic(it.key) }?.key
         val pickedGroup = picked?.let { groupOf(it) }
+        pickedGroupNow = pickedGroup
         for (c in cards) {
-            if (q.isEmpty()) {
+            if (q.isEmpty() && basicMode) {
+                // Basic: only the everyday rows, each part shown open.
+                val whole = c.key in BASIC_CARDS
+                var any = whole
+                for (i in 0 until c.body.childCount) {
+                    val v = c.body.getChildAt(i); val keep = whole || v in basicViews
+                    v.visibility = if (keep) View.VISIBLE else View.GONE; any = any || keep
+                }
+                if (hiddenInBasic(c.key)) any = false
+                c.view.visibility = if (any && (!wideMode || groupOf(c.key) == pickedGroup)) View.VISIBLE else View.GONE
+                c.body.visibility = View.VISIBLE; c.summary.visibility = View.GONE
+                if (!wideMode) c.head.text = "▾  " + c.title
+            } else if (q.isEmpty()) {
                 for (i in 0 until c.body.childCount) c.body.getChildAt(i).visibility = View.VISIBLE
                 c.view.visibility = if (!wideMode || groupOf(c.key) == pickedGroup) View.VISIBLE else View.GONE
                 if (!wideMode) {
@@ -1622,12 +2118,18 @@ class VaultActivity : Activity() {
                 c.body.visibility = View.VISIBLE; c.summary.visibility = View.GONE
             }
         }
-        for ((k, b) in listButtons) styled(b, picked = q.isEmpty() && k == pickedGroup)
+        for ((k, b) in listButtons) { styled(b, picked = q.isEmpty() && k == pickedGroup); b.visibility = if (hiddenInBasic(k)) View.GONE else View.VISIBLE }
         // Only the open category shows its parts; the part on screen is marked.
         for ((k, b) in subButtons) {
             b.visibility = if (q.isEmpty() && groupOf(k) == pickedGroup) View.VISIBLE else View.GONE
             styled(b, picked = k == picked, size = 13f)
         }
+        if (groupsReady) {
+            // While searching, every group with a match shows open; otherwise only the open one.
+            for (g in groups.values) g.body.visibility = if (q.isNotEmpty() || g.name == openGroup) View.VISIBLE else View.GONE
+            paintGroups()
+        }
+        updateFloat()
     }
 
     private fun textOf(v: View): String = when (v) {
@@ -1649,9 +2151,9 @@ class VaultActivity : Activity() {
     private fun small(s: String) = TextView(this).apply { text = s; textSize = 13f; setTextColor(pal.muted) }
     private fun styled(b: Button, picked: Boolean = false, size: Float = 15f) = b.apply {
         isAllCaps = false; textSize = size; stateListAnimator = null
-        setTextColor(if (picked) pal.onAccent else pal.text)
-        background = KeyLook.keyBackground(this@VaultActivity, if (picked) pal.accent else pal.surface, 0,
-            edge = if (picked) pal.text else pal.border, edgeDp = if (picked) 2 else 1)
+        setTextColor(if (picked) pal.softInk else pal.text)
+        background = KeyLook.keyBackground(this@VaultActivity, if (picked) pal.soft else pal.surface, 0,
+            edge = if (picked) pal.accent else pal.border, edgeDp = if (picked) 2 else 1)
         val p = dp(12); setPadding(p, 0, p, 0)
     }
     private fun button(s: String, onClick: () -> Unit) = page.addView(styled(Button(this)).apply {
@@ -1669,8 +2171,18 @@ class VaultActivity : Activity() {
         }
     }
 
-    private fun toggle(s: String, on: Boolean, set: (Boolean) -> Unit) = page.addView(Switch(this).apply {
-        text = s; textSize = 15f; isChecked = on; setTextColor(pal.text)
+    /** Settings v3.3: every row gets a one-line note under it that never hides (CRTV-0148 section 1). */
+    private fun rowNote(label: String) {
+        val n = ROW_NOTES.firstOrNull { label.startsWith(it.first) }?.second ?: return
+        page.addView(small(n).apply { setPadding(0, 0, 0, dp(4)) })
+    }
+
+    private fun toggle(s: String, on: Boolean, set: (Boolean) -> Unit) { toggleRow(s, on, set); rowNote(s) }
+    private fun toggleRow(s: String, on: Boolean, set: (Boolean) -> Unit) = page.addView(Switch(this).apply {
+        text = s; textSize = 15f; isChecked = on; setTextColor(pal.text); minHeight = dp(52)
+        val st = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
+        thumbTintList = android.content.res.ColorStateList(st, intArrayOf(pal.accent, pal.surface))
+        trackTintList = android.content.res.ColorStateList(st, intArrayOf(pal.soft, pal.border))
         setOnCheckedChangeListener { _: CompoundButton, v: Boolean -> set(v) }
     })
 
@@ -1689,6 +2201,7 @@ class VaultActivity : Activity() {
             set(v); build()
         })
         group.addView(row)
+        rowNote(s)
     }
 
     /** For exact sizes: − value + (Creative CRTV-0119), in steps of [step]. */
@@ -1714,13 +2227,84 @@ class VaultActivity : Activity() {
         look()
         row.addView(minus); row.addView(shown); row.addView(plus); row.addView(lock)
         page.addView(row)
+        rowNote(s)
     }
 
     /** Headings in the accent colour when it reads well on the page, else in the text colour. */
     private fun HerdPalette.accentText(): Int = if (HerdTheme.contrast(accent, bg) >= 4.5) accent else text
 
     companion object {
+        /** Built-in own designs (assets/designs): label to file. */
+        val DESIGNS = listOf(
+            "Wings (small screen)" to "designs/wings-small.hblayout.json",
+            "Wings (big screen)" to "designs/wings-big.hblayout.json",
+            "Arc reorg v73 (small screen)" to "designs/arc-reorg-v73-small.hblayout.json",
+            "Arc reorg v73 (big screen)" to "designs/arc-reorg-v73-big.hblayout.json",
+            "Arc Wings v1" to "designs/arc-wings-v1.hblayout.json",
+        )
         private const val SET_UP = "1. Set up"
+        private const val OPEN_GROUP = "openGroup"
+        const val EXTRA_MODE = "settingsMode"
+        /** One-line notes under rows, by the start of the row's name (CRTV-0148: "a one-line note under it that never hides"). */
+        private val ROW_NOTES = listOf(
+            "Layout for this screen" to "Changes the keys for this screen and the way you hold it now.",
+            "I type with my" to "The hold fan opens away from this thumb.",
+            "Use a different layout when sideways" to "Off: sideways uses the upright layout.",
+            "Extra top row" to "Off leaves more room for the letters.",
+            "Key height" to "Taller keys are easier to hit; the keyboard grows with them.",
+            "Space between rows" to "More space means fewer slips onto the next row.",
+            "Default pad" to "The pad 123 opens. Hold 123 to switch for one box.",
+            "Pad style" to "Phone puts 1 2 3 on top; 10-key puts 7 8 9 on top.",
+            "Number row" to "Where the numbers sit on the letters page.",
+            "Coder keys row" to "A row of symbols for code and file paths.",
+            "Show 🌐 switch" to "For phones without their own switch and hide buttons.",
+            "Show the 😀 emoji tab" to "Adds the emoji tab beside the letters.",
+            "Recent emoji to show" to "How many of your last emoji sit at the front.",
+            "Show hold hints" to "A small mark shows what holding a key types.",
+            "Show the letter above my thumb" to "A bubble shows each letter as you press it.",
+            "Hold ⇧ this long" to "Or double-tap ⇧ for caps lock.",
+            "Autocorrect" to "Fixes clear slips when you press space; ⌫ undoes it.",
+            "Swipe typing" to "Slide across the letters to type a word.",
+            "Voice language" to "The language voice typing listens for.",
+            "Words appear as I talk" to "Offline: nothing leaves your phone.",
+            "Live voice" to "Offline: nothing leaves your phone.",
+            "Which mic" to "Also on the keyboard: hold 🎙.",
+            "Move to Trash after" to "Kept takes are never moved.",
+            "Empty Trash after" to "Until then, a take in Trash can be brought back.",
+            "Storage limit" to "When full, the oldest untouched takes go first.",
+            "Clock" to "How voice typing writes times. The example above updates as you pick.",
+            "Colours" to "The keyboard's colours. Settings keeps its paper look.",
+            "Shaded keys" to "A soft shade from top to bottom on each key.",
+            "Colour vision" to "Swaps colours that are hard to tell apart.",
+            "Key font" to "The letters on the keys.",
+            "Hold lists open as a fan" to "Off shows a straight list instead.",
+            "Learn new words as I type" to "Always asks before saving a word.",
+            "Keep a swipe log" to "For testing. Never in private boxes.",
+            "Mark laughter" to "Uses an offline sound model.",
+            // Dials
+            "Key buzz strength" to "0 turns the buzz off.",
+            "Key roundness and shine" to "Higher is rounder and shinier.",
+            "Brightness" to "How light the keyboard's colours are.",
+            "Colour (hue)" to "Turns every colour round the wheel.",
+            "Colour strength" to "Lower is greyer, higher is brighter.",
+            "Photo strength" to "How much your photo shows behind the keys.",
+            "Status animation speed" to "Higher plays the status moves slower.",
+            "How easily laughs are caught" to "Higher catches quieter laughs.",
+            "Aim (thumbs land short)" to "Moves each touch outward to where you meant.",
+            "Move in from the edge" to "Slides the fan away from the screen's edge.",
+            "Move up" to "Raises the fan off the bottom.",
+            "Size" to "Bigger keys; the fan shrinks back if it won't fit.",
+            "Split tilt" to "How far the two halves turn.",
+            "Turn" to "Turns the fan round your thumb.",
+            "Wing speed" to "How fast the wings open.",
+            "Wing width" to "How far the wings reach in.",
+        )
+        private val QUICK_WORDS = listOf("Keyboard", "Typing", "Voice", "Look", "Privacy", "Help")
+        private val GROUP_ORDER = listOf("⌨ Keyboard", "✍ Typing help", "🎙 Voice", "🎨 Look and sound", "🔒 Privacy and backup", "🧪 Help and testing")
+        /** Groups with look settings: the floating preview shows while one of these is open. */
+        private val PREVIEW_GROUPS = setOf("⌨ Keyboard", "🎨 Look and sound")
+        /** Parts Basic shows whole (the rest show only their everyday rows). */
+        private val BASIC_CARDS = setOf(SET_UP, "🎙 Voice takes", "📖 My words", "🔒 Privacy", "🧪 Test the keyboard")
         private const val PANE = "pane"
         private const val LAST_EXPORT = "lastExport"
         /** Everyday words for settings, so search finds them (Creative CRTV-0119: "bigger keys", "vibrate"). */
@@ -1747,13 +2331,18 @@ class VaultActivity : Activity() {
         private const val SAVE_LAYOUT = 13
         /** Used by the emulator smoke test: open with the try-it box focused so the keyboard appears. */
         const val EXTRA_FOCUS_TRY = "focusTry"
+        const val EXTRA_TRY_NUMBER = "tryNumber"
+        const val EXTRA_STOP_TAKE = "stopTake"
         /** Used by the emulator test: open on the keyboard test and have the robot type this sentence. */
         const val EXTRA_ROBOT = "robot"
         /** A word from the keyboard's ✏ Teach chip, filled into the "Sounds like" box. */
         const val EXTRA_TEACH = "teach"
         /** Opens this page on one card, by its heading without the "(…)" part, e.g. [TAKE_VAULT]. */
         const val EXTRA_OPEN = "open"
-        const val TAKE_VAULT = "🎙 Voice takes and storage"
+        const val EXTRA_EDITOR = "editor"
+        const val TAKE_VAULT = "🎙 Voice takes"
+        /** The music, mic and storage choices (hold 🎙 ⚙ opens here). */
+        const val VOICE_SETTINGS = "🎙 Voice storage and settings"
         const val EXTRA_ROBOT_GAP = "robotGapMs"
     }
 }

@@ -35,6 +35,8 @@ enum class KeyKind {
     WING_NUM, WING_NAV,
     /** The arrow wing's edit keys; SELECT turns arrows into "select as you move". */
     HOME, END, PAGE_UP, PAGE_DOWN, SELECT,
+    /** Number pads v3 (Creative CRTV-0147): Copy, Paste, Cut, All (select all) and ⌦ (delete forward). */
+    COPY, PASTE, CUT, SELECT_ALL, DELETE_FORWARD,
 }
 
 /** [rows] = 2 makes a tall key: it ends its row and also covers the end of the row below (the big ⏎). */
@@ -65,6 +67,8 @@ data class Key(
     val notchH: Float = 0f,
     /** Layout Lab: what holding the key types first (its secondary); null = the built-in one, "" = none. */
     val hold: String? = null,
+    /** Layout editor: held 2 s to lock it in place, so it can't be moved or changed until unlocked (raven575 17:34 UTC 12-18). */
+    val locked: Boolean = false,
 )
 
 /**

@@ -54,7 +54,9 @@ object DictationJoin {
         val first = words[0]
         val keepCap = sentenceStart || first == "I" || first.startsWith("I'") ||
             (first.length > 1 && first.all { !it.isLetter() || it.isUpperCase() })
-        val fixed = if (keepCap) first else first.replaceFirstChar { it.lowercaseChar() }
+        // The text already in the box decides: a new sentence starts with a capital, mid-sentence words don't.
+        val fixed = if (sentenceStart) first.replaceFirstChar { it.uppercaseChar() }
+            else if (keepCap) first else first.replaceFirstChar { it.lowercaseChar() }
         return times((listOf(fixed) + words.drop(1)).joinToString(" "))
     }
 

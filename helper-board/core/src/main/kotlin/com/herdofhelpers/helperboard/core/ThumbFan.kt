@@ -1,6 +1,7 @@
 package com.herdofhelpers.helperboard.core
 
 import kotlin.math.asin
+import kotlin.math.sin
 import kotlin.math.atan2
 import kotlin.math.hypot
 import kotlin.math.min
@@ -95,6 +96,26 @@ object ThumbFan {
             }
         }
         return out
+    }
+
+    /**
+     * The biggest size, no bigger than [size], at which no key pokes past the top of a board [heightDp] tall whose
+     * thumb sits [pivotUpDp] above the bottom (raven575 12-30 shot: P, L and ⌫ ran off the top edge). A key's
+     * highest point is its outer edge at the steepest angle it covers. Never below [SIZE_MIN].
+     */
+    fun fitSize(heightDp: Float, pivotUpDp: Float, left: Boolean = false, spanish: Boolean = false,
+                multi: List<String> = Layouts.DEFAULT_MULTI, turnDeg: Float = 0f, size: Float = 1f): Float {
+        val room = heightDp - pivotUpDp - 2f
+        var sz = size.coerceIn(SIZE_MIN, SIZE_MAX)
+        while (sz > SIZE_MIN) {
+            val rise = keys(heightDp, left, spanish, multi, turnDeg, sz).filter { it.key != null }.maxOf { k ->
+                val steep = if (k.p0 <= 90f && k.p1 >= 90f) 90f else maxOf(k.p0, k.p1).coerceAtMost(180f - minOf(k.p0, k.p1))
+                k.r1 * sin(Math.toRadians(steep.toDouble())).toFloat()
+            }
+            if (rise <= room) return sz
+            sz = (sz - 0.02f).coerceAtLeast(SIZE_MIN)
+        }
+        return SIZE_MIN
     }
 
     /**

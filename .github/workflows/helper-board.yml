@@ -74,12 +74,18 @@ jobs:
         run: gradle :app:assembleDebug :app:lintDebug --console=plain
 
       - name: The signing key is where the cache keeps it (so the next build installs over this one)
-        run: ls -l "$ANDROID_USER_HOME/debug.keystore"
+        run: |
+          ls -l "$ANDROID_USER_HOME/debug.keystore"
+          # Public fingerprint of the key, to check the move to its own repo keeps the same key (12-30).
+          keytool -list -v -keystore "$ANDROID_USER_HOME/debug.keystore" -storepass android | grep -E "SHA256:"
 
       - name: Whisper is inside the app (engine for phones and the test phone, plus the model)
         run: |
           unzip -l app/build/outputs/apk/debug/app-debug.apk | grep -E "libhbwhisper.so|whisper-base.en-q5_1.bin"
           test "$(unzip -l app/build/outputs/apk/debug/app-debug.apk | grep -c libhbwhisper.so)" -eq 2
+          # Older-chip copy (arm64 only): sizes printed so the extra APK size is on record.
+          unzip -lv app/build/outputs/apk/debug/app-debug.apk | grep -E "libhbwhisper(_v8)?.so"
+          test "$(unzip -l app/build/outputs/apk/debug/app-debug.apk | grep -c 'arm64-v8a/libhbwhisper_v8.so')" -eq 1
           ls -l app/build/outputs/apk/debug/app-debug.apk
 
       - name: No internet permission (fails if the app could go online)
@@ -115,7 +121,10 @@ jobs:
     name: Android 14 emulator smoke test
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 55
+    # Write is only for the last step: it replaces the helper-board-shots branch (raven575 card 19:07 UTC 12-28).
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -135,10 +144,25 @@ jobs:
           target: google_apis
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: bash helper-board/ci/emulator-smoke.sh apk/helper-board-proto-${{ github.run_number }}.apk shots
+          script: |
+            bash helper-board/ci/emulator-smoke.sh apk/helper-board-proto-${{ github.run_number }}.apk shots
+            bash helper-board/ci/creative-shots.sh shots/creative
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: helper-board-screenshots-${{ github.run_number }}
           path: shots/
           retention-days: 14
+      # Creative's screenshots (CRTV-0143/0144) on one branch git can fetch, replaced each run (one commit, no history),
+      # because artifact downloads are blocked where the Herd reads them. Emulator pictures, made-up data only.
+      - name: Save Creative screenshots to the helper-board-shots branch
+        if: always() && hashFiles('shots/creative/*.png') != ''
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          cd shots/creative
+          echo "Helper Board build ${{ github.run_number }}, commit ${{ github.sha }}" > BUILD.txt
+          git init -q -b helper-board-shots
+          git add .
+          git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -qm "Creative screenshots, build ${{ github.run_number }}"
+          git push -qf "https://x-access-token:${TOKEN}@github.com/${{ github.repository }}" helper-board-shots

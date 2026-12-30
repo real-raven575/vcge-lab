@@ -457,6 +457,19 @@ class HelperBoardIme : InputMethodService() {
         row.addView(chip("✕", false) { pasteDoneStamp = stamp; refreshSuggestions() })
     }
 
+    /**
+     * Voice words follow ⇧ like typed and swiped ones (raven575 17:20 UTC 12-18): caps lock = all capitals, ⇧ once =
+     * the first letter (then ⇧ lets go). A re-read keeps the capital its first word already had ([firstWasCap]).
+     */
+    private fun voiceCase(text: String, firstWasCap: Boolean? = null): String {
+        if (shift.state == com.herdofhelpers.helperboard.core.Shift.LOCKED) return text.uppercase()
+        if (firstWasCap == true) return text.replaceFirstChar { it.uppercase() }
+        if (firstWasCap == null && shift.state == com.herdofhelpers.helperboard.core.Shift.ONCE && text.isNotEmpty()) {
+            shift.afterLetter(); return text.replaceFirstChar { it.uppercase() }
+        }
+        return text
+    }
+
     /** Spoken lists become written ones, only where the box takes more than one line (a new line could send). */
     private fun spokenLists(text: String): String {
         val multi = (currentInputEditorInfo?.inputType ?: 0) and android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE != 0
@@ -480,6 +493,10 @@ class HelperBoardIme : InputMethodService() {
     companion object {
         /** The running keyboard, so the "recording" notification's Stop can reach it. */
         @Volatile var instance: HelperBoardIme? = null
+        /** CI screenshots only: the pad a number box opens on (null = the normal pick). Set by Settings' try box link. */
+        @Volatile var testPad: com.herdofhelpers.helperboard.core.PadKind? = null
+        /** CI screenshots only: the next keyboard opening holds 123 by itself once. */
+        @Volatile var testHold = false
     }
 
     /**
@@ -503,10 +520,11 @@ class HelperBoardIme : InputMethodService() {
     private var deferTake: String? = null
     private var deferAt = 0L
     private val DEFER_MS = 30 * 60_000L
-    private val floater by lazy { FloatingRecorder(this, prefs) { stopFromOutside() } }
+    private val floater: FloatingRecorder by lazy { FloatingRecorder(this, prefs) { stopFromOutside() } }
 
     /** Stop from the floating key or the notification: the take is kept, nothing is typed into whatever box is open. */
-    fun stopFromOutside() = main.post { if (recorder != null) stopRecording(insert = true) }
+    // No take running but the bubble still up (seen in CI shots, build 163): just take the bubble down.
+    fun stopFromOutside(): Boolean = main.post { if (recorder != null) stopRecording(insert = true) else floater.hide() }
 
     override fun onCreateInputView(): View {
         val r = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -536,7 +554,89 @@ class HelperBoardIme : InputMethodService() {
         trail = inkLine
         frame.addView(inkLine, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         frameView = frame
+        // Big screens show a taskbar over the bottom of the keyboard window (Creative CRTV-0147, build 163 inner screen:
+        // the space / 0 / . row was cut off). Lift the keys above whatever bar overlaps the window; 0 when none does.
+        if (android.os.Build.VERSION.SDK_INT >= 30) frame.setOnApplyWindowInsetsListener { v, ins ->
+            val t = android.view.WindowInsets.Type.navigationBars() or android.view.WindowInsets.Type.tappableElement()
+            val b = ins.getInsets(t).bottom
+            if (v.paddingBottom != b) v.setPadding(0, 0, 0, b)
+            ins
+        }
         render()
+        return frame
+    }
+
+    /** The pad picked from the hold-123 list for this box (null = this screen's default). */
+    private var padNow: com.herdofhelpers.helperboard.core.PadKind? = null
+    /** The pad on screen now, for the ✓ in the hold list. */
+    private var padShown: com.herdofhelpers.helperboard.core.PadKind? = null
+    /** Each pad key's last box on screen, by its spec id: turning the screen glides keys from here. */
+    private val padBoxes = HashMap<String, android.graphics.RectF>()
+    private var padSpec: org.json.JSONObject? = null
+
+    private fun padClass(): String {
+        val c = resources.configuration
+        val tv = (c.uiMode and android.content.res.Configuration.UI_MODE_TYPE_MASK) == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION
+        return com.herdofhelpers.helperboard.core.NumberPads.sizeClass(c.screenWidthDp, tv)
+    }
+
+    /**
+     * Number pads v3 (Creative CRTV-0147): each key sits at the spec's own box in dp, shrunk only if the screen is
+     * narrower than the pad, and centred. Turning the screen glides each key from its old box to its new one
+     * (280 ms, cubic-bezier 0.45 0 0.25 1; new keys fade in over the last 140 ms), unless the phone's
+     * remove-animations setting is on.
+     */
+    private fun padBoard(): View? {
+        val spec = padSpec ?: runCatching {
+            org.json.JSONObject(assets.open("pads-v3.json").bufferedReader().use { it.readText() }).getJSONObject("layouts")
+        }.getOrNull()?.also { padSpec = it } ?: return null
+        val cls = padClass()
+        val kind = com.herdofhelpers.helperboard.core.NumberPads.pick(padNow ?: testPad ?: prefs.defaultPad(cls), cls)
+        val lay = spec.optJSONObject(com.herdofhelpers.helperboard.core.NumberPads.layoutName(cls, kind)) ?: return null
+        padShown = kind
+        val keys = lay.getJSONArray("keys")
+        val phone = prefs.padLayout == com.herdofhelpers.helperboard.core.PadLayout.PHONE
+        val ys = HashMap<String, Double>()
+        for (i in 0 until keys.length()) keys.getJSONObject(i).let { ys[it.getString("id")] = it.getDouble("y") }
+        // The spec's frame is as wide as its keys plus the same margin both sides: medium Arrows keys run 172..588 dp
+        // in a 760 dp frame, so the pad's middle (◎) lands dead centre (CRTV-0147 check of build 169).
+        var wDp = 0.0; var minX = Double.MAX_VALUE
+        for (i in 0 until keys.length()) keys.getJSONObject(i).let { wDp = maxOf(wDp, it.getDouble("x") + it.getDouble("w")); minX = minOf(minX, it.getDouble("x")) }
+        wDp += minX.coerceAtLeast(2.0)
+        val hDp = lay.getDouble("keyboard_height_dp")
+        val d = resources.displayMetrics.density
+        val availDp = resources.displayMetrics.widthPixels / d - 8.0  // the keyboard's own side edges
+        val k = minOf(1.0, availDp / wDp)
+        val left = ((availDp - wDp * k) / 2.0).coerceAtLeast(0.0)
+        val frame = FrameLayout(this)
+        val from = glideFrom ?: HashMap(padBoxes)
+        val glide = android.animation.ValueAnimator.areAnimatorsEnabled() && from.isNotEmpty()
+        val ease = android.view.animation.PathInterpolator(0.45f, 0f, 0.25f, 1f)
+        val newBoxes = HashMap<String, android.graphics.RectF>()
+        for (i in 0 until keys.length()) {
+            val o = keys.getJSONObject(i)
+            val id = o.getString("id")
+            val y = (if (phone) com.herdofhelpers.helperboard.core.NumberPads.phoneRowSwap(id)?.let { ys[it] } else null) ?: o.getDouble("y")
+            val box = android.graphics.RectF(((left + o.getDouble("x") * k) * d).toFloat(), (y * k * d).toFloat(),
+                ((left + (o.getDouble("x") + o.getDouble("w")) * k) * d).toFloat(), ((y + o.getDouble("h")) * k * d).toFloat())
+            val v = keyView(com.herdofhelpers.helperboard.core.NumberPads.key(id, o.getString("label")))
+            v.textSize = (o.optDouble("font", 19.0) * k).toFloat().coerceAtLeast(11f)
+            frame.addView(v, FrameLayout.LayoutParams(box.width().toInt(), box.height().toInt()).apply {
+                leftMargin = box.left.toInt(); topMargin = box.top.toInt() })
+            newBoxes[id] = box
+            val old = from[id]
+            if (glide && old != null) {
+                v.pivotX = 0f; v.pivotY = 0f
+                v.translationX = old.left - box.left; v.translationY = old.top - box.top
+                v.scaleX = old.width() / box.width(); v.scaleY = old.height() / box.height()
+                v.animate().translationX(0f).translationY(0f).scaleX(1f).scaleY(1f).setDuration(280).setInterpolator(ease).start()
+            } else if (glide) {
+                v.alpha = 0f
+                v.animate().alpha(1f).setStartDelay(140).setDuration(140).setInterpolator(ease).start()
+            }
+        }
+        padBoxes.clear(); padBoxes.putAll(newBoxes)
+        frame.minimumHeight = (hDp * k * d).toInt()
         return frame
     }
 
@@ -544,6 +644,10 @@ class HelperBoardIme : InputMethodService() {
         if (!restarting) { sendPicking = false }
         super.onStartInputView(info, restarting)
         floater.hide()  // the keyboard is back; its own 🎙 key shows the take is still recording
+        // CI screenshots only: open the hold-123 list on its own, so the list can be pictured (CRTV-0147 owed shot).
+        if (testHold) { testHold = false; main.postDelayed({
+            keyViews.firstOrNull { it.first.kind == KeyKind.MODE_NUMBERS || it.first.kind == KeyKind.MODE_ABC }?.second?.performLongClick()
+        }, 900) }
         if (recorder == null && deferBox != null) {
             if (boxId(info) == deferBox && SystemClock.uptimeMillis() - deferAt < DEFER_MS) {
                 val text = heldLive.toString().trim(); heldLive.setLength(0)
@@ -559,7 +663,12 @@ class HelperBoardIme : InputMethodService() {
         dict = prefs.loadDictionary()
         policy = FieldPolicy.from(info.inputType, info.imeOptions, prefs.allowPrivateSaving)
         shift.doubleTapMs = 400 // double-tap locks again; so does a hold, its time set in Settings (raven575 12-15)
-        if (!restarting) mode = Mode.ABC
+        // A box that changes kind while the keyboard stays up (build 163 inner screen: a number box opened on letters) also
+        // picks its page again; the same box restarting keeps the page the person chose.
+        val wantsPad = FieldPolicy.wantsNumberPad(info.inputType)
+        if (!restarting || wantsPad != lastWantsPad) mode = if (wantsPad) Mode.NUMBERS else Mode.ABC
+        lastWantsPad = wantsPad
+        if (!restarting) padNow = null
         typed.clear(); lastFix = null; swipeAlternatives = emptyList(); lastSwiped = null
         loadWords()
         // Opening the keyboard reads the box from what Android already sent with it, not by asking the app: a slow
@@ -575,6 +684,8 @@ class HelperBoardIme : InputMethodService() {
         if (testing) startTypingTest()
         android.util.Log.i("HBTEST", "keyboard: started in a box; test box: $testing")
     }
+
+    private var lastWantsPad = false
 
     /** Text before the cursor as Android handed it over when the keyboard opened (null once opened). */
     private var startBefore: String? = null
@@ -669,7 +780,7 @@ class HelperBoardIme : InputMethodService() {
         if (mode == Mode.TAKES) r.addView(takesDrawer())
         // While searching emoji, the letter keys type into the search line instead of the text box.
         val rows = if (emojiQuery != null) Layouts.abc(NumberStyle.OFF, myRow = emptyList())
-        else Layouts.forMode(mode, prefs.numberStyle, pad = prefs.padLayout, multi = prefs.multiKeyItems, coder = prefs.coderKeys,
+        else Layouts.forMode(mode, prefs.numberStyle, myRow = prefs.myRow(), pad = prefs.padLayout, multi = prefs.multiKeyItems, coder = prefs.coderKeys,
             style = prefs.layoutStyle, spanish = prefs.language.startsWith("es"))
         face = com.herdofhelpers.helperboard.core.KeyFace()
         val lab = labNow
@@ -686,13 +797,22 @@ class HelperBoardIme : InputMethodService() {
             }
             arcing = labStyle == com.herdofhelpers.helperboard.core.LayoutStyle.ARC && lab.bendDp > 0
             arcDp = lab.bendDp
-            r.addView(labBoard(lab.rows, lab.heightsDp, lab.widest))
+            wingBox = null; wingLayer = null; wingOpen = 0; wingLatched = false; wingSelect = false; wingLab = false
+            val board = labBoard(lab.rows, lab.heightsDp, lab.widest)
+            r.addView(board)
+            // A drawn layout with ◆ or ◇ (Arc Wings): the wings slide over every row but the bottom one.
+            if (lab.rows.flatten().any { it.kind == KeyKind.WING_NUM || it.kind == KeyKind.WING_NAV }) {
+                wingBox = board as FrameLayout; wingLetters = board.getChildAt(0) as LinearLayout; wingLab = true
+            }
             if (arcing) r.post { applyArc(r) }
             refreshSuggestions(); return
         }
         // The 123 page is raven575's drawn calculator pad (12-07), drawn like a Lab board: gaps, a tall ⏎.
         if (mode == Mode.NUMBERS && emojiQuery == null) {
             // It takes the same Arc bend as the letters (the Lab layout's, else Settings); plain when Arc is off.
+            // Creative's number pads v3 (CRTV-0147): Number / Arrows / Combo at raven575's picked sizes, drawn from the
+            // spec's own key boxes. The old calculator pad stays as the fallback if the spec file can't be read.
+            padBoard()?.let { r.addView(it); refreshSuggestions(); return }
             val pad = Layouts.calcPad()
             val own = prefs.labLayout.takeIf { it.isNotBlank() }?.let { com.herdofhelpers.helperboard.core.LabLayout.parse(it).getOrNull() }
             arcing = (own?.style ?: prefs.layoutStyle) == com.herdofhelpers.helperboard.core.LayoutStyle.ARC
@@ -781,6 +901,8 @@ class HelperBoardIme : InputMethodService() {
     private var wingIgnoreUp = false
     /** ◎ on: arrows, Home and End select as they move. */
     private var wingSelect = false
+    /** The wing is over a drawn (Lab) board: it covers every row but the last, and leaves the bottom row free. */
+    private var wingLab = false
 
     /** Hold ◆ or ◇: the wing opens while held and closes on letting go. A quick tap with nothing pressed keeps it open. */
     private fun wingTouch(v: View, e: MotionEvent, which: Int, k: Key, p: com.herdofhelpers.helperboard.core.HerdPalette) {
@@ -808,23 +930,25 @@ class HelperBoardIme : InputMethodService() {
         wingOpen = which
         val keys = if (which == 1) Layouts.wingPad() else Layouts.wingNav()
         val layerW = (box.width * prefs.wingWidthPct / 100f).toInt()
-        val rowDp = Math.round(box.height / keys.size / resources.displayMetrics.density)
+        val layerH = if (wingLab) (box.height - (letters.getChildAt(letters.childCount - 1)?.height ?: 0)).coerceAtLeast(1) else box.height
+        val rowDp = Math.round(layerH / keys.size / resources.displayMetrics.density)
         val layer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         keys.forEach { layer.addView(keyRow(it, rowDp)) }
-        box.addView(layer, FrameLayout.LayoutParams(layerW, box.height, if (which == 1) Gravity.END else Gravity.START))
+        box.addView(layer, FrameLayout.LayoutParams(layerW, layerH, Gravity.TOP or if (which == 1) Gravity.END else Gravity.START))
         wingLayer = layer
         val ms = prefs.wingMs.toLong()
         // R Reshuffle (default): the wing grows out from its edge while the letters under it shrink away.
         // F Fade over: the letters stay, dimmed to a quarter, and the wing fades in on top.
         val fade = prefs.wingFade
         layer.alpha = 0f
-        if (!fade) { layer.pivotX = if (which == 1) layerW.toFloat() else 0f; layer.pivotY = box.height / 2f; layer.scaleX = 0.6f }
+        if (!fade) { layer.pivotX = if (which == 1) layerW.toFloat() else 0f; layer.pivotY = layerH / 2f; layer.scaleX = 0.6f }
         layer.animate().alpha(1f).scaleX(1f).setDuration(ms).setInterpolator(android.view.animation.AccelerateDecelerateInterpolator()).start()
         val edge = if (which == 1) box.width - layerW else layerW
         forEachKey(letters) { v ->
             val at = IntArray(2); v.getLocationInWindow(at); val boxAt = IntArray(2); box.getLocationInWindow(boxAt)
             val cx = at[0] - boxAt[0] + v.width / 2
-            val under = if (which == 1) cx > edge else cx < edge
+            val cy = at[1] - boxAt[1] + v.height / 2
+            val under = (if (which == 1) cx > edge else cx < edge) && cy < layerH
             if (under) {
                 if (!fade) { v.pivotX = if (which == 1) v.width.toFloat() else 0f }
                 v.animate().alpha(if (fade) 0.25f else 0f).scaleX(if (fade) 1f else 0.4f).setDuration(ms).start()
@@ -917,9 +1041,16 @@ class HelperBoardIme : InputMethodService() {
     private fun fanBoard(left: Boolean): View {
         val d = resources.displayMetrics.density
         val p = KeyLook.palette(this, prefs)
-        val hDp = (resources.configuration.screenHeightDp - 6).coerceIn(220, 480).toFloat()
+        // Android 15 counts the status bar in screenHeightDp (targetSdk 35), and the fan ran under it (raven575 12-30
+        // shot: P, L and ⌫ cut off at the top). Leave the status bar's height free.
+        val barId = resources.getIdentifier("status_bar_height", "dimen", "android")
+        val barDp = if (barId > 0) (resources.getDimensionPixelSize(barId) / d).toInt() else 24
+        val hDp = (resources.configuration.screenHeightDp - barDp - 6).coerceIn(220, 480).toFloat()
         val s = com.herdofhelpers.helperboard.core.ThumbFan.scale(hDp)
-        val size = prefs.thumbSizePct / 100f
+        // Shrunk only as far as needed so the top keys stay on screen (raven575 12-30: P, L and ⌫ ran off the top).
+        val size = com.herdofhelpers.helperboard.core.ThumbFan.fitSize(hDp,
+            com.herdofhelpers.helperboard.core.ThumbFan.PIVOT_BOTTOM + prefs.thumbMoveYDp.toFloat(), left,
+            prefs.language.startsWith("es"), prefs.multiKeyItems, prefs.thumbTurnDeg.toFloat(), prefs.thumbSizePct / 100f)
         val keys = com.herdofhelpers.helperboard.core.ThumbFan.keys(hDp, left, prefs.language.startsWith("es"), prefs.multiKeyItems,
             prefs.thumbTurnDeg.toFloat(), size)
         val wPx = resources.displayMetrics.widthPixels
@@ -1056,10 +1187,17 @@ class HelperBoardIme : InputMethodService() {
     }
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        // The pad's keys glide from where they were before the turn. Android redraws once inside the turn while the
+        // window is still the old size (Creative's build 172 check: ~70 ms of a cut-off pad, then a snap), so keep the
+        // old boxes, hide that first drawing, and glide on the real one.
+        glideFrom = HashMap(padBoxes)
         super.onConfigurationChanged(newConfig)
+        root?.alpha = 0f
         // Folding, opening or turning the phone: redraw with the layout remembered for this screen.
-        root?.post { render() }
+        root?.post { root?.alpha = 1f; render(); glideFrom = null }
     }
+    /** The pad's key boxes from before a turn (null when not turning). */
+    private var glideFrom: Map<String, android.graphics.RectF>? = null
 
     /** The Layout Lab layout on screen now, if any (read once per render). */
     private var labNow: com.herdofhelpers.helperboard.core.LabLayout? = null
@@ -1075,6 +1213,14 @@ class HelperBoardIme : InputMethodService() {
             .sortedBy { if (it.kind == KeyKind.SETTINGS) 0 else 1 }
         val actions = LinkedHashMap<String, () -> Unit>()
         for (k in keys) actions[k.label] = { onKey(k) }
+        // The three number pads live in this same hold list (Creative CRTV-0147: "options under the 123 button").
+        val cls = padClass()
+        for (kind in com.herdofhelpers.helperboard.core.NumberPads.offered(cls)) {
+            val name = when (kind) { com.herdofhelpers.helperboard.core.PadKind.NUMBER -> "Number"
+                com.herdofhelpers.helperboard.core.PadKind.ARROWS -> "Arrows"; com.herdofhelpers.helperboard.core.PadKind.COMBO -> "Combo" }
+            val on = mode == Mode.NUMBERS && padShown == kind
+            actions[(if (on) "✓" else "") + name] = { padNow = kind; mode = Mode.NUMBERS; render() }
+        }
         hidePreview(); showAlternates(tv, actions.keys.toList(), p); altActions = actions; buzz(tv)
     }
 
@@ -1092,7 +1238,7 @@ class HelperBoardIme : InputMethodService() {
             timedNotice("🎙 ${MicChoice.label(v)} from the next recording" +
                 (if (v == MicChoice.BLUETOOTH_MIC) " (music pauses: a headset mic puts the headset in call mode)" else ""), 6000) } }
         actions["⚙"] = { startActivity(Intent(this, VaultActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            .putExtra(VaultActivity.EXTRA_OPEN, VaultActivity.TAKE_VAULT)) }
+            .putExtra(VaultActivity.EXTRA_OPEN, VaultActivity.VOICE_SETTINGS)) }
         music("⏸ pause", 0); music("🔉 lower", 1); music("🎵 keep", 2)
         mic(MicChoice.PHONE)
         if (prefs.recMic == MicChoice.BLUETOOTH_MIC || MicChoice.has(this, MicChoice.BLUETOOTH)) mic(MicChoice.BLUETOOTH_MIC)
@@ -1120,21 +1266,27 @@ class HelperBoardIme : InputMethodService() {
             isHorizontalScrollBarEnabled = false
             addView(row)
         }
-        val h = KeyLook.dp(this, 30)
+        val h = KeyLook.dp(this, prefs.stripHeightDp)
         // v2.2 layouts have no ↶ or 🎙 in the bottom row: they sit at the right end of this strip instead.
         // A Lab layout with its own ↶ and 🎙 (raven575's, by the space bar) leaves the strip whole for suggestions.
-        val onBoard = labNow?.rows?.flatten()?.map { it.kind }?.toSet() ?: emptySet()
-        val extras = listOf(Key("↶", kind = KeyKind.UNDO) to 40, Key("🎙", kind = KeyKind.MIC) to 64).filter { it.first.kind !in onBoard }
+        // Any built-in layout with its own 🎙 or ↶ (Layer Wings has 🎙 by the space bar) doesn't repeat it up here either
+        // (raven575 12-17: two mic buttons on Wings).
+        val onBoard = (labNow?.rows ?: Layouts.forMode(mode, prefs.numberStyle, myRow = prefs.myRow(), multi = prefs.multiKeyItems,
+            coder = prefs.coderKeys, style = prefs.layoutStyle)).flatten().map { it.kind }.toSet()
+        val extras = listOf(Key("↶", kind = KeyKind.UNDO) to 40, Key("🎙", kind = KeyKind.MIC) to prefs.stripMicWidthDp).filter { it.first.kind !in onBoard }
         if (prefs.layoutStyle == com.herdofhelpers.helperboard.core.LayoutStyle.CLASSIC || mode != Mode.ABC || extras.isEmpty())
             return scroll.apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, h) }
         return LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, h)
             addView(scroll, LinearLayout.LayoutParams(0, h, 1f))
-            for ((k, w) in extras)
-                addView(keyView(k), LinearLayout.LayoutParams(KeyLook.dp(this@HelperBoardIme, w), h).apply {
+            for ((k, w) in extras) {
+                val lp = LinearLayout.LayoutParams(KeyLook.dp(this@HelperBoardIme, w), h).apply {
                     setMargins(KeyLook.dp(this@HelperBoardIme, 2), 0, KeyLook.dp(this@HelperBoardIme, 2), 0)
-                })
+                }
+                // 🎙 at the left end when set in the layout editor (raven575 03:20 UTC 12-19).
+                if (k.kind == KeyKind.MIC && prefs.stripMicLeft) addView(keyView(k), 0, lp) else addView(keyView(k), lp)
+            }
         }
     }
 
@@ -1808,7 +1960,9 @@ class HelperBoardIme : InputMethodService() {
                 KeyKind.MIC -> { showMicMenu(tv, p); true }
                 KeyKind.CHAR, KeyKind.MULTI -> {
                     val upper = shift.state != Shift.OFF
-                    val options = if (k.kind == KeyKind.MULTI) k.items ?: prefs.multiKeyItems else Alternates.forKey(k.label, upper, k.hold)
+                    val options = if (k.kind == KeyKind.MULTI) k.items ?: prefs.multiKeyItems
+                        // A key's own hold list from the layout editor, in its order (raven575 03:20 UTC 12-19).
+                        else k.items?.map { if (upper && it.length == 1) it.uppercase() else it } ?: Alternates.forKey(k.label, upper, k.hold)
                     if (options.isEmpty() || emojiQuery != null) false
                     else { hidePreview(); showAlternates(tv, options, p); buzz(tv); true }
                 }
@@ -1970,6 +2124,11 @@ class HelperBoardIme : InputMethodService() {
                 keyViews.filter { it.first.kind == KeyKind.SELECT }.forEach { it.second.text = if (wingSelect) "◉" else "◎" }
             }
             KeyKind.WING_NUM, KeyKind.WING_NAV -> {}
+            KeyKind.COPY -> ic.performContextMenuAction(android.R.id.copy)
+            KeyKind.PASTE -> ic.performContextMenuAction(android.R.id.paste)
+            KeyKind.CUT -> ic.performContextMenuAction(android.R.id.cut)
+            KeyKind.SELECT_ALL -> ic.performContextMenuAction(android.R.id.selectAll)
+            KeyKind.DELETE_FORWARD -> sendDownUpKeyEvents(KeyEvent.KEYCODE_FORWARD_DEL)
             KeyKind.REDO -> redo()
             KeyKind.TAB -> sendDownUpKeyEvents(KeyEvent.KEYCODE_TAB)
             KeyKind.UNDO -> {
@@ -2068,7 +2227,11 @@ class HelperBoardIme : InputMethodService() {
         val k = IntArray(2); key.getLocationInWindow(k)
         val f = IntArray(2); ((altBar?.parent as? View) ?: key).getLocationInWindow(f)
         val frameW = (altBar?.parent as? View)?.width ?: 0
-        if (prefs.holdCompass && options0.size >= 2 && com.herdofhelpers.helperboard.core.CompassRing.fits(options0.size)) {
+        // Menus of words (hold 🎙: "⏸ pause", "🎵 keep", "auto"...) open as a straight list: in the fan their labels
+        // piled on top of each other in the corner (raven575 shot 00:45 UTC 12-19). Letters and marks keep the fan.
+        val wordy = options0.any { it.codePointCount(0, it.length) > 4 }
+        val keyLabel = (key as? TextView)?.text?.toString().orEmpty()
+        if (prefs.holdCompass && !wordy && options0.size >= 2 && com.herdofhelpers.helperboard.core.CompassRing.fits(options0.size, prefs.fanShape(keyLabel.lowercase()))) {
             showCompass(key, options0, p); return
         }
         val options = if (k[0] - f[0] + key.width / 2 > frameW / 2) com.herdofhelpers.helperboard.core.Alternates.mirrorPairs(options0) else options0
@@ -2234,6 +2397,7 @@ class HelperBoardIme : InputMethodService() {
             // Choices a few points bigger than the keys' letters (keys use 20 sp). All adjustable in Settings > 🪭 Fan.
             val textPx = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, prefs.fanTextSp.toFloat(), resources.displayMetrics)
             ring.look = CompassView.Look(prefs.fanDim / 100f, prefs.fanGrowMs.toLong(), prefs.fanTraceMs.toLong(), prefs.fanRestPct / 100f, prefs.fanGlow)
+            ring.shape = prefs.fanShape(label.lowercase()); ring.markRing = null
             // Small screen held upright = usually one thumb: use the hand set in Settings (Auto guesses by side).
             val hand = if (!prefs.screenName.startsWith("big") && !prefs.sideways) prefs.thumbHand else 0
             ring.show(options, key.height.toFloat(), fx - loc[0], fy - loc[1], p, pushes, textPx, fitH, hand)
@@ -2489,6 +2653,8 @@ class HelperBoardIme : InputMethodService() {
         if (centres.isEmpty()) return
         val keyWidth = widths / centres.size
         val caps = shift.state != com.herdofhelpers.helperboard.core.Shift.OFF
+        // Caps lock = the whole swiped word in capitals; ⇧ once = just its first letter (raven575 17:20 UTC 12-18).
+        val locked = shift.state == com.herdofhelpers.helperboard.core.Shift.LOCKED
         val taught = prefs.swipeTaught
         val offset = prefs.swipeOffset
         Thread {
@@ -2500,7 +2666,7 @@ class HelperBoardIme : InputMethodService() {
                 if (testing) TypingTest.log.swiped(found)
                 val ic = currentInputConnection ?: return@post
                 if (found.isEmpty()) { timedNotice("Swipe not recognised. Try again, or tap the letters.", 4000); refreshSuggestions(); return@post }
-                fun style(w: String) = if (caps) w.replaceFirstChar { it.uppercase() } else w
+                fun style(w: String) = if (locked) w.uppercase() else if (caps) w.replaceFirstChar { it.uppercase() } else w
                 val word = style(found[0])
                 val before = ic.getTextBeforeCursor(1, 0)
                 val gap = if (!before.isNullOrEmpty() && !before.last().isWhitespace()) " " else ""
@@ -2641,13 +2807,20 @@ class HelperBoardIme : InputMethodService() {
         // Live voice: text appears while you talk; the whole take is still saved first, as always.
         val tr = Transcriber(this)
         holdLive = false; heldLive.setLength(0); deferBox = null; deferTake = null
-        if (prefs.liveVoice && tr.available()) {
+        // Android 13+: the phone's offline engine types as you talk and Whisper tidies. Older (raven575 12-20, Android
+        // 11 tablet): Whisper itself reads each part as you pause, then tidies the whole take at the end.
+        val whisperLive = !tr.available() && Whisper.canRead(this, take.language, takes.audio(take.id))
+        if (prefs.liveVoice && (tr.available() || whisperLive)) {
             liveInsert = true
             liveStartBefore = currentInputConnection?.getTextBeforeCursor(WHOLE, 0)?.toString()
             val laughWords = com.herdofhelpers.helperboard.core.LaughMarks.STYLES.getOrNull(prefs.laughStyle)?.second
             val laugh = laughWords?.let { w -> (laughDetector ?: LaughDetector(this).also { laughDetector = it })
                 .also { it.threshold = com.herdofhelpers.helperboard.core.LaughMarks.threshold(prefs.laughEasy) } to w }
-            startRolling(take, liveStartBefore)
+            if (!whisperLive) startRolling(take, liveStartBefore)
+            val spellings = runCatching { com.herdofhelpers.helperboard.core.SpellOnce.parse(prefs.spellOnce).map { it.second }.distinct().take(40) }.getOrDefault(emptyList())
+            val audioFile = takes.audio(take.id)
+            val reader: ((LongRange, String?) -> String?)? = if (!whisperLive) null else { range, lead ->
+                Whisper.read(this, audioFile, spellings, fromByte = range.first, toByte = range.last + 1, lead = lead) }
             live = LiveTranscriber(tr, takes.audio(take.id), take.language, { text, gapMs, range ->
                 if (holdLive || holdWhileHidden() || deferBox != null) heldLive.append(if (heldLive.isEmpty()) "" else " ").append(text)
                 else insertDictation(text, liveInsert, gapMs, hold = true) { seam -> rollAt(seam, gapMs) }
@@ -2657,7 +2830,7 @@ class HelperBoardIme : InputMethodService() {
                 main.postAtTime({
                     if (rollParts == n && recorder != null) currentInputConnection?.getTextBeforeCursor(WHOLE, 0)?.toString()?.let { rollAt(it, SNIP_PAUSE_MS) }
                 }, recToken, SystemClock.uptimeMillis() + SNIP_PAUSE_MS)
-            }, laugh).also { it.start() }
+            }, laugh, reader).also { it.start() }
         }
         render()
         tick()
@@ -2702,6 +2875,9 @@ class HelperBoardIme : InputMethodService() {
         // Taught spellings ("say it, spell it once"): sure matches are typed your way, close ones are asked about.
         val spell = com.herdofhelpers.helperboard.core.SpellOnce(com.herdofhelpers.helperboard.core.SpellOnce.parse(prefs.spellOnce)).apply(clean) { w -> (words?.rankOf(w) ?: Int.MAX_VALUE) < WordList.CORE }
         clean = spell.text
+        // Times and dates the way you like them (Settings, 🕐 Time and date; raven575 12-17).
+        clean = com.herdofhelpers.helperboard.core.TimeFormat.apply(clean, prefs.timeStyle)
+        clean = voiceCase(clean)
         if (!hold) clean = spokenLists(clean)
         val gap = if (before.isNotEmpty() && !before.last().isWhitespace()) " " else ""
         ic.commitText(gap + clean + " ", 1)
@@ -2825,10 +3001,13 @@ class HelperBoardIme : InputMethodService() {
         if (!Whisper.canRead(this, take.language, audio)) { if (!keep) audio.delete(); return }
         val spellings = runCatching { com.herdofhelpers.helperboard.core.SpellOnce.parse(prefs.spellOnce).map { it.second }.distinct().take(40) }.getOrDefault(emptyList())
         val fix = if (start != null && endBefore != null && endBefore.startsWith(start)) PendingFix(start, endBefore).also { pendingFixes += it } else null
+        // The words already in the box before this take go in as Whisper's lead-in, so its capitals and punctuation
+        // carry on your message instead of starting fresh (raven575 17:20 UTC 12-18). Private boxes never do.
+        val lead = fix?.start?.takeIf { !policy.isPrivate }?.takeLast(200)
         notice = WHISPER_READING; refreshSuggestions()
         Thread({
             val began = SystemClock.uptimeMillis()
-            val text = Whisper.read(this, audio, spellings)
+            val text = Whisper.read(this, audio, spellings, lead = lead)
             val secs = "%.1f".format((SystemClock.uptimeMillis() - began) / 1000.0)
             main.post {
                 pendingFixes.remove(fix)
@@ -2852,6 +3031,8 @@ class HelperBoardIme : InputMethodService() {
                 val span = end.substring(start.length)
                 var clean = com.herdofhelpers.helperboard.core.DictationJoin.clean(text, start.takeLast(60))
                 clean = com.herdofhelpers.helperboard.core.SpellOnce(com.herdofhelpers.helperboard.core.SpellOnce.parse(prefs.spellOnce)).apply(clean) { w -> (words?.rankOf(w) ?: Int.MAX_VALUE) < WordList.CORE }.text
+                clean = com.herdofhelpers.helperboard.core.TimeFormat.apply(clean, prefs.timeStyle)
+                clean = voiceCase(clean, span.trimStart().firstOrNull()?.isUpperCase() ?: false)
                 clean = spokenLists(clean)
                 val gap = if (start.isNotEmpty() && !start.last().isWhitespace()) " " else ""
                 val fixed = gap + clean + " "
@@ -2945,6 +3126,8 @@ class HelperBoardIme : InputMethodService() {
         // Mid-sentence pause: Whisper's closing "." would be wrong, the next words carry on the sentence.
         if (!keepEnd) clean = com.herdofhelpers.helperboard.core.DictationJoin.holdEnd(clean).first
         clean = com.herdofhelpers.helperboard.core.SpellOnce(com.herdofhelpers.helperboard.core.SpellOnce.parse(prefs.spellOnce)).apply(clean) { w -> (words?.rankOf(w) ?: Int.MAX_VALUE) < WordList.CORE }.text
+        clean = com.herdofhelpers.helperboard.core.TimeFormat.apply(clean, prefs.timeStyle)
+        clean = voiceCase(clean, span.trimStart().firstOrNull()?.isUpperCase() ?: false)
         if (clean.isEmpty()) return false
         val gap = if (start.isNotEmpty() && !start.last().isWhitespace()) " " else ""
         val fixed = gap + clean + " "

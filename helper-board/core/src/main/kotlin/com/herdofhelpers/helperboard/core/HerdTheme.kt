@@ -42,6 +42,13 @@ object HerdTheme {
         good = c("#2e7d4f"), warn = c("#8a5800"), stop = c("#b3261e"), onGood = c("#ffffff"), onStop = c("#ffffff"), dark = false,
     )
 
+    /** The Settings page look of Creative's v3.3 (CRTV-0148, Audio Sync Helper tokens FIXW-0059): paper, cream cards, ink, teal. */
+    val PAPER = HerdPalette(
+        bg = c("#FBF4E6"), surface = c("#FFFDF8"), text = c("#2B2A33"), muted = c("#5C574F"), accent = c("#2A7368"),
+        onAccent = c("#ffffff"), border = c("#E4D9C4"), sunk = c("#F3EAD8"), soft = c("#B6E7DF"), softInk = c("#173F39"),
+        good = c("#2e7d4f"), warn = c("#8a5800"), stop = c("#b3261e"), onGood = c("#ffffff"), onStop = c("#ffffff"), dark = false,
+    )
+
     /** The palette for a look and colour vision. [phoneIsDark] is used only by [HerdLook.PHONE]. */
     fun palette(look: HerdLook, vision: ColourVision, phoneIsDark: Boolean = true, custom: CustomColours = CustomColours()): HerdPalette {
         val base = when (look) {

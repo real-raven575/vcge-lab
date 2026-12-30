@@ -68,4 +68,18 @@ class ThumbFanTest {
         val a = Math.toRadians(k.pMid.toDouble())
         assertTrue(ThumbFan.hit(up, (k.rMid * Math.cos(a)).toFloat(), (k.rMid * Math.sin(a)).toFloat(), 0f) == k)
     }
+
+    @Test fun bigTurnedFanIsShrunkToFitUnderTheTop() {
+        val h = 330f; val up = ThumbFan.PIVOT_BOTTOM
+        for (turn in listOf(0f, 20f, 45f)) {
+            val sz = ThumbFan.fitSize(h, up, turnDeg = turn, size = 1.4f)
+            assertTrue(sz >= ThumbFan.SIZE_MIN && sz <= 1.4f)
+            for (k in ThumbFan.keys(h, turnDeg = turn, size = sz).filter { it.key != null }) {
+                val steep = if (k.p0 <= 90f && k.p1 >= 90f) 90.0 else minOf(maxOf(k.p0, k.p1), 180f - minOf(k.p0, k.p1)).toDouble()
+                if (sz > ThumbFan.SIZE_MIN) assertTrue(k.r1 * Math.sin(Math.toRadians(steep)) <= h - up - 2f + 0.01, "turn $turn ${k.key?.label}")
+            }
+        }
+        // The normal fan already fits, so it keeps its size.
+        assertTrue(ThumbFan.fitSize(h, up) == 1f)
+    }
 }
