@@ -1,0 +1,41 @@
+# ONE TIME ONLY (raven575's yes 21:20 UTC 12-30, "Yes, move it"): copies Helper Board's debug signing key from this
+# repo's build cache straight into an encrypted Actions secret on real-raven575/helper-board, so builds there sign with
+# the same key and the phone updates over the top. The key never becomes a file you can download, a branch or a commit,
+# and is never printed. It needs the secret HB_MOVE_TOKEN (a 1-day token that can only write secrets on helper-board).
+# Delete this file, the token and HB_MOVE_TOKEN once the copy is done.
+name: Helper Board key move (one time)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  move:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Get the signing key from the build cache (never makes a new one)
+        id: key
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: helper-board-debug-keystore-v1
+          fail-on-cache-miss: true
+
+      - name: Its fingerprint (public; compare with the new repo's builds)
+        run: keytool -list -v -keystore ~/.android/debug.keystore -storepass android | grep -E "SHA256:"
+
+      - name: Put it in helper-board's secrets (encrypted by GitHub, never printed)
+        env:
+          GH_TOKEN: ${{ secrets.HB_MOVE_TOKEN }}
+        run: |
+          test -n "$GH_TOKEN" || { echo "HB_MOVE_TOKEN is not set"; exit 1; }
+          base64 -w0 ~/.android/debug.keystore | gh secret set HB_DEBUG_KEYSTORE_B64 -R real-raven575/helper-board
+          gh secret list -R real-raven575/helper-board | grep -q HB_DEBUG_KEYSTORE_B64
+          echo "Copied. Now delete the token and HB_MOVE_TOKEN."
+
+      - name: Remove the key from this runner
+        if: always()
+        run: rm -f ~/.android/debug.keystore

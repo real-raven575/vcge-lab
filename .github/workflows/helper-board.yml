@@ -74,7 +74,10 @@ jobs:
         run: gradle :app:assembleDebug :app:lintDebug --console=plain
 
       - name: The signing key is where the cache keeps it (so the next build installs over this one)
-        run: ls -l "$ANDROID_USER_HOME/debug.keystore"
+        run: |
+          ls -l "$ANDROID_USER_HOME/debug.keystore"
+          # Public fingerprint of the key, to check the move to its own repo keeps the same key (12-30).
+          keytool -list -v -keystore "$ANDROID_USER_HOME/debug.keystore" -storepass android | grep -E "SHA256:"
 
       - name: Whisper is inside the app (engine for phones and the test phone, plus the model)
         run: |
